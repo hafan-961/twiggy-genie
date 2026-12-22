@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": ["Bash(uv run pytest *)", "Bash(uv run ruff *)", "Bash(npm run *)", "Bash(git status)", "Bash(git diff *)"],
+    "deny": ["Read(./.env)"]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -r '.tool_input.file_path' | grep '\\.py$' | xargs -I{} uv run ruff format \"{}\""
+          }
+        ]
+      }
+    ]
+  }
+}

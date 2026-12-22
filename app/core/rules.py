@@ -1,0 +1,193 @@
+"""Safety rules: diet, allergens, city and opening state.
+
+Every path that shows or orders a dish goes through `block_reason`, so the
+rules hold for Genie, the REST API and any direct MCP client alike.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime, time
+from typing import Protocol
+from zoneinfo import ZoneInfo
+
+from app.core.errors import AppError
+
+INDIA = ZoneInfo("Asia/Kolkata")
+
+DIETS = ("veg", "jain", "eggetarian", "nonveg")
+DIET_ALIASES = {"vegetarian": "veg", "non-veg": "nonveg", "non_veg": "nonveg"}
+
+# What a person might say -> the dataset's allergen tags.
+ALLERGEN_TAGS: dict[str, tuple[str, ...]] = {
+    "dairy": ("dairy",),
+    "milk": ("dairy",),
+    "lactose": ("dairy",),
+    "gluten": ("gluten",),
+    "wheat": ("gluten",),
+    "soy": ("soy",),
+    "soya": ("soy",),
+    "peanut": ("peanut",),
+    "groundnut": ("peanut",),
+    "tree_nut": ("tree_nut",),
+    "cashew": ("tree_nut",),
+    "almond": ("tree_nut",),
+    "walnut": ("tree_nut",),
+    "pistachio": ("tree_nut",),
+    "nut": ("peanut", "tree_nut"),
+    "egg": ("egg",),
+    "shellfish": ("shellfish",),
+    "prawn": ("shellfish",),
+    "shrimp": ("shellfish",),
+    "crab": ("shellfish",),
+    "seafood": ("shellfish",),
+}
+# Not a dataset tag, so these are also matched against dish names.
+NAME_MATCHED = {"seafood": "fish", "fish": "fish"}
+
+
+@dataclass(frozen=True)
+class AllergenSet:
+    tags: frozenset[str] = frozenset()
+    name_terms: frozenset[str] = frozenset()
+    unverified: tuple[str, ...] = ()
+
+    @property
+    def warnings(self) -> list[str]:
+        return [
+            f"Dishes aren't labelled for '{term}', so we can't confirm any dish is free of it. "
+            "Only dishes with it in their name are hidden."
+            for term in self.unverified
+        ]
+
+
+def _lookup(word: str) -> tuple[str, tuple[str, ...]]:
+    """Return the singular form of a word and its tags, if any."""
+    if word not in ALLERGEN_TAGS and word not in NAME_MATCHED and word.endswith("s"):
+        word = word[:-1]
+    return word, ALLERGEN_TAGS.get(word, ())
+
+
+def parse_allergens(values: Iterable[str]) -> AllergenSet:
+    """Turn free-text allergies into tags and name matches. Unknown input fails closed."""
+    tags: set[str] = set()
+    name_terms: set[str] = set()
+    unverified: set[str] = set()
+    for value in values:
+        key = "_".join(value.lower().replace("-", " ").split())
+        if key in ("", "none"):
+            continue
+        word, found = _lookup(key)
+        tags.update(found)
+        if word in NAME_MATCHED:
+            name_terms.add(NAME_MATCHED[word])
+            unverified.add(NAME_MATCHED[word])
+        elif not found:
+            # e.g. "sesame" or "peanut_oil": use any word we know, and say we can't verify.
+            for part in key.split("_"):
+                tags.update(_lookup(part)[1])
+            term = key.replace("_", " ")
+            name_terms.add(term)
+            unverified.add(term)
+    return AllergenSet(frozenset(tags), frozenset(name_terms), tuple(sorted(unverified)))
+
+
+def normalize_diet(value: str) -> str:
+    key = value.strip().lower()
+    diet = DIET_ALIASES.get(key, key)
+    if diet not in DIETS:
+        raise AppError("INVALID_INPUT", f"diet must be one of: {', '.join(DIETS)}.")
+    return diet
+
+
+def diet_allows(diet: str, veg_type: str, jain_friendly: bool) -> bool:
+    if diet == "nonveg":
+        return True
+    if diet == "eggetarian":
+        return veg_type in ("veg", "egg")
+    if diet == "veg":
+        return veg_type == "veg"
+    if diet == "jain":
+        return veg_type == "veg" and jain_friendly
+    return False  # an unknown diet allows nothing
+
+
+def allergen_hits(allergens: AllergenSet, dish_name: str, dish_tags: Iterable[str]) -> list[str]:
+    name = dish_name.lower()
+    hits = allergens.tags & set(dish_tags)
+    return sorted(hits | {term for term in allergens.name_terms if term in name})
+
+
+def within_hours(open_hours: str, now: datetime) -> bool:
+    """`open_hours` looks like "18:00-02:00" and is in India time; it may cross midnight."""
+    start, end = (time.fromisoformat(part) for part in open_hours.split("-"))
+    current = now.astimezone(INDIA).time()
+    if start <= end:
+        return start <= current < end
+    return current >= start or current < end
+
+
+class RestaurantLike(Protocol):
+    name: str
+    city: str
+    is_open: bool
+    open_hours: str
+
+
+class DishLike(Protocol):
+    name: str
+    veg_type: str
+    jain_friendly: bool
+    allergens: list[str]
+
+
+def is_taking_orders(
+    restaurant: RestaurantLike, *, enforce_hours: bool = False, now: datetime | None = None
+) -> bool:
+    if not restaurant.is_open:
+        return False
+    return not enforce_hours or within_hours(restaurant.open_hours, now or datetime.now(INDIA))
+
+
+@dataclass(frozen=True)
+class Diner:
+    """The person's limits: profile plus anything extra they asked to avoid."""
+
+    diet: str
+    allergens: AllergenSet
+    city: str
+    lat: float
+    lng: float
+
+
+def food_block_reason(diner: Diner, dish: DishLike) -> AppError | None:
+    """Would this dish harm the diner or break their diet?"""
+    if hits := allergen_hits(diner.allergens, dish.name, dish.allergens):
+        return AppError(
+            "ALLERGEN_BLOCKED", f"{dish.name} contains {', '.join(hits)}. Choose another dish."
+        )
+    if not diet_allows(diner.diet, dish.veg_type, dish.jain_friendly):
+        return AppError(
+            "DIET_BLOCKED", f"{dish.name} is not allowed on a {diner.diet} diet. Choose another."
+        )
+    return None
+
+
+def block_reason(
+    diner: Diner,
+    restaurant: RestaurantLike,
+    dish: DishLike,
+    *,
+    enforce_hours: bool = False,
+    now: datetime | None = None,
+) -> AppError | None:
+    """Why this dish can't be ordered, or None if it can."""
+    if error := food_block_reason(diner, dish):
+        return error
+    if restaurant.city != diner.city:
+        return AppError(
+            "OTHER_CITY",
+            f"{restaurant.name} is in {restaurant.city}; you can order only in {diner.city}.",
+        )
+    if not is_taking_orders(restaurant, enforce_hours=enforce_hours, now=now):
+        return AppError("RESTAURANT_CLOSED", f"{restaurant.name} is closed. Choose another.")
+    return None

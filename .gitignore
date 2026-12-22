@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+node_modules/
+dist/
+.DS_Store
+.pgdata/
+.pytest_cache/
+.ruff_cache/
+.claude/settings.local.json

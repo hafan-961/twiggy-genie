@@ -1,0 +1,147 @@
+"""Safety rules. These need no database."""
+
+import json
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
+
+from app.core import rules
+from app.core.errors import AppError
+from app.db.seed import DATA_DIR
+
+TAGS = ["dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"]
+DATASET = json.loads((DATA_DIR / "dishes.json").read_text(encoding="utf-8"))
+
+
+def dish(name="Test Dish", veg_type="veg", jain_friendly=True, allergens=()):
+    return SimpleNamespace(
+        name=name, veg_type=veg_type, jain_friendly=jain_friendly, allergens=list(allergens)
+    )
+
+
+def restaurant(city="Pune", is_open=True, open_hours="10:00-23:00"):
+    return SimpleNamespace(name="Test Kitchen", city=city, is_open=is_open, open_hours=open_hours)
+
+
+def diner(diet="nonveg", allergens=(), city="Pune"):
+    return rules.Diner(diet, rules.parse_allergens(allergens), city, 0.0, 0.0)
+
+
+def at(clock: str) -> datetime:
+    return datetime.fromisoformat(f"2026-12-22T{clock}:00+05:30")
+
+
+@pytest.mark.parametrize(
+    ("diet", "veg_type", "jain_friendly", "allowed"),
+    [
+        ("veg", "veg", False, True),
+        ("veg", "egg", False, False),
+        ("veg", "nonveg", False, False),
+        ("jain", "veg", True, True),
+        ("jain", "veg", False, False),
+        ("jain", "egg", True, False),
+        ("eggetarian", "egg", False, True),
+        ("eggetarian", "nonveg", False, False),
+        ("nonveg", "nonveg", False, True),
+        ("something else", "veg", True, False),
+    ],
+)
+def test_diet(diet, veg_type, jain_friendly, allowed):
+    assert rules.diet_allows(diet, veg_type, jain_friendly) is allowed
+
+
+def test_diet_names():
+    assert rules.normalize_diet("Vegetarian") == "veg"
+    assert rules.normalize_diet("non-veg") == "nonveg"
+    with pytest.raises(AppError):
+        rules.normalize_diet("keto")
+
+
+@pytest.mark.parametrize("tag", TAGS)
+def test_each_allergen_blocks_only_dishes_with_it(tag):
+    person = diner(allergens=[tag])
+    error = rules.food_block_reason(person, dish(allergens=[tag]))
+    assert error.code == "ALLERGEN_BLOCKED"
+    others = [t for t in TAGS if t != tag]
+    assert rules.food_block_reason(person, dish(allergens=others)) is None
+
+
+@pytest.mark.parametrize("diet", rules.DIETS)
+@pytest.mark.parametrize("tag", [None, *TAGS])
+def test_whole_dataset_against_every_diet_and_allergen(diet, tag):
+    person = diner(diet, [tag] if tag else [])
+    for row in DATASET:
+        unsafe = tag in row["allergens"] or not rules.diet_allows(
+            diet, row["veg_type"], row["jain_friendly"]
+        )
+        assert (rules.food_block_reason(person, SimpleNamespace(**row)) is not None) == unsafe
+
+
+@pytest.mark.parametrize(
+    ("said", "tags"),
+    [
+        ("Peanuts", {"peanut"}),
+        ("groundnut", {"peanut"}),
+        ("milk", {"dairy"}),
+        ("lactose", {"dairy"}),
+        ("wheat", {"gluten"}),
+        ("soya", {"soy"}),
+        ("eggs", {"egg"}),
+        ("prawns", {"shellfish"}),
+        ("nuts", {"peanut", "tree_nut"}),
+        ("tree nuts", {"tree_nut"}),
+        ("cashews", {"tree_nut"}),
+        ("peanut oil", {"peanut"}),
+    ],
+)
+def test_everyday_words_map_to_tags(said, tags):
+    assert rules.parse_allergens([said]).tags == tags
+
+
+def test_fish_is_matched_by_name_and_flagged_as_unverified():
+    person = diner(allergens=["fish"])
+    assert rules.food_block_reason(person, dish("Fish Fry", "nonveg")).code == "ALLERGEN_BLOCKED"
+    assert person.allergens.warnings
+
+
+def test_seafood_covers_shellfish_and_fish():
+    person = diner(allergens=["seafood"])
+    assert rules.food_block_reason(person, dish("Fish Fry", "nonveg"))
+    assert rules.food_block_reason(person, dish("Crab Masala", "nonveg", False, ["shellfish"]))
+
+
+def test_unknown_allergen_warns_instead_of_claiming_safety():
+    allergens = rules.parse_allergens(["sesame", "none", " "])
+    assert allergens.unverified == ("sesame",)
+    assert "sesame" in allergens.warnings[0]
+    assert rules.food_block_reason(diner(allergens=["sesame"]), dish("Sesame Toast"))
+
+
+@pytest.mark.parametrize(
+    ("hours", "clock", "is_within"),
+    [
+        ("10:00-23:00", "09:59", False),
+        ("10:00-23:00", "10:00", True),
+        ("10:00-23:00", "23:00", False),
+        ("18:00-02:00", "01:30", True),
+        ("18:00-02:00", "23:30", True),
+        ("18:00-02:00", "12:00", False),
+    ],
+)
+def test_opening_hours(hours, clock, is_within):
+    assert rules.within_hours(hours, at(clock)) is is_within
+
+
+def test_closed_flag_always_blocks_and_hours_only_when_enforced():
+    closed = restaurant(is_open=False)
+    assert rules.block_reason(diner(), closed, dish()).code == "RESTAURANT_CLOSED"
+    night = at("03:00")
+    assert rules.block_reason(diner(), restaurant(), dish(), now=night) is None
+    error = rules.block_reason(diner(), restaurant(), dish(), enforce_hours=True, now=night)
+    assert error.code == "RESTAURANT_CLOSED"
+
+
+def test_other_city_is_blocked():
+    error = rules.block_reason(diner(city="Delhi"), restaurant(city="Pune"), dish())
+    assert error.code == "OTHER_CITY"
