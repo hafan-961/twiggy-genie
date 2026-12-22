@@ -1,6 +1,8 @@
 """Settings, read from environment variables or .env."""
 
-from pydantic import field_validator
+import os
+
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,9 +18,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://twiggy@127.0.0.1:5433/twiggy"
-    public_url: str = "http://localhost:8010"
+    # Render sets RENDER_EXTERNAL_URL itself, so a deploy works without setting PUBLIC_URL.
+    public_url: str = Field(
+        default_factory=lambda: os.environ.get("RENDER_EXTERNAL_URL", "http://localhost:8010")
+    )
     enforce_hours: bool = False
     token_ttl_days: int = 30
+    order_step_seconds: int = Field(60, gt=0)
 
     @field_validator("database_url")
     @classmethod

@@ -3,7 +3,14 @@
 None of these has a description field: dataset descriptions never leave the database.
 """
 
+from datetime import datetime
+from typing import Annotated, Literal
+
 from pydantic import BaseModel, Field
+
+AllergenList = Annotated[list[Annotated[str, Field(max_length=40)]], Field(max_length=20)]
+Rupees = Annotated[int, Field(gt=0, le=1_000_000)]
+DishId = Annotated[str, Field(min_length=1, max_length=10)]
 
 
 class DishOut(BaseModel):
@@ -44,7 +51,7 @@ class SearchFilters(BaseModel):
     max_eta_minutes: int | None = Field(None, gt=0)
     min_spice: int | None = Field(None, ge=0, le=5)
     max_spice: int | None = Field(None, ge=0, le=5)
-    exclude_allergens: list[str] = Field(default_factory=list)
+    exclude_allergens: AllergenList = Field(default_factory=list)
     limit: int = Field(10, ge=1, le=30)
 
 
@@ -60,3 +67,86 @@ class MenuResult(BaseModel):
     dishes: list[DishOut] = Field(description="Only dishes that suit your diet and allergies")
     hidden_count: int = Field(description="Dishes hidden because of your diet or allergies")
     warnings: list[str] = []
+
+
+class CartChange(BaseModel):
+    dish_id: DishId
+    quantity: int | None = Field(None, ge=0, le=50)
+    mode: Literal["add", "set"] = "add"
+    replace_dish_id: DishId | None = None
+    replace_cart: bool = False
+    exclude_allergens: AllergenList = Field(default_factory=list)
+    max_total: Rupees | None = None
+
+
+class CartLine(BaseModel):
+    dish_id: str
+    name: str
+    quantity: int
+    price: int
+    line_total: int
+    veg_type: str
+    spice_level: int
+    allergens: list[str]
+
+
+class Limits(BaseModel):
+    diet: str
+    allergens: list[str] = Field(description="Profile allergies plus ones added to this cart")
+    default_budget: int | None
+    max_total: int | None = Field(description="Limit given for this order")
+    city: str
+    address: str
+
+
+class CartView(BaseModel):
+    restaurant_id: str | None
+    restaurant_name: str | None
+    items: list[CartLine]
+    total: int = Field(description="Rupees. There are no delivery fees or taxes.")
+    eta_minutes: int | None
+    warnings: list[str]
+    requires: list[str] = Field(description="Flags place_order will need for this total")
+    limits: Limits
+
+
+class Preview(BaseModel):
+    confirmation_id: str
+    expires_at: datetime
+    restaurant_id: str
+    restaurant_name: str
+    items: list[CartLine]
+    total: int
+    address: str
+    eta_minutes: int
+    requires: list[str] = Field(
+        description="Set these to true in place_order, only if the user agreed to the total"
+    )
+    warnings: list[str]
+
+
+class OrderLine(BaseModel):
+    dish_id: str
+    name: str
+    quantity: int
+    price: int
+
+
+class StatusChange(BaseModel):
+    status: str
+    at: datetime
+
+
+class OrderView(BaseModel):
+    order_id: int
+    status: str
+    restaurant_id: str
+    restaurant_name: str
+    items: list[OrderLine]
+    total: int
+    address: str
+    eta_minutes: int
+    placed_at: datetime
+    timeline: list[StatusChange]
+    seconds_to_delivery: int = Field(description="Simulator time left; 0 once delivered")
+    cancellable: bool

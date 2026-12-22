@@ -1,14 +1,21 @@
 """Users and bearer tokens. Only a hash of each token is stored."""
 
+import asyncio
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import catalog, geo, rules
+from app.core.errors import AppError
 from app.db.models import Token, User
+
+_hasher = PasswordHasher()
+_DUMMY_HASH = _hasher.hash(secrets.token_urlsafe(16))
 
 
 def hash_token(token: str) -> str:
@@ -54,5 +61,54 @@ async def create_user(
         default_budget=default_budget,
     )
     session.add(user)
+    await session.flush()
+    return user
+
+
+async def delete_token(session: AsyncSession, token: str) -> None:
+    await session.execute(delete(Token).where(Token.token_hash == hash_token(token)))
+
+
+async def signup(session: AsyncSession, email: str, password: str, **profile) -> User:
+    email = email.strip().lower()
+    if await session.scalar(select(User.id).where(User.email == email)):
+        raise AppError("EMAIL_TAKEN", "That email already has an account. Log in instead.")
+    user = await create_user(session, **profile)
+    user.email = email
+    # Argon2 is deliberately slow, so keep it off the event loop.
+    user.password_hash = await asyncio.to_thread(_hasher.hash, password)
+    await session.flush()
+    return user
+
+
+def _password_matches(password_hash: str, password: str) -> bool:
+    try:
+        return _hasher.verify(password_hash, password)
+    except VerifyMismatchError:
+        return False
+
+
+async def authenticate(session: AsyncSession, email: str, password: str) -> User:
+    user = await session.scalar(select(User).where(User.email == email.strip().lower()))
+    # Hash even for unknown emails, so timing doesn't reveal who has an account.
+    stored = user.password_hash if user else _DUMMY_HASH
+    matches = await asyncio.to_thread(_password_matches, stored, password)
+    if user is None or not matches:
+        raise AppError("BAD_LOGIN", "Wrong email or password.")
+    return user
+
+
+async def update_profile(session: AsyncSession, user: User, changes: dict) -> User:
+    """Apply only the fields given. Moving city resets the address point to its centre."""
+    if "diet" in changes:
+        user.diet = rules.normalize_diet(changes["diet"])
+    if "city" in changes:
+        city = geo.canonical_city(changes["city"])
+        if city != user.city:
+            user.city = city
+            user.lat, user.lng = await catalog.city_centre(session, city)
+    for field in ("allergens", "address", "lat", "lng", "default_budget"):
+        if field in changes:
+            setattr(user, field, changes[field])
     await session.flush()
     return user

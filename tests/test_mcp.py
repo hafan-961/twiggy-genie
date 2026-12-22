@@ -1,74 +1,27 @@
 """A real MCP client talking to a real server over HTTP."""
 
 import asyncio
-from contextlib import asynccontextmanager
 
 import httpx
-import pytest
-import pytest_asyncio
-import uvicorn
-from mcp import ClientSession
-from mcp.client.streamable_http import streamable_http_client
 
-from app.config import Settings
-from app.core import auth
-from app.db.models import Cart
-from app.main import create_app
-from tests.conftest import TEST_DATABASE_URL
+from tests.mcp_client import client, ok
 
 PING = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
 ACCEPT = {"Accept": "application/json, text/event-stream"}
-
-
-@pytest_asyncio.fixture(scope="module")
-async def url(sessions):
-    settings = Settings(
-        _env_file=None, database_url=TEST_DATABASE_URL, public_url="https://twiggy.example.com"
-    )
-    server = uvicorn.Server(
-        uvicorn.Config(create_app(settings), host="127.0.0.1", port=0, log_level="warning")
-    )
-    task = asyncio.create_task(server.serve())
-    while not server.started:
-        assert not task.done(), "server failed to start"
-        await asyncio.sleep(0.02)
-    port = server.servers[0].sockets[0].getsockname()[1]
-    yield f"http://127.0.0.1:{port}/mcp"
-    server.should_exit = True
-    await task
-
-
-@pytest.fixture
-def new_token(sessions):
-    async def make(ttl_days=1, extra_allergens=None, **profile):
-        async with sessions() as session, session.begin():
-            user = await auth.create_user(
-                session, **{"diet": "nonveg", "city": "Bengaluru", **profile}
-            )
-            if extra_allergens:
-                session.add(Cart(user_id=user.id, extra_allergens=extra_allergens))
-            return await auth.create_token(session, user.id, ttl_days)
-
-    return make
-
-
-@asynccontextmanager
-async def client(url, token):
-    headers = {"Authorization": f"Bearer {token}"}
-    async with (
-        httpx.AsyncClient(headers=headers) as http,
-        streamable_http_client(url, http_client=http) as (read, write, _),
-        ClientSession(read, write) as session,
-    ):
-        await session.initialize()
-        yield session
+TOOLS = {
+    "search_restaurants",
+    "get_menu",
+    "add_to_cart",
+    "view_cart",
+    "preview_order",
+    "place_order",
+    "track_order",
+    "cancel_order",
+}
 
 
 async def menu(url, token, restaurant_id="R001"):
-    async with client(url, token) as session:
-        result = await session.call_tool("get_menu", {"restaurant_id": restaurant_id})
-    assert not result.isError, result.content
-    return result.structuredContent
+    return await ok(url, token, "get_menu", restaurant_id=restaurant_id)
 
 
 async def post(url, headers):
@@ -90,12 +43,15 @@ async def test_public_host_name_is_accepted_and_others_are_not(url, new_token):
     assert other.status_code == 421
 
 
-async def test_get_menu_has_typed_input_and_output(url, new_token):
+async def test_the_eight_tools_have_typed_inputs_and_outputs(url, new_token):
     async with client(url, await new_token()) as session:
-        (tool,) = (await session.list_tools()).tools
-    assert tool.name == "get_menu"
-    assert tool.inputSchema["required"] == ["restaurant_id"]
-    assert "dishes" in tool.outputSchema["properties"]
+        tools = {t.name: t for t in (await session.list_tools()).tools}
+    assert set(tools) == TOOLS
+    assert all(t.outputSchema["properties"] and t.description for t in tools.values())
+    assert tools["get_menu"].inputSchema["required"] == ["restaurant_id"]
+    assert tools["add_to_cart"].inputSchema["required"] == ["dish_id"]
+    assert tools["place_order"].inputSchema["required"] == ["confirmation_id"]
+    assert tools["cancel_order"].inputSchema["required"] == ["order_id"]
 
 
 async def test_menu_follows_the_token_owners_profile(url, new_token):

@@ -21,7 +21,7 @@ from app.core.schemas import (
     SearchFilters,
     SearchResult,
 )
-from app.db.models import Dish, Restaurant, User
+from app.db.models import Cart, Dish, Restaurant, User
 
 DISHES_PER_HIT = 3
 
@@ -35,6 +35,15 @@ def diner_for(user: User, extra_allergens: Iterable[str] = ()) -> rules.Diner:
         lat=user.lat,
         lng=user.lng,
     )
+
+
+async def load_diner(
+    session: AsyncSession, user_id: int, extra_allergens: Iterable[str] = ()
+) -> rules.Diner:
+    """The user's limits, including allergies added to their cart."""
+    user = await session.get_one(User, user_id)
+    in_cart = await session.scalar(select(Cart.extra_allergens).where(Cart.user_id == user_id))
+    return diner_for(user, [*(in_cart or []), *extra_allergens])
 
 
 async def city_centre(session: AsyncSession, city: str) -> tuple[float, float]:

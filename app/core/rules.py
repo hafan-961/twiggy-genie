@@ -15,6 +15,11 @@ from app.core.errors import AppError
 INDIA = ZoneInfo("Asia/Kolkata")
 
 DIETS = ("veg", "jain", "eggetarian", "nonveg")
+
+# Orders strictly above this need a second, explicit confirmation.
+HIGH_VALUE_LIMIT = 2000
+CONFIRM_HIGH_VALUE = "confirm_high_value"
+CONFIRM_OVER_BUDGET = "confirm_over_budget"
 DIET_ALIASES = {"vegetarian": "veg", "non-veg": "nonveg", "non_veg": "nonveg"}
 
 # What a person might say -> the dataset's allergen tags.
@@ -191,3 +196,23 @@ def block_reason(
     if not is_taking_orders(restaurant, enforce_hours=enforce_hours, now=now):
         return AppError("RESTAURANT_CLOSED", f"{restaurant.name} is closed. Choose another.")
     return None
+
+
+def check_request_limit(total: int, max_total: int | None) -> None:
+    """A limit the user gave for this order ("under 300") is never exceeded."""
+    if max_total is not None and total > max_total:
+        raise AppError(
+            "OVER_MAX_TOTAL",
+            f"The total is Rs {total}, over your limit of Rs {max_total}. "
+            "Remove items or choose cheaper ones.",
+        )
+
+
+def required_confirmations(total: int, default_budget: int | None) -> list[str]:
+    """Extra flags place_order needs, on top of the confirmation id."""
+    required = []
+    if total > HIGH_VALUE_LIMIT:
+        required.append(CONFIRM_HIGH_VALUE)
+    if default_budget is not None and total > default_budget:
+        required.append(CONFIRM_OVER_BUDGET)
+    return required

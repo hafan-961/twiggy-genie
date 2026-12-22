@@ -1,0 +1,262 @@
+"""Preview, confirmation ids, placing, tracking and cancelling (docs/plan.md, sections 5-6)."""
+
+import hashlib
+import json
+import secrets
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import rules, simulator
+from app.core.cart import (
+    Row,
+    cart_eta,
+    cart_lines,
+    cart_rows,
+    cart_total,
+    delivery_address,
+    empty_cart,
+    lock_cart,
+    remember_limits,
+)
+from app.core.catalog import diner_for
+from app.core.errors import AppError
+from app.core.schemas import OrderLine, OrderView, Preview, StatusChange
+from app.db.models import Cart, Confirmation, Order, OrderItem, Restaurant, User
+from app.db.session import Sessions
+
+CONFIRMATION_TTL = timedelta(minutes=10)
+LABEL_NOTE = "Allergen information is the restaurant's own labelling."
+
+
+def _snapshot_hash(user: User, cart: Cart, rows: list[Row]) -> str:
+    """Everything the user saw and agreed to. If any of it changes, preview again."""
+    snapshot = {
+        "items": [(dish.id, item.quantity, dish.price) for item, dish, _ in rows],
+        "restaurant": cart.restaurant_id,
+        "address": [delivery_address(user), user.lat, user.lng],
+        "diet": user.diet,
+        "allergens": sorted({*user.allergens, *cart.extra_allergens}),
+        "budget": user.default_budget,
+        "max_total": cart.max_total,
+    }
+    return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+
+
+def _check_cart(user: User, cart: Cart, rows: list[Row], enforce_hours: bool) -> int:
+    """Safety and money rules for a whole cart. Returns the total."""
+    if not rows:
+        raise AppError("CART_EMPTY", "Your cart is empty. Add a dish first.")
+    diner = diner_for(user, cart.extra_allergens)
+    for _, dish, restaurant in rows:
+        if error := rules.block_reason(diner, restaurant, dish, enforce_hours=enforce_hours):
+            raise error
+    total = cart_total(rows)
+    rules.check_request_limit(total, cart.max_total)
+    return total
+
+
+async def preview_order(
+    sessions: Sessions, user_id: int, *, max_total: int | None = None, enforce_hours: bool = False
+) -> Preview:
+    """Check the cart and issue the confirmation id that place_order needs."""
+    await remember_limits(sessions, user_id, [], max_total)
+    async with sessions() as session, session.begin():
+        user = await session.get_one(User, user_id)
+        cart = await lock_cart(session, user_id)
+        rows = await cart_rows(session, cart.id)
+        total = _check_cart(user, cart, rows, enforce_hours)
+        confirmation = Confirmation(
+            id=secrets.token_urlsafe(24),
+            user_id=user_id,
+            cart_id=cart.id,
+            cart_version=cart.version,
+            snapshot_hash=_snapshot_hash(user, cart, rows),
+            expires_at=datetime.now(UTC) + CONFIRMATION_TTL,
+        )
+        session.add(confirmation)
+        return Preview(
+            confirmation_id=confirmation.id,
+            expires_at=confirmation.expires_at,
+            restaurant_id=rows[0][2].id,
+            restaurant_name=rows[0][2].name,
+            items=cart_lines(rows),
+            total=total,
+            address=delivery_address(user),
+            eta_minutes=cart_eta(user, rows),
+            requires=rules.required_confirmations(total, user.default_budget),
+            warnings=[*diner_for(user, cart.extra_allergens).allergens.warnings, LABEL_NOTE],
+        )
+
+
+def _check_flags(total: int, user: User, given: dict[str, bool]) -> None:
+    required = rules.required_confirmations(total, user.default_budget)
+    missing = [flag for flag in required if not given[flag]]
+    if not missing:
+        return
+    ask = f"Ask the user to agree to Rs {total}, then call place_order again with " + " and ".join(
+        f"{flag}=true" for flag in missing
+    )
+    if rules.CONFIRM_HIGH_VALUE in missing:
+        raise AppError(
+            "HIGH_VALUE_NOT_CONFIRMED",
+            f"Orders over Rs {rules.HIGH_VALUE_LIMIT} need a yes. {ask}.",
+        )
+    raise AppError(
+        "OVER_BUDGET_NOT_CONFIRMED", f"This is over the budget of Rs {user.default_budget}. {ask}."
+    )
+
+
+async def place_order(
+    sessions: Sessions,
+    user_id: int,
+    confirmation_id: str,
+    *,
+    confirm_high_value: bool = False,
+    confirm_over_budget: bool = False,
+    enforce_hours: bool = False,
+    step_seconds: int = 60,
+) -> OrderView:
+    """Place the previewed cart. One transaction: any refusal changes nothing."""
+    async with sessions() as session, session.begin():
+        user = await session.get_one(User, user_id)
+        cart = await lock_cart(session, user_id)
+        confirmation = await session.scalar(
+            select(Confirmation).where(
+                Confirmation.id == confirmation_id, Confirmation.user_id == user_id
+            )
+        )
+        if confirmation is None:
+            raise AppError("CONFIRMATION_INVALID", "Call preview_order to get a confirmation id.")
+        if confirmation.used_at is not None:
+            order_id = await session.scalar(
+                select(Order.id).where(Order.confirmation_id == confirmation.id)
+            )
+            raise AppError("CONFIRMATION_USED", f"Already used for order {order_id}.")
+        if confirmation.expires_at <= datetime.now(UTC):
+            raise AppError("CONFIRMATION_EXPIRED", "Call preview_order again.")
+        changed = AppError(
+            "CART_CHANGED", "Your cart or profile changed. Call preview_order again."
+        )
+        if confirmation.cart_version != cart.version:
+            raise changed
+
+        rows = await cart_rows(session, cart.id)
+        total = _check_cart(user, cart, rows, enforce_hours)
+        if confirmation.snapshot_hash != _snapshot_hash(user, cart, rows):
+            raise changed
+        _check_flags(
+            total,
+            user,
+            {
+                rules.CONFIRM_HIGH_VALUE: confirm_high_value,
+                rules.CONFIRM_OVER_BUDGET: confirm_over_budget,
+            },
+        )
+
+        confirmation.used_at = datetime.now(UTC)
+        order = Order(
+            user_id=user_id,
+            restaurant_id=cart.restaurant_id,
+            total=total,
+            address=delivery_address(user),
+            eta_minutes=cart_eta(user, rows),
+            placed_at=datetime.now(UTC),
+            confirmation_id=confirmation.id,
+        )
+        session.add(order)
+        await session.flush()
+        session.add_all(
+            OrderItem(
+                order_id=order.id,
+                dish_id=dish.id,
+                name=dish.name,
+                price=dish.price,
+                quantity=item.quantity,
+            )
+            for item, dish, _ in rows
+        )
+        await empty_cart(session, cart)
+        await session.flush()
+        return await _order_view(session, order, step_seconds)
+
+
+async def _order_view(session: AsyncSession, order: Order, step_seconds: int) -> OrderView:
+    now = datetime.now(UTC)
+    restaurant = await session.get_one(Restaurant, order.restaurant_id)
+    items = await session.scalars(
+        select(OrderItem).where(OrderItem.order_id == order.id).order_by(OrderItem.dish_id)
+    )
+    reached = simulator.timeline(order.placed_at, order.cancelled_at, now, step_seconds)
+    status = reached[-1][0]
+    return OrderView(
+        order_id=order.id,
+        status=status,
+        restaurant_id=restaurant.id,
+        restaurant_name=restaurant.name,
+        items=[
+            OrderLine(dish_id=i.dish_id, name=i.name, quantity=i.quantity, price=i.price)
+            for i in items
+        ],
+        total=order.total,
+        address=order.address,
+        eta_minutes=order.eta_minutes,
+        placed_at=order.placed_at,
+        timeline=[StatusChange(status=s, at=at) for s, at in reached],
+        seconds_to_delivery=0
+        if status == simulator.CANCELLED
+        else simulator.seconds_to_delivery(order.placed_at, now, step_seconds),
+        cancellable=status in simulator.CANCELLABLE,
+    )
+
+
+async def _own_order(
+    session: AsyncSession, user_id: int, order_id: int | None, *, lock: bool = False
+) -> Order:
+    """The user's order, or their latest. Other users' orders look like they don't exist."""
+    query = select(Order).where(Order.user_id == user_id)
+    if order_id is None:
+        query = query.order_by(Order.id.desc()).limit(1)
+    else:
+        query = query.where(Order.id == order_id)
+    if lock:
+        query = query.with_for_update()
+    order = await session.scalar(query)
+    if order is None:
+        raise AppError("NOT_FOUND", "No such order.")
+    return order
+
+
+async def track_order(
+    sessions: Sessions, user_id: int, order_id: int | None = None, *, step_seconds: int = 60
+) -> OrderView:
+    async with sessions() as session:
+        return await _order_view(
+            session, await _own_order(session, user_id, order_id), step_seconds
+        )
+
+
+async def list_orders(
+    sessions: Sessions, user_id: int, *, step_seconds: int = 60
+) -> list[OrderView]:
+    async with sessions() as session:
+        orders = await session.scalars(
+            select(Order).where(Order.user_id == user_id).order_by(Order.id.desc()).limit(20)
+        )
+        return [await _order_view(session, order, step_seconds) for order in list(orders)]
+
+
+async def cancel_order(
+    sessions: Sessions, user_id: int, order_id: int, *, step_seconds: int = 60
+) -> OrderView:
+    async with sessions() as session, session.begin():
+        order = await _own_order(session, user_id, order_id, lock=True)
+        view = await _order_view(session, order, step_seconds)
+        if not view.cancellable:
+            raise AppError(
+                "NOT_CANCELLABLE",
+                f"The order is {view.status}. Only PLACED or ACCEPTED orders can be cancelled.",
+            )
+        order.cancelled_at = datetime.now(UTC)
+        return await _order_view(session, order, step_seconds)

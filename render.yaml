@@ -1,0 +1,20 @@
+# Render blueprint: New > Blueprint, pick this repo, then paste the Neon URL.
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: python
+    plan: free # Free services sleep when idle. Use a paid plan while being judged.
+    region: singapore # Put the Neon database in Singapore too.
+    buildCommand: pip install uv && uv sync --frozen --no-dev
+    # Migrations and seeding are safe to repeat, so they run on every start.
+    startCommand: >-
+      uv run --no-dev alembic upgrade head &&
+      uv run --no-dev python -m app.db.seed &&
+      uv run --no-dev uvicorn app.main:app --host 0.0.0.0 --port $PORT
+      --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false # set in the dashboard, never in git
+      - key: PYTHON_VERSION
+        value: 3.13.2

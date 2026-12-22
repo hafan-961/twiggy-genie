@@ -1,0 +1,67 @@
+"""Shared request dependencies: settings, database, signed-in user, rate limits."""
+
+import time
+from collections import defaultdict, deque
+from typing import Annotated
+
+from fastapi import Depends, Request
+
+from app.config import Settings
+from app.core import auth
+from app.core.errors import AppError
+from app.db.session import Sessions
+
+COOKIE = "twiggy_session"
+
+
+def get_settings(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+def get_sessions(request: Request) -> Sessions:
+    return request.app.state.sessions
+
+
+Config = Annotated[Settings, Depends(get_settings)]
+Db = Annotated[Sessions, Depends(get_sessions)]
+
+
+def request_token(request: Request) -> str | None:
+    """A bearer header (API clients) or the httpOnly cookie (the web app)."""
+    scheme, _, value = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() == "bearer" and value:
+        return value.strip()
+    return request.cookies.get(COOKIE)
+
+
+async def current_user_id(request: Request, sessions: Db) -> int:
+    if token := request_token(request):
+        async with sessions() as session:
+            if user_id := await auth.user_id_for_token(session, token):
+                return user_id
+    raise AppError("UNAUTHORIZED", "Log in, or send a valid bearer token.")
+
+
+UserId = Annotated[int, Depends(current_user_id)]
+
+
+class RateLimit:
+    """At most `limit` calls per client address per minute, kept in memory."""
+
+    def __init__(self, limit: int):
+        self.limit = limit
+
+    def __call__(self, request: Request) -> None:
+        calls = request.app.state.rate_limits
+        key = (id(self), request.client.host if request.client else "")
+        recent = calls.setdefault(key, deque())
+        now = time.monotonic()
+        while recent and recent[0] <= now - 60:
+            recent.popleft()
+        if len(recent) >= self.limit:
+            raise AppError("RATE_LIMITED", "Too many requests. Try again in a minute.")
+        recent.append(now)
+
+
+def new_rate_limit_store() -> dict:
+    return defaultdict(deque)

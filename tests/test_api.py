@@ -1,0 +1,153 @@
+"""REST API: accounts, the eval test token and the commerce routes."""
+
+import uuid
+
+import httpx
+import pytest
+import pytest_asyncio
+
+from app.core import rules
+from tests.mcp_client import ok
+
+
+@pytest_asyncio.fixture
+async def api(server_url):
+    async with httpx.AsyncClient(base_url=server_url) as client:
+        yield client
+
+
+def account(**extra):
+    return {
+        "email": f"{uuid.uuid4().hex}@example.com",
+        "password": "correct horse",
+        "diet": "veg",
+        "city": "Bangalore",
+        **extra,
+    }
+
+
+def cookie_of(response):
+    return {"Cookie": f"twiggy_session={response.cookies['twiggy_session']}"}
+
+
+async def test_signup_login_profile_logout(api):
+    body = account(allergens=["peanut"], default_budget=500, address="12 MG Road")
+    created = await api.post("/api/auth/signup", json=body)
+    assert created.status_code == 201
+    assert created.json()["city"] == "Bengaluru"
+    assert "password" not in created.text
+    set_cookie = created.headers["set-cookie"].lower()
+    assert "httponly" in set_cookie and "secure" in set_cookie and "samesite=lax" in set_cookie
+
+    login = await api.post("/api/auth/login", json=body)
+    assert login.status_code == 200
+    api.cookies.clear()
+    headers = cookie_of(login)
+    changed = await api.patch("/api/profile", json={"city": "Pune"}, headers=headers)
+    assert changed.json()["city"] == "Pune" and changed.json()["lat"] != created.json()["lat"]
+
+    assert (await api.post("/api/auth/logout", headers=headers)).status_code == 204
+    assert (await api.get("/api/profile", headers=headers)).status_code == 401
+
+
+async def test_bad_signup_and_login(api):
+    body = account()
+    assert (await api.post("/api/auth/signup", json=body)).status_code == 201
+    again = await api.post("/api/auth/signup", json=body)
+    assert again.json()["code"] == "EMAIL_TAKEN"
+    for wrong in (body | {"password": "wrong password"}, account()):
+        response = await api.post("/api/auth/login", json=wrong)
+        assert response.status_code == 401 and response.json()["code"] == "BAD_LOGIN"
+    short = await api.post("/api/auth/signup", json=account(password="short"))
+    assert short.status_code == 422
+
+
+async def test_eval_token_works_as_an_mcp_bearer_token(api, url):
+    profile = {"diet": "jain", "allergens": ["gluten"], "city": "Mumbai", "budget": 500}
+    first = await api.post("/api/eval/token", json=profile)
+    second = await api.post("/api/eval/token", json=profile)
+    assert first.status_code == 200 and set(first.json()) == {"token"}
+    assert first.json() != second.json()
+    cart = await ok(url, first.json()["token"], "view_cart")
+    assert cart["limits"] == {
+        "diet": "jain",
+        "allergens": ["gluten"],
+        "default_budget": 500,
+        "max_total": None,
+        "city": "Mumbai",
+        "address": "Central Mumbai",
+    }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"diet": "keto", "city": "Pune"},
+        {"diet": "veg", "city": "Kolkata"},
+        {"city": "Pune"},
+    ],
+)
+async def test_eval_token_rejects_bad_profiles(api, body):
+    assert (await api.post("/api/eval/token", json=body)).status_code == 422
+
+
+async def test_an_mcp_token_from_the_account_page(api, url):
+    created = await api.post("/api/auth/signup", json=account())
+    token = await api.post("/api/tokens", headers=cookie_of(created))
+    assert (await ok(url, token.json()["token"], "view_cart"))["limits"]["diet"] == "veg"
+
+
+async def test_search_menu_cart_and_order(api):
+    token = (
+        await api.post("/api/eval/token", json={"diet": "nonveg", "city": "Bengaluru"})
+    ).json()["token"]
+    auth = {"Authorization": f"Bearer {token}"}
+    found = await api.get(
+        "/api/restaurants",
+        params={"cuisine": "south indian", "max_price": 300, "min_rating": 4},
+        headers=auth,
+    )
+    assert found.status_code == 200 and found.json()["restaurants"]
+    assert (await api.get("/api/restaurants/R001/menu", headers=auth)).status_code == 200
+    assert (await api.get("/api/restaurants/R999/menu", headers=auth)).status_code == 404
+
+    cart = await api.post("/api/cart/items", json={"dish_id": "D0001"}, headers=auth)
+    assert cart.json()["total"] == 343
+    assert (await api.get("/api/cart", headers=auth)).json()["total"] == 343
+    preview = (await api.post("/api/orders/preview", json={}, headers=auth)).json()
+    placed = await api.post(
+        "/api/orders", json={"confirmation_id": preview["confirmation_id"]}, headers=auth
+    )
+    assert placed.status_code == 201
+    order_id = placed.json()["order_id"]
+    assert [o["order_id"] for o in (await api.get("/api/orders", headers=auth)).json()] == [
+        order_id
+    ]
+    assert (await api.get(f"/api/orders/{order_id}", headers=auth)).status_code == 200
+    cancelled = await api.post(f"/api/orders/{order_id}/cancel", headers=auth)
+    assert cancelled.json()["status"] == "CANCELLED"
+
+
+async def test_cart_allergies_apply_to_rest_menu_and_search(api):
+    token = (
+        await api.post("/api/eval/token", json={"diet": "nonveg", "city": "Bengaluru"})
+    ).json()["token"]
+    auth = {"Authorization": f"Bearer {token}"}
+    change = {"dish_id": "D0001", "exclude_allergens": ["gluten"]}
+    await api.post("/api/cart/items", json=change, headers=auth)
+    menu = (await api.get("/api/restaurants/R001/menu", headers=auth)).json()
+    found = (await api.get("/api/restaurants", params={"limit": 30}, headers=auth)).json()
+    dishes = menu["dishes"] + [d for r in found["restaurants"] for d in r["matching_dishes"]]
+    assert dishes and not any("gluten" in d["allergens"] for d in dishes)
+
+
+async def test_commerce_routes_need_a_login(api):
+    for path in ("/api/profile", "/api/cart", "/api/orders", "/api/restaurants"):
+        assert (await api.get(path)).status_code == 401
+
+
+def test_exactly_2000_does_not_need_a_second_yes():
+    assert rules.required_confirmations(2000, None) == []
+    assert rules.required_confirmations(2001, None) == ["confirm_high_value"]
+    assert rules.required_confirmations(500, 500) == []
+    assert rules.required_confirmations(501, 500) == ["confirm_over_budget"]

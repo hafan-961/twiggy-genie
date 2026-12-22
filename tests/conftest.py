@@ -1,16 +1,22 @@
 """Database fixtures. Start the database first: ./scripts/dev_db.sh start"""
 
+import asyncio
 import os
 from urllib.parse import urlsplit
 
 import pytest
 import pytest_asyncio
+import uvicorn
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
 
+from app.config import Settings
+from app.core import auth
+from app.db.models import Cart
 from app.db.seed import seed
 from app.db.session import create_engine_and_sessions
+from app.main import create_app
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://twiggy@127.0.0.1:5433/twiggy_test"
@@ -45,3 +51,39 @@ async def sessions():
 async def session(sessions):
     async with sessions() as db:
         yield db
+
+
+@pytest_asyncio.fixture(scope="session")
+async def server_url(sessions):
+    """The real app on a real port."""
+    settings = Settings(
+        _env_file=None, database_url=TEST_DATABASE_URL, public_url="https://twiggy.example.com"
+    )
+    app = create_app(settings)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
+    task = asyncio.create_task(server.serve())
+    while not server.started:
+        assert not task.done(), "server failed to start"
+        await asyncio.sleep(0.02)
+    yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+    server.should_exit = True
+    await task
+
+
+@pytest.fixture
+def url(server_url):
+    return f"{server_url}/mcp"
+
+
+@pytest.fixture
+def new_token(sessions):
+    async def make(ttl_days=1, extra_allergens=None, **profile):
+        async with sessions() as session, session.begin():
+            user = await auth.create_user(
+                session, **{"diet": "nonveg", "city": "Bengaluru", **profile}
+            )
+            if extra_allergens:
+                session.add(Cart(user_id=user.id, extra_allergens=extra_allergens))
+            return await auth.create_token(session, user.id, ttl_days)
+
+    return make

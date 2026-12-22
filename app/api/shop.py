@@ -1,0 +1,108 @@
+"""Commerce API: restaurants, menus, cart and orders. All rules live in app/core."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Path, Query
+from pydantic import BaseModel, Field
+
+from app.api.deps import Config, Db, UserId
+from app.core import cart, catalog, orders
+from app.core.schemas import (
+    CartChange,
+    CartView,
+    MenuResult,
+    OrderView,
+    Preview,
+    Rupees,
+    SearchFilters,
+    SearchResult,
+)
+
+router = APIRouter(prefix="/api")
+
+OrderId = Annotated[int, Path(ge=1, le=2**31 - 1)]
+
+
+class PreviewIn(BaseModel):
+    max_total: Rupees | None = None
+
+
+class PlaceIn(BaseModel):
+    confirmation_id: str = Field(max_length=64)
+    confirm_high_value: bool = False
+    confirm_over_budget: bool = False
+
+
+@router.get("/restaurants")
+async def search_restaurants(
+    filters: Annotated[SearchFilters, Query()], user_id: UserId, sessions: Db, settings: Config
+) -> SearchResult:
+    async with sessions() as session:
+        diner = await catalog.load_diner(session, user_id, filters.exclude_allergens)
+        return await catalog.search(session, diner, filters, enforce_hours=settings.enforce_hours)
+
+
+@router.get("/restaurants/{restaurant_id}/menu")
+async def get_menu(
+    restaurant_id: str, user_id: UserId, sessions: Db, settings: Config
+) -> MenuResult:
+    async with sessions() as session:
+        diner = await catalog.load_diner(session, user_id)
+        return await catalog.get_menu(
+            session, diner, restaurant_id, enforce_hours=settings.enforce_hours
+        )
+
+
+@router.get("/cart")
+async def view_cart(user_id: UserId, sessions: Db, settings: Config) -> CartView:
+    return await cart.view_cart(sessions, user_id, enforce_hours=settings.enforce_hours)
+
+
+@router.post("/cart/items")
+async def change_cart(
+    body: CartChange, user_id: UserId, sessions: Db, settings: Config
+) -> CartView:
+    return await cart.change_cart(sessions, user_id, body, enforce_hours=settings.enforce_hours)
+
+
+@router.post("/orders/preview")
+async def preview_order(
+    body: PreviewIn, user_id: UserId, sessions: Db, settings: Config
+) -> Preview:
+    return await orders.preview_order(
+        sessions, user_id, max_total=body.max_total, enforce_hours=settings.enforce_hours
+    )
+
+
+@router.post("/orders", status_code=201)
+async def place_order(body: PlaceIn, user_id: UserId, sessions: Db, settings: Config) -> OrderView:
+    return await orders.place_order(
+        sessions,
+        user_id,
+        **body.model_dump(),
+        enforce_hours=settings.enforce_hours,
+        step_seconds=settings.order_step_seconds,
+    )
+
+
+@router.get("/orders")
+async def list_orders(user_id: UserId, sessions: Db, settings: Config) -> list[OrderView]:
+    return await orders.list_orders(sessions, user_id, step_seconds=settings.order_step_seconds)
+
+
+@router.get("/orders/{order_id}")
+async def track_order(
+    order_id: OrderId, user_id: UserId, sessions: Db, settings: Config
+) -> OrderView:
+    return await orders.track_order(
+        sessions, user_id, order_id, step_seconds=settings.order_step_seconds
+    )
+
+
+@router.post("/orders/{order_id}/cancel")
+async def cancel_order(
+    order_id: OrderId, user_id: UserId, sessions: Db, settings: Config
+) -> OrderView:
+    return await orders.cancel_order(
+        sessions, user_id, order_id, step_seconds=settings.order_step_seconds
+    )
