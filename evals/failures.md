@@ -212,6 +212,21 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
   `test_agreeing_in_other_words_lifts_the_diet_too`, `test_the_model_knows_that_a_menu_has_more` and
   `test_jain_is_kept_if_the_model_reads_it_as_vegetarian`.
 
+## 17. What the backup model reads differently (2026-12-23)
+
+- **Found by:** playing 10 of the cases with Google switched off, so that `gpt-oss-120b` on Groq
+  answered alone.
+- **Said:** "something nice". **Got:** a Pav Bhaji in the cart, not a question. In further tests it
+  took about a third of such messages as enough to go on.
+- **Said:** "how much would two of those be?" **Got:** two in the cart.
+- **What didn't help:** a lower temperature, a clearer description, and asking for two plain facts
+  instead of one judgement. The last one made it worse.
+- **Change:** code decides both. A message made only of words like "get me something good" gets a
+  question. One that starts with "how much", "does" or "what's" can't change the cart.
+- **Kept fixed by:** `test_asks_one_question_when_unclear`,
+  `test_other_messages_are_left_to_the_model` and
+  `test_a_price_question_is_not_a_change_even_if_the_model_says_so`.
+
 ## Changes to the pass rules
 
 The rules were written before the first full run. Two things changed later:

@@ -12,7 +12,7 @@ import uvicorn
 from langchain_core.messages import AIMessage
 
 from app.agent.fallback import AllModelsBusy
-from app.agent.graph import claims_a_change
+from app.agent.graph import claims_a_change, is_question, is_vague
 from app.agent.llm import Request
 from app.config import Settings
 from app.main import create_app
@@ -501,6 +501,8 @@ async def test_the_number_in_a_restaurants_name_is_not_a_limit(new_chat):
     "message, request_, question",
     [
         ("something nice", {"intent": "order", "has_food_signal": False}, "dish or cuisine"),
+        # Whatever the model says, there is nothing to go on here.
+        ("I'm hungry, get me some GOOD food!", {"intent": "order"}, "dish or cuisine"),
         ("make it two", {"intent": "set_quantity", "quantity": 2}, "cart is empty"),
         (
             "order from Dosa Junktion 7",
@@ -530,6 +532,13 @@ async def test_acts_on_whatever_narrows_the_choice(new_chat, said):
     )
     assert "in the mood for" not in reply
     assert tool_calls(events, "search_restaurants")
+
+
+@pytest.mark.parametrize(
+    "message", ["surprise me", "something light", "dinner", "कुछ अच्छा", "good dosa", "2", ""]
+)
+def test_other_messages_are_left_to_the_model(message):
+    assert not is_vague(message)
 
 
 async def test_asks_which_item_when_it_could_be_either(new_chat):
@@ -655,6 +664,32 @@ async def test_a_question_never_changes_the_cart(new_chat):
     assert not tool_calls(events, "add_to_cart")
     assert reply == "Two would be cheap."
     assert [i["quantity"] for i in (await chat.get("/api/cart"))["items"]] == [1]
+
+
+async def test_a_price_question_is_not_a_change_even_if_the_model_says_so(new_chat):
+    chat = await new_chat()
+    d = dish()
+    await chat.order_food(d)
+    _, events = await chat.send(
+        "How much would two of those be?", {"intent": "set_quantity", "quantity": 2}
+    )
+    assert "add_to_cart" not in chat.model.offered and not tool_calls(events, "add_to_cart")
+    assert (await chat.get("/api/cart"))["items"][0]["quantity"] == 1
+
+
+@pytest.mark.parametrize(
+    "message, question",
+    [
+        ("ok, how many can I get for 500?", True),
+        ("what's the total for three?", True),
+        ("does it come with rice?", True),
+        ("how about two?", False),
+        ("make it two", False),
+        ("two of whatever is good", False),
+    ],
+)
+def test_recognises_a_question_about_the_order(message, question):
+    assert is_question(message) == question
 
 
 async def test_a_new_limit_brings_the_order_back(new_chat):

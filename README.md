@@ -17,8 +17,9 @@ uv run python -m app.db.seed       # 120 restaurants, 3,000 dishes
 uv run uvicorn app.main:app --port 8010    # open http://localhost:8010
 ```
 
-The chat needs a model key in `.env`: `GEMINI_API_KEY`, from Google AI Studio. `GROQ_API_KEY` or
-`OPENROUTER_API_KEY` adds a backup from another company. Everything else works without a key.
+The chat needs a model key in `.env` or `.env.local`: `GEMINI_API_KEY`, from Google AI Studio. Add
+`GROQ_API_KEY`, from console.groq.com, and Genie keeps working when Google is slow or down. Both
+have free plans. Everything else works without a key.
 
 While editing the web app, `npm run dev` in `frontend/` reloads it and forwards `/api` to port 8010.
 
@@ -165,6 +166,8 @@ The last full run, on 2026-12-23:
 - Both failed cases led to fixes and pass now (one also had to be worded more clearly), but the full
   set hasn't been run again since.
 - The first full run passed 36 of 40, with a median reply of 5.1 s and a slowest of 21.2 s.
+- We also played 10 of the cases with Google switched off, so that Groq answered alone: 8 passed. One
+  changed the cart on a price question, which code now prevents. One took an extra question.
 - Reply times include waiting for Google's free service. The cost is at its paid prices, for the
   answers Genie used. It sent about 1.5 requests for each of them, so a paid bill may be higher.
 
@@ -186,7 +189,7 @@ uv run ruff check .
 |---|---|
 | Auth and profiles, commerce API, MCP server, guardrails | Done |
 | Genie web agent: streaming chat, tool trace, cart panel, profile | Done |
-| Backup models for Genie | Done with a second Gemini model. Groq and OpenRouter are written, but tested only against a stand-in |
+| Backup models for Genie | Done: a model on Groq, then a second Gemini model. OpenRouter is written, but tested only against a stand-in |
 | Live order tracking in the chat | Done |
 | Evals | Done: [results](#evals) |
 | Hinglish, voice | Not started |
@@ -198,5 +201,5 @@ uv run ruff check .
   server, Genie, the web app and tests.
 - Claude Code (Claude Opus 5.6): trying Genie on the real model and fixing what that showed, the
   evals, live order tracking, faster replies, backup models and ARCHITECTURE.md.
-- Genie itself runs on Google's `gemini-3.1-flash-lite`, with `gemini-3.5-flash-lite` as its first
-  backup.
+- Genie itself runs on Google's `gemini-3.1-flash-lite`. Its backups are OpenAI's `gpt-oss-120b`,
+  running on Groq, and `gemini-3.5-flash-lite`.

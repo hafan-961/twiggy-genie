@@ -60,6 +60,14 @@ YES = {
 }
 # A plain no changes nothing, so it needs no model either. "no, make it two" is an edit.
 NO = {"no", "n", "nope", "nah", "no thanks", "no thank you", "not yet", "no not yet", "not now"}
+# A message made of only these doesn't say what they want to eat, as in "get me something good".
+# Models disagree about whether that is enough to go on.
+SAYS_NOTHING = (
+    "a am an anything bit can could d deliver delicious eat feel feeling food for genie get give "
+    "good great hello hey hi hungry i in is just like looking m me meal my need nice now of ok "
+    "order please really s so some something starving tasty the to today us very want we with "
+    "would you yummy"
+)
 
 
 def _plain(message: str) -> str:
@@ -72,6 +80,11 @@ def is_yes(message: str) -> bool:
 
 def is_no(message: str) -> bool:
     return _plain(message) in NO
+
+
+def is_vague(message: str) -> bool:
+    words = re.findall(r"[^\W\d_]+", message.lower())  # letters of any script
+    return bool(words) and set(words) <= set(SAYS_NOTHING.split())
 
 
 # "I've added the dosa", "It has been swapped", "Removed the naan": claims about the cart.
@@ -88,6 +101,17 @@ _CLAIM = re.compile(
 
 def claims_a_change(text: str) -> bool:
     return bool(_CLAIM.search(text))
+
+
+# "How much would two of those be?" is not "make it two". "How about two?" is.
+_QUESTION = re.compile(
+    r"^\W*(?:(?:and|so|ok|okay)\W+)?(?:how (?:much|many|long|spicy)|does|what(?:['’]s| is))\b",
+    re.IGNORECASE,
+)
+
+
+def is_question(message: str) -> bool:
+    return bool(_QUESTION.search(message))
 
 
 class State(TypedDict, total=False):
@@ -210,6 +234,8 @@ async def route(state: State, runtime: Run) -> dict:
         )
         fresh["usage"] = _add_usage({}, used)
         await _spot_restaurant_number(tools, request, message)
+        if request.intent in ("set_quantity", "edit") and is_question(message):
+            request.intent = "other"  # which can't change the cart
 
     stated = {a.strip().lower() for a in request.new_allergens if a.strip()}
     stated |= set(rules.mentioned_allergens(message))
@@ -257,7 +283,8 @@ async def route(state: State, runtime: Run) -> dict:
         rest = request.dishes or request.cuisine or request.intent in ("set_quantity", "edit")
         if update["next"] == "finish" or not rest:
             return update
-    return {**update, **await _decide(runtime, request, was_asked, bool(pending), update)}
+    decision = await _decide(runtime, request, message, was_asked, bool(pending), update)
+    return {**update, **decision}
 
 
 async def _spot_restaurant_number(tools: McpTools, request: Request, message: str) -> None:
@@ -325,7 +352,7 @@ async def _drop_unsafe(
 
 
 async def _decide(
-    runtime: Run, request: Request, was_asked: bool, pending: bool, update: dict
+    runtime: Run, request: Request, message: str, was_asked: bool, pending: bool, update: dict
 ) -> dict:
     """Ask one question, or act. `update` is what this turn knows so far."""
 
@@ -358,7 +385,7 @@ async def _decide(
         if not was_asked:
             return ask(f"Which one: {' or '.join(i['name'] for i in items)}?")
 
-    if intent == "order" and not _narrowed(request) and not was_asked:
+    if intent == "order" and not _narrowed(request, message) and not was_asked:
         return ask("Happy to help. Is there a dish or cuisine you're in the mood for?")
     if intent in ("order", "edit") and request.restaurant:
         tools, name = runtime.context.tools, request.restaurant
@@ -369,10 +396,12 @@ async def _decide(
     return {"next": "look"}
 
 
-def _narrowed(request: Request) -> bool:
+def _narrowed(request: Request, message: str) -> bool:
     """Is there anything to choose by? The model sometimes says no although it noted a diet."""
     said = ("dishes", "cuisine", "restaurant", "spice", "diet", "max_total", "max_eta_minutes")
-    return request.has_food_signal or any(getattr(request, field) for field in said)
+    if any(getattr(request, field) for field in said):
+        return True
+    return request.has_food_signal and not is_vague(message)
 
 
 async def _find_restaurant(

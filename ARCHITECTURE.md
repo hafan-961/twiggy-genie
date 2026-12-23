@@ -80,8 +80,9 @@ right first search.
 one in six gets stuck. If a model fails, [fallback.py](app/agent/fallback.py) asks the next one. If
 it says nothing for 1.5 seconds, both are asked, because a second try at the same model is usually
 quick. The first answer counts. A model that failed, or was silent three times in a row, goes to the
-back of the queue for a minute. The cost is about 1.5 requests for each answer. A backup may also
-choose or word things differently, but it can't break a rule, because no rule depends on the model.
+back of the queue for a minute. The first backup runs at another company, Groq, so a bad day at
+Google doesn't stop Genie. The cost is about 1.5 requests for each answer. A backup may also choose
+or word things differently, but it can't break a rule, because no rule depends on the model.
 
 **The model speaks through a tool.** Its every answer is a tool call: `add_to_cart` with a sentence
 for the user, or `reply`. So code sees the words before the user does, and sends back a reply that

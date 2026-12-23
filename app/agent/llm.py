@@ -54,7 +54,7 @@ class Request(BaseModel):
         "asks for more",
     )
     has_food_signal: bool = Field(
-        description="False only if nothing narrows the choice, as in 'something nice' or "
+        description="False only if nothing narrows the choice, as in 'something good' or "
         "'I'm hungry'. A taste ('spicy'), a meal ('dinner'), a diet or a limit narrows it. True "
         "if they leave the choice to Genie: 'you choose', 'surprise me'"
     )

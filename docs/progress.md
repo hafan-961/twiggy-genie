@@ -15,7 +15,7 @@ Last updated: 2026-12-23.
   [ARCHITECTURE.md](../ARCHITECTURE.md).
 - **Faster replies and backup models** (the user found Genie too slow and too dependent on Gemini):
   two model calls per order instead of four, half the database round trips, and
-  [fallback.py](../app/agent/fallback.py). What it fixed is in failures.md, 7 to 16.
+  [fallback.py](../app/agent/fallback.py). What it fixed is in failures.md, 7 to 17.
 - **Local check on 2026-12-23:** tests, Ruff, web build and lint; a fresh clone installs, builds and
   passes; a full journey in headless Chrome on the real model; all 8 MCP tools and their refusals
   over HTTP.
@@ -26,17 +26,18 @@ Last updated: 2026-12-23.
   is not ours. The user wants to deploy only the finished product.
 - Days 3 and 4 are on the branch `genie-and-evals`. `main` was left alone because pushing to it may
   make Render redeploy by itself. Merge the branch when it is time to deploy.
-- Before deploying, check in the Render dashboard: `GEMINI_API_KEY` is set (and `GROQ_API_KEY`, if
-  there is one), and the build and start commands match [render.yaml](../render.yaml) (the `npm`
-  step, and `--timeout-graceful-shutdown`).
+- Before deploying, check in the Render dashboard: `GEMINI_API_KEY` and `GROQ_API_KEY` are set, and
+  the build and start commands match [render.yaml](../render.yaml) (the `npm` step, and
+  `--timeout-graceful-shutdown`).
 - After deploying, do the manual run on the live link (brief M3 and M4).
 
 ## First: run the evals again
 
 The numbers in the README and in [results.md](../evals/results.md) are from 2026-12-23, 14:25. Later
-fixes (failures.md 15 and 16, the question about emptying the cart, asking a silent model again)
-were checked only on the 10 cases they touch: all passed. The day's free requests had run out. When
-they are back (1:30 pm India time), run `uv run python -m evals.run` and update the README's table.
+changes (failures.md 15 to 17, the question about emptying the cart, asking a silent model again,
+Groq as first backup) were checked only on the cases they touch: 13 of them, all passed. The day's
+free requests were nearly used up. When they are back (1:30 pm India time), run
+`uv run python -m evals.run` and update the README's table.
 
 ## Next: day 5
 
@@ -56,12 +57,13 @@ they are back (1:30 pm India time), run `uv run python -m evals.run` and update 
 - **Eval runs:** one at a time, or they use up each other's requests per minute. Keep the laptop
   awake (`caffeinate -i`) with the lid open. On 2026-12-23 the laptop's disk was full: the local
   database then fails, and Genie says it "couldn't finish that".
-- **Groq and OpenRouter have never answered for real:** there is no key yet. When there is one, run
-  the evals on it alone first (`GENIE_MODELS=groq:openai/gpt-oss-120b`). If it does well, move it to
-  second place, so a slow spell at Google is covered sooner. Groq's free limits: 10 requests a
-  minute, 100 a day.
-- **Before judging:** add billing to the Gemini key, as plan.md assumed. The free limits are too low
-  for several people testing at once.
+- **Groq works** (the user added a key on 2026-12-23). In 37 timed requests it never got stuck and
+  never took more than 1.3 seconds. It is second, not first: its free plan allows only 100 requests a day
+  and 8,000 tokens a minute, and it reads some messages less well than Gemini (failures.md, 17).
+  OpenRouter has never answered for real: there is no key.
+- **No paid plan.** The user decided this on 2026-12-23, although plan.md assumed billing. The free
+  plans together allow about 1,100 requests a day, enough for roughly 300 messages. So don't run the
+  evals on a day when judges may be testing: they use the same requests.
 - **Local runs:** prefix commands with the local `DATABASE_URL` (see CLAUDE.md), including
   `alembic check`. Without it they use Neon, which also adds about 3 seconds to each reply from a
   laptop in India. On Render, next to Neon, it adds almost nothing.
