@@ -47,8 +47,18 @@ ALLERGEN_TAGS: dict[str, tuple[str, ...]] = {
     "crab": ("shellfish",),
     "seafood": ("shellfish",),
 }
+# The same in Hindi, as people type it and as voice input writes it.
+_HINDI = {
+    "dairy": "doodh dudh दूध",
+    "gluten": "gehu gehun गेहूं गेहूँ",
+    "peanut": "moongfali mungfali moongphali mungphali मूंगफली मूँगफली",
+    "tree_nut": "kaju badam akhrot pista काजू बादाम अखरोट पिस्ता",
+    "egg": "anda ande अंडा अंडे",
+    "shellfish": "jhinga झींगा",
+}
+ALLERGEN_TAGS |= {word: (tag,) for tag, words in _HINDI.items() for word in words.split()}
 # Not a dataset tag, so these are also matched against dish names.
-NAME_MATCHED = {"seafood": "fish", "fish": "fish"}
+NAME_MATCHED = dict.fromkeys(("seafood", "fish", "machli", "machhli", "मछली"), "fish")
 
 
 @dataclass(frozen=True)
@@ -97,24 +107,41 @@ def parse_allergens(values: Iterable[str]) -> AllergenSet:
     return AllergenSet(frozenset(tags), frozenset(name_terms), tuple(sorted(unverified)))
 
 
+_LETTER = r"[a-z_\u0900-\u0963]"  # Latin or Hindi
 # "no peanuts or cashews", "without dairy", "allergic to soy": what follows the trigger.
-_BEFORE = re.compile(r"\b(?:no|without|avoid|allergic to|allergy to|can'?t (?:eat|have))\b")
+_BEFORE = re.compile(
+    r"\b(?:no|without|avoid|allergic to|allergy to|can'?t (?:eat|have)|bina|allergy hai)\b|बिना "
+)
 # "gluten free", "dairy-free", "peanut allergy": the word before the trigger.
 _AFTER = re.compile(r"\b([a-z_]+)[- ](?:free|allergy|allergies|intolerant|intolerance)\b")
+# "moongfali aur doodh se allergy hai", "anda mat dalna", "doodh ke bina": the words before.
+_AFTER_HINDI = re.compile(
+    r" (?:se (?:mujhe |muje |bhi )*allerg|ki allergy|ke (?:bina|bagair)|mat |"
+    r"nahin? (?:kha|chahiye|dal|daal|ho)|से (?:मुझे |भी )*एलर्जी|की एलर्जी|के बिना|मत |"
+    r"नहीं (?:खा|चाहिए|डाल))"
+)
+_JOINERS = ("and", "or", "nor", "any", "the", "aur", "ya", "bhi", "और", "या", "भी")
 _MONEY_LIMIT = re.compile(
     r"\b(?:under|below|within|less than|max(?:imum)?(?: of)?)\s*(?:rs\.?|₹|inr)?\s*"
     r"(\d{2,6})\b(?!\s*(?:min|km|cal|hour))"
+)
+# "300 ke andar", "300 rupaye tak". In "30 minute ke andar" the number isn't next to it.
+_MONEY_LIMIT_HINDI = re.compile(
+    r"(?<!\d)(\d{2,6})\s*(?:rs\.?|₹|rup[a-z]+|रु\S*)?\s*"
+    r"(?:ke (?:andar|neeche|niche)|se kam|tak\b|के अंदर|से कम|तक)"
 )
 
 
 def mentioned_allergens(text: str) -> list[str]:
     """Allergies plainly stated in a message. A backstop for the model, so it errs towards
     blocking: only words we recognise count."""
-    text = text.lower().replace("tree nut", "tree_nut")
+    text = " ".join(text.lower().replace(",", " ").split()).replace("tree nut", "tree_nut")
     found = {match.group(1).replace(" ", "_") for match in _AFTER.finditer(text)}
-    for trigger in _BEFORE.finditer(text):
-        for word in re.findall(r"[a-z_]+|[.;!?]", text[trigger.end() :]):
-            if word in ("and", "or", "nor", "any", "the"):
+    lists = [re.findall(rf"{_LETTER}+|[.;!?]", text[m.end() :]) for m in _BEFORE.finditer(text)]
+    lists += [reversed(text[: m.start()].split()) for m in _AFTER_HINDI.finditer(text)]
+    for words in lists:
+        for word in words:
+            if word in _JOINERS:
                 continue
             if not _is_allergen(word):
                 break
@@ -129,7 +156,8 @@ def _is_allergen(word: str) -> bool:
 
 def stated_limit(text: str) -> int | None:
     """The rupee limit in "under 300". Times and distances don't count."""
-    match = _MONEY_LIMIT.search(text.lower().replace(",", ""))
+    text = text.lower().replace(",", "")
+    match = _MONEY_LIMIT.search(text) or _MONEY_LIMIT_HINDI.search(text)
     return int(match.group(1)) if match else None
 
 

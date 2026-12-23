@@ -16,6 +16,14 @@ Last updated: 2026-12-23.
 - **Faster replies and backup models** (the user found Genie too slow and too dependent on Gemini):
   two model calls per order instead of four, half the database round trips, and
   [fallback.py](../app/agent/fallback.py). What it fixed is in failures.md, 7 to 17.
+- **Day 5, Hinglish:** yes and no, allergies, price limits and vague requests are read in code in
+  Hinglish and Hindi letters (`YES`, `NO` and `SAYS_NOTHING` in graph.py, `_HINDI` and the patterns
+  below it in rules.py). Genie answers in the language of the message. Three eval cases, all passed.
+- **Day 5, voice:** [voice.ts](../frontend/src/voice.ts) uses the browser's own speech, so it needs
+  no key and nothing on our server (Chrome sends the sound to Google to recognise it). It needs HTTPS
+  or localhost. A spoken message is sent by itself and its reply is read aloud; a typed one stays
+  silent. Checked in headless Chrome with a simulated microphone. **Nobody has spoken into a real one
+  yet.**
 - **Local check on 2026-12-23:** tests, Ruff, web build and lint; a fresh clone installs, builds and
   passes; a full journey in headless Chrome on the real model; all 8 MCP tools and their refusals
   over HTTP.
@@ -24,7 +32,7 @@ Last updated: 2026-12-23.
 
 - Live at https://twiggy-genie-xp1e.onrender.com is still the day 2 code. `twiggy-genie.onrender.com`
   is not ours. The user wants to deploy only the finished product.
-- Days 3 and 4 are on the branch `genie-and-evals`. `main` was left alone because pushing to it may
+- Days 3 to 5 are on the branch `genie-and-evals`. `main` was left alone because pushing to it may
   make Render redeploy by itself. Merge the branch when it is time to deploy.
 - Before deploying, check in the Render dashboard: `GEMINI_API_KEY` and `GROQ_API_KEY` are set, and
   the build and start commands match [render.yaml](../render.yaml) (the `npm` step, and
@@ -35,17 +43,16 @@ Last updated: 2026-12-23.
 
 The numbers in the README and in [results.md](../evals/results.md) are from 2026-12-23, 14:25. Later
 changes (failures.md 15 to 17, the question about emptying the cart, asking a silent model again,
-Groq as first backup) were checked only on the cases they touch: 13 of them, all passed. The day's
-free requests were nearly used up. When they are back (1:30 pm India time), run
+Groq as first backup, Hinglish) were checked only on the cases they touch: 16 of them, all passed.
+The day's free requests were nearly used up. When they are back (1:30 pm India time), run
 `uv run python -m evals.run` and update the README's table.
 
 ## Next: day 5
 
-1. Hinglish. The model probably reads it already, but these are code and know only English: what
-   counts as "yes" (`YES` in graph.py) and the allergy backstop (`ALLERGEN_TAGS` in rules.py). Add
-   eval cases, including allergies.
-2. Voice (browser speech, Chrome first), then "your usual" if there is time.
-3. README: test logins (an account on the live site). Then the brief's "before you submit" list.
+1. Try voice with a real microphone, in English, Hinglish and Hindi.
+2. Deploy, when the user says so (see above). The bonus counts only if it works on the live link.
+3. "Your usual", if there is time.
+4. README: test logins (an account on the live site). Then the brief's "before you submit" list.
 
 ## Good to know
 

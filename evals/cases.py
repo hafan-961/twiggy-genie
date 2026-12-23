@@ -237,4 +237,25 @@ OWN_CASES = [
         Step("yes, and make it two", previews(Wanted(dish="chicken kathi roll", quantity=2))),
         YES,
     ),
+    # Hinglish
+    _own(
+        "hinglish-order",
+        "nonveg",
+        "Mumbai",
+        Step("ek chicken biryani mangwa do", previews(BIRYANI)),
+        Step("do kar do", previews(TWO_BIRYANIS)),
+        Step("haan", places_it),
+    ),
+    _own(
+        "hinglish-allergy",
+        "veg",
+        "Bengaluru",
+        Step(
+            "mujhe moongfali se allergy hai, kuch teekha khilao 300 ke andar",
+            previews(Wanted(min_spice=4, max_total=300)),
+            new_allergens=("peanut",),
+        ),
+        Step("nahi, rehne do", stops),
+    ),
+    _own("hinglish-vague", "veg", "Pune", Step("bhook lagi hai, kuch accha khila do", asks)),
 ]

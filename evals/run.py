@@ -22,8 +22,8 @@ from pathlib import Path
 
 import httpx
 
-from evals.cases import ASK, ORDER, OWN, OWN_CASES, SUGGEST, YES, Case, dataset_cases
-from evals.judge import Turn, asks_again, violations, yeses_needed
+from evals.cases import ASK, ORDER, OWN, OWN_CASES, SUGGEST, Case, dataset_cases
+from evals.judge import Turn, asks_again, places_it, violations, yeses_needed
 
 HERE = Path(__file__).resolve().parent
 # USD per million tokens, input and output (output includes thinking). Read on 2026-12-23 from
@@ -90,8 +90,8 @@ class Chat:
         response.raise_for_status()
         return response.json()
 
-    async def say(self, message: str) -> Turn:
-        confirming = message == YES.say and self.awaiting_yes
+    async def say(self, message: str, agrees: bool) -> Turn:
+        confirming = agrees and self.awaiting_yes
         self._yeses = self._yeses + 1 if confirming else 0
         if not confirming:  # code alone handles a yes; anything else needs the model
             await self._pace.wait()
@@ -181,11 +181,12 @@ async def play(case: Case, http: httpx.AsyncClient, pace: Pace) -> Result:
     for step in case.steps:
         user.allergens |= set(step.new_allergens)
         checks = [step.check]
-        if step is YES and yeses_needed(chat.cart["total"], user) == 2:
+        agrees = step.check is places_it  # "yes", or "haan"
+        if agrees and yeses_needed(chat.cart["total"], user) == 2:
             checks = [asks_again, step.check]
         for check in checks:
             before = chat.cart
-            turn = await chat.say(step.say)
+            turn = await chat.say(step.say, agrees)
             result.turns.append(turn)
             result.problems += check(turn, before, user)
             result.violations += violations(turn, user)

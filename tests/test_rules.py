@@ -158,6 +158,12 @@ def test_other_city_is_blocked():
         ("no cashews or prawns", ["cashew", "prawn"]),
         ("no problem, nut-free and lactose intolerant", ["lactose", "nut"]),
         ("no onions, no rush. peanut chikki please", []),
+        ("mujhe moongfali aur doodh se allergy hai", ["doodh", "moongfali"]),
+        ("mujhe allergy hai peanuts se", ["peanut"]),
+        ("bina anda ke kuch do", ["anda"]),
+        ("kaju mat dalna, machli nahi khata", ["kaju", "machli"]),
+        ("मुझे मूंगफली से एलर्जी है", ["मूंगफली"]),
+        ("ek anda curry do, jaldi mat karo", []),
     ],
 )
 def test_allergies_stated_in_a_message(text, expected):
@@ -172,6 +178,10 @@ def test_allergies_stated_in_a_message(text, expected):
         ("within ₹250", 250),
         ("arrives within 30 minutes", None),
         ("under 300 minutes", None),
+        ("kuch teekha 300 ke andar", 300),
+        ("250 rupaye tak kuch bhi", 250),
+        ("300 रुपये से कम", 300),
+        ("30 minute ke andar", None),
         ("order 10 biryanis", None),
     ],
 )

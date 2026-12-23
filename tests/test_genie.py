@@ -246,6 +246,10 @@ async def test_it_cannot_say_it_changed_the_cart_when_it_did_not(new_chat):
         ("Prawn curry isn't available. Shall I add the fish curry from Coastal Point?", False),
         ("It comes with an added side of raita.", False),
         ("There is no naan in your cart.", False),
+        ("Maine Masala Dosa add kar diya hai.", True),
+        ("Naan hata diya.", True),
+        ("मैंने डोसा जोड़ दिया है।", True),
+        ("Kya main ise add kar doon?", False),
     ],
 )
 def test_recognises_a_claim_that_the_cart_changed(text, claims):
@@ -535,10 +539,38 @@ async def test_acts_on_whatever_narrows_the_choice(new_chat, said):
 
 
 @pytest.mark.parametrize(
-    "message", ["surprise me", "something light", "dinner", "कुछ अच्छा", "good dosa", "2", ""]
+    "message",
+    [
+        "surprise me",
+        "something light",
+        "dinner",
+        "कुछ अच्छा",
+        "good dosa",
+        "2",
+        "",
+        "kuch bhi chalega",
+    ],
 )
 def test_other_messages_are_left_to_the_model(message):
     assert not is_vague(message)
+
+
+@pytest.mark.parametrize(
+    "yes, no", [("Haan!", "nahi, rehne do"), ("Han ji", "मत करो"), ("हाँ।", "नहीं")]
+)
+async def test_yes_and_no_in_hinglish_and_hindi(new_chat, yes, no):
+    chat = await new_chat()
+    await chat.order_food(dish(), message="ek dosa mangwa do")
+    asked = len(chat.model.prompts)
+    reply, _ = await chat.send(no)
+    assert "haven't placed anything" in reply and await chat.orders() == []
+    await chat.send("order karo", {"intent": "checkout"})
+    reply, _ = await chat.send(yes)
+    assert "is placed" in reply and len(await chat.orders()) == 1
+    assert len(chat.model.prompts) == asked  # neither needed the model
+
+    reply, _ = await chat.send("bhook lagi hai, kuch accha khila do", {"intent": "order"})
+    assert "dish or cuisine" in reply
 
 
 async def test_asks_which_item_when_it_could_be_either(new_chat):
@@ -686,6 +718,8 @@ async def test_a_price_question_is_not_a_change_even_if_the_model_says_so(new_ch
         ("how about two?", False),
         ("make it two", False),
         ("two of whatever is good", False),
+        ("do ka kitna hoga?", True),
+        ("do kar do", False),
     ],
 )
 def test_recognises_a_question_about_the_order(message, question):

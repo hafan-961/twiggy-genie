@@ -57,21 +57,53 @@ YES = {
     "order it",
     "yes order it",
     "do it",
+    # Hinglish, and Hindi as voice input writes it
+    "haan",
+    "haa",
+    "han",
+    "haan ji",
+    "han ji",
+    "ji haan",
+    "ji han",
+    "bilkul",
+    "kar do",
+    "haan kar do",
+    "order kar do",
+    "haan order kar do",
+    "confirm kar do",
+    "हाँ",
+    "हां",
+    "हाँ जी",
+    "हां जी",
+    "जी हाँ",
+    "जी हां",
+    "कर दो",
+    "हाँ कर दो",
+    "हां कर दो",
+    "ऑर्डर कर दो",
 }
 # A plain no changes nothing, so it needs no model either. "no, make it two" is an edit.
-NO = {"no", "n", "nope", "nah", "no thanks", "no thank you", "not yet", "no not yet", "not now"}
+NO = {
+    *("no", "n", "nope", "nah", "no thanks", "no thank you", "not yet", "no not yet", "not now"),
+    *("nahi", "nahin", "nahi chahiye", "rehne do", "nahi rehne do", "abhi nahi", "mat karo"),
+    *("नहीं", "नही", "नहीं चाहिए", "रहने दो", "नहीं रहने दो", "अभी नहीं", "मत करो"),
+}
 # A message made of only these doesn't say what they want to eat, as in "get me something good".
 # Models disagree about whether that is enough to go on.
 SAYS_NOTHING = (
     "a am an anything bit can could d deliver delicious eat feel feeling food for genie get give "
     "good great hello hey hi hungry i in is just like looking m me meal my need nice now of ok "
     "order please really s so some something starving tasty the to today us very want we with "
-    "would you yummy"
+    "would you yummy "
+    # Hinglish: "bhook lagi hai, kuch accha khila do"
+    "accha acha achha badhiya bahut bhai bhook bhookh chahiye de dena dijiye do hai hoon hu hun "
+    "hume humko ka karna karo ke khana khane khila khilao ki ko kuch kuchh lag laga lagi lao "
+    "mangao mangwa mangwao mast mera mujhe muje rahi sa se yaar zara"
 )
 
 
 def _plain(message: str) -> str:
-    return " ".join(re.sub(r"[^a-z]+", " ", message.lower()).split())
+    return " ".join(re.sub(r"[^a-z\u0900-\u0963]+", " ", message.lower()).split())
 
 
 def is_yes(message: str) -> bool:
@@ -94,7 +126,11 @@ _CLAIM = re.compile(
     rf"\bi(?:['’]ve| have)?{_SOON} {_DONE}"
     rf"|\b(?:has|have){_SOON} been {_DONE}"
     rf"|(?:^|[.!?]\s+){_DONE}"
-    r"|\bnow in your cart\b",
+    r"|\bnow in your cart\b"
+    # "maine add kar diya hai", "daal diya", "हटा दिया"
+    r"|\b(?:add|order|place|swap|remove|update|change|daal|dal|hata|badal|nikaal|nikal) "
+    r"(?:kar |ho )?(?:diya|diye|di|liya|gaya|gayi|gaye)\b"
+    r"|(?:जोड़|डाल|हटा|बदल|निकाल|कर) (?:दिया|दिए|दी|लिया)",
     re.IGNORECASE,
 )
 
@@ -105,7 +141,8 @@ def claims_a_change(text: str) -> bool:
 
 # "How much would two of those be?" is not "make it two". "How about two?" is.
 _QUESTION = re.compile(
-    r"^\W*(?:(?:and|so|ok|okay)\W+)?(?:how (?:much|many|long|spicy)|does|what(?:['’]s| is))\b",
+    r"^\W*(?:(?:and|so|ok|okay)\W+)?(?:how (?:much|many|long|spicy)|does|what(?:['’]s| is))\b"
+    r"|\bkitn[aei]\b|कितन",
     re.IGNORECASE,
 )
 
@@ -248,7 +285,7 @@ async def route(state: State, runtime: Run) -> dict:
     if request.max_eta_minutes and request.max_eta_minutes > 0:
         limits["max_eta_minutes"] = request.max_eta_minutes
     if request.diet and limits.get("diet") != "jain":  # Jain is the stricter one, so it stays
-        limits["diet"] = "jain" if "jain" in message.lower() else request.diet
+        limits["diet"] = "jain" if re.search("jain|जैन", message.lower()) else request.diet
 
     cart, removed = await _drop_unsafe(tools, runtime, cart, allergens, limits.get("diet"))
     update = {
