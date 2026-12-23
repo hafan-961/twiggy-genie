@@ -24,7 +24,7 @@ from app.core.catalog import diner_for
 from app.core.errors import AppError
 from app.core.schemas import OrderLine, OrderView, Preview, StatusChange
 from app.db.models import Cart, Confirmation, Order, OrderItem, Restaurant, User
-from app.db.session import Sessions
+from app.db.session import Sessions, read_only
 
 CONFIRMATION_TTL = timedelta(minutes=10)
 LABEL_NOTE = "Allergen information is the restaurant's own labelling."
@@ -230,14 +230,15 @@ async def _own_order(
         query = query.with_for_update()
     order = await session.scalar(query)
     if order is None:
-        raise AppError("NOT_FOUND", "No such order.")
+        never = "You haven't placed an order yet."
+        raise AppError("NOT_FOUND", never if order_id is None else "No such order.")
     return order
 
 
 async def track_order(
     sessions: Sessions, user_id: int, order_id: int | None = None, *, step_seconds: int = 60
 ) -> OrderView:
-    async with sessions() as session:
+    async with read_only(sessions) as session:
         return await _order_view(
             session, await _own_order(session, user_id, order_id), step_seconds
         )
@@ -246,7 +247,7 @@ async def track_order(
 async def list_orders(
     sessions: Sessions, user_id: int, *, step_seconds: int = 60
 ) -> list[OrderView]:
-    async with sessions() as session:
+    async with read_only(sessions) as session:
         orders = await session.scalars(
             select(Order).where(Order.user_id == user_id).order_by(Order.id.desc()).limit(20)
         )

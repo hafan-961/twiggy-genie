@@ -9,6 +9,7 @@ from app.api.deps import COOKIE, Config, Db, RateLimit, UserId, request_token
 from app.core import auth
 from app.core.schemas import AllergenList, Rupees
 from app.db.models import User
+from app.db.session import read_only
 
 router = APIRouter(prefix="/api")
 
@@ -116,7 +117,7 @@ async def logout(request: Request, response: Response, sessions: Db) -> None:
 
 @router.get("/profile")
 async def get_profile(user_id: UserId, sessions: Db) -> Profile:
-    async with sessions() as session:
+    async with read_only(sessions) as session:
         return _profile(await session.get_one(User, user_id))
 
 

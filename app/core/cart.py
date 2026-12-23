@@ -13,7 +13,7 @@ from app.core.catalog import diner_for
 from app.core.errors import AppError
 from app.core.schemas import CartChange, CartLine, CartView, Limits
 from app.db.models import Cart, CartItem, Dish, Restaurant, User
-from app.db.session import Sessions
+from app.db.session import Sessions, read_only
 
 MAX_QUANTITY = 50
 Row = tuple[CartItem, Dish, Restaurant]
@@ -107,7 +107,7 @@ def _build_view(user: User, cart: Cart, rows: list[Row], enforce_hours: bool) ->
 
 
 async def view_cart(sessions: Sessions, user_id: int, *, enforce_hours: bool = False) -> CartView:
-    async with sessions() as session:
+    async with read_only(sessions) as session:
         user = await session.get_one(User, user_id)
         cart = await session.scalar(select(Cart).where(Cart.user_id == user_id))
         if cart is None:

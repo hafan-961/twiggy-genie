@@ -95,6 +95,13 @@ async def test_the_cuisines_assistants_are_told_about_are_the_real_ones(session)
     assert set(CUISINES) == set(await session.scalars(select(Restaurant.cuisine)))
 
 
+async def test_plurals_find_the_dish(session):
+    person = await diner(session)
+    one = dishes(await search(session, person, query="masala dosa", limit=30))
+    many = dishes(await search(session, person, query="masala dosas", limit=30))
+    assert one and many == one
+
+
 async def test_restaurant_query_does_not_match_a_different_number(session):
     person = await diner(session, "Hyderabad")
     assert (await search(session, person, query="Spice House 64")).restaurants

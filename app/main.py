@@ -12,8 +12,9 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
+from app.agent.fallback import build_model
 from app.agent.genie import Genie
-from app.agent.llm import GeminiModel, Model
+from app.agent.llm import Model
 from app.api import account, chat, shop
 from app.api.deps import new_rate_limit_store
 from app.config import Settings
@@ -47,8 +48,7 @@ def create_app(settings: Settings | None = None, model: Model | None = None) -> 
     engine, sessions = create_engine_and_sessions(settings.database_url)
     mcp = build_mcp(settings, sessions)
     mcp_app = mcp.streamable_http_app()
-    if model is None and settings.gemini_api_key:
-        model = GeminiModel(settings.gemini_api_key.get_secret_value(), settings.gemini_model)
+    model = model or build_model(settings)
     genie = Genie(model, mcp_app, settings.database_url) if model else None
 
     @asynccontextmanager

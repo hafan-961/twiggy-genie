@@ -4,27 +4,25 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 
-from langchain_core.exceptions import ModelAPIError, ModelRateLimitError
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
+from app.agent.fallback import AllModelsBusy
 from app.agent.graph import Turn, build_graph
 from app.agent.llm import Model
 from app.agent.tools import connect
 
 logger = logging.getLogger(__name__)
 
-TURN_TIMEOUT = 90
-# Too many requests, or the model service is down: worth trying again shortly.
-BUSY = (ModelRateLimitError, ModelAPIError)
+TURN_TIMEOUT = 60
 
 
 def _error_event(error: Exception) -> dict:
     """What to tell the user about a failed turn."""
     # The MCP client runs in a task group, so errors arrive wrapped in an exception group.
-    wrapped = isinstance(error, ExceptionGroup) and error.subgroup(BUSY)
-    if isinstance(error, BUSY) or wrapped:
+    wrapped = isinstance(error, ExceptionGroup) and error.subgroup(AllModelsBusy)
+    if isinstance(error, AllModelsBusy) or wrapped:
         code, message = "MODEL_BUSY", "Genie is very busy right now. Please try again in a minute."
     else:
         code, message = "TURN_FAILED", "Genie couldn't finish that. Please try again."
@@ -46,6 +44,7 @@ class Genie:
             kwargs={"autocommit": True, "row_factory": dict_row, "prepare_threshold": None},
         )
         self._graph = None
+        self._specs: list[dict] = []  # the tools never change while we run, so ask once
         self._starting = asyncio.Lock()
         self._busy: dict[str, asyncio.Lock] = {}
         self._running: set[asyncio.Task] = set()
@@ -83,17 +82,17 @@ class Genie:
             async with self._busy.setdefault(conversation_id, asyncio.Lock()):
                 async with asyncio.timeout(TURN_TIMEOUT):
                     async with connect(self._mcp_app, token, emit) as tools:
+                        self._specs = self._specs or await tools.specs()
                         state = await graph.ainvoke(
                             {"message": message},
                             {"configurable": {"thread_id": conversation_id}},
-                            context=Turn(self._model, tools, emit),
+                            context=Turn(self._model, tools, self._specs, emit),
                             durability="exit",
                         )
             emit(
                 {
                     "type": "done",
                     "awaiting_confirmation": bool(state.get("pending")),
-                    "model": self._model.name,
                     "usage": state.get("usage", {}),
                 }
             )

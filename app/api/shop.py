@@ -20,6 +20,7 @@ from app.core.schemas import (
     SearchFilters,
     SearchResult,
 )
+from app.db.session import read_only
 
 router = APIRouter(prefix="/api")
 
@@ -41,7 +42,7 @@ class PlaceIn(BaseModel):
 async def search_restaurants(
     filters: Annotated[SearchFilters, Query()], user_id: UserId, sessions: Db, settings: Config
 ) -> SearchResult:
-    async with sessions() as session:
+    async with read_only(sessions) as session:
         diner = await catalog.load_diner(session, user_id, filters.exclude_allergens)
         return await catalog.search(session, diner, filters, enforce_hours=settings.enforce_hours)
 
@@ -50,7 +51,7 @@ async def search_restaurants(
 async def get_menu(
     restaurant_id: str, user_id: UserId, sessions: Db, settings: Config
 ) -> MenuResult:
-    async with sessions() as session:
+    async with read_only(sessions) as session:
         diner = await catalog.load_diner(session, user_id)
         return await catalog.get_menu(
             session, diner, restaurant_id, enforce_hours=settings.enforce_hours

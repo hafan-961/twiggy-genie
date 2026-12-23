@@ -27,9 +27,18 @@ class Settings(BaseSettings):
     enforce_hours: bool = False
     token_ttl_days: int = 30
     order_step_seconds: int = Field(60, gt=0)
-    # Genie, the chat agent. Without a key everything else still works.
+    # Genie, the chat agent, needs at least one of these. Without any, everything else works.
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-3.5-flash-lite"
+    groq_api_key: SecretStr | None = None
+    openrouter_api_key: SecretStr | None = None
+    # Tried in this order: if one fails or is slow, the next answers. Entries without a key
+    # are skipped. Gemini's free limits are per model, so its second model helps on its own.
+    genie_models: str = (
+        "gemini:gemini-3.5-flash-lite,"
+        "gemini:gemini-3.1-flash-lite,"
+        "groq:openai/gpt-oss-120b,"
+        "openrouter:openrouter/free"
+    )
 
     @field_validator("database_url")
     @classmethod

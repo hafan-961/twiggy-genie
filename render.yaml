@@ -22,5 +22,9 @@ services:
         sync: false # set in the dashboard, never in git
       - key: GEMINI_API_KEY
         sync: false # for Genie, the chat; set in the dashboard
+      - key: GROQ_API_KEY
+        sync: false # optional backup for Genie
+      - key: OPENROUTER_API_KEY
+        sync: false # optional backup for Genie
       - key: PYTHON_VERSION
         value: 3.13.2

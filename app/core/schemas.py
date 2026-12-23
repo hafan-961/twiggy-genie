@@ -12,6 +12,18 @@ AllergenList = Annotated[list[Annotated[str, Field(max_length=40)]], Field(max_l
 Rupees = Annotated[int, Field(gt=0, le=1_000_000)]
 DishId = Annotated[str, Field(min_length=1, max_length=10)]
 
+# The dataset's cuisines, so assistants don't guess names that find nothing.
+CUISINES = (
+    "Biryani",
+    "Chinese",
+    "Desserts",
+    "Healthy",
+    "North Indian",
+    "Seafood",
+    "South Indian",
+    "Street Food",
+)
+
 
 class DishOut(BaseModel):
     id: str

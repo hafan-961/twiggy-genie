@@ -7,16 +7,44 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 import httpx
-from mcp import ClientSession
+from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
 
 # Any localhost address passes the server's Host check; no socket is opened.
 MCP_URL = "http://localhost:8010/mcp"
 
 # The model never gets place_order, preview_order or cancel_order: code calls those.
-MODEL_TOOLS = ("search_restaurants", "get_menu", "add_to_cart", "view_cart")
+MODEL_TOOLS = ("search_restaurants", "get_menu", "add_to_cart")
 # Code fills these in, so the model isn't offered them.
 HIDDEN_ARGUMENTS = ("exclude_allergens", "max_total", "replace_cart")
+# Two additions of Genie's own, which never reach the server. The model answers only in tool
+# calls, so talking is a tool too, and code can check what it says.
+REPLY = {
+    "type": "function",
+    "function": {
+        "name": "reply",
+        "description": "Answer the user without touching the cart: a question, or a suggestion "
+        "they have to agree to first. This ends your turn.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string", "description": "One to three short sentences"}
+            },
+            "required": ["text"],
+        },
+    },
+}
+# On add_to_cart. Acting and answering in one go saves asking the model again for the words.
+SAY = {
+    "type": "string",
+    "description": "Your reply to the user, in one or two short sentences: what you chose and why. "
+    "Always give it, unless you still have another tool to call after this one",
+}
+# Left out of what the model reads. It doesn't need them to choose, and shorter is faster.
+NOT_FOR_MODEL = {
+    *("city", "open_hours", "is_open", "price_band", "prep_minutes"),
+    *("line_total", "limits", "requires"),  # of a cart
+}
 
 
 @dataclass
@@ -30,7 +58,20 @@ class ToolResult:
         return self.code is None
 
     def for_model(self) -> str:
-        return json.dumps(self.data) if self.ok else f"{self.code}: {self.message}"
+        if not self.ok:
+            return f"{self.code}: {self.message}"
+        return as_text(self.data)
+
+
+def as_text(data: dict) -> str:
+    """What the model reads of a tool's answer."""
+    return json.dumps(_brief(data), ensure_ascii=False, separators=(",", ":"))
+
+
+def _brief(value):
+    if isinstance(value, dict):
+        return {k: _brief(v) for k, v in value.items() if k not in NOT_FOR_MODEL}
+    return [_brief(v) for v in value] if isinstance(value, list) else value
 
 
 def summarize(tool: str, data: dict) -> str:
@@ -55,8 +96,8 @@ class McpTools:
         self._calls = 0
 
     async def specs(self) -> list[dict]:
-        """The model's tools, described by the server itself."""
-        specs = []
+        """The model's tools, described by the server itself. The same for every user."""
+        specs = [REPLY]
         for tool in (await self._session.list_tools()).tools:
             if tool.name not in MODEL_TOOLS:
                 continue
@@ -66,6 +107,8 @@ class McpTools:
                 for name, value in schema.get("properties", {}).items()
                 if name not in HIDDEN_ARGUMENTS
             }
+            if tool.name == "add_to_cart":
+                schema["properties"]["say"] = SAY
             function = {
                 "name": tool.name,
                 "description": tool.description,
@@ -79,7 +122,12 @@ class McpTools:
         self._calls += 1
         event = {"type": "tool", "id": self._calls, "name": tool, "args": arguments}
         self._emit({**event, "status": "running"})
-        response = await self._session.call_tool(tool, arguments)
+        # The session's own call_tool would check the answer against its schema again. The
+        # server just did that, and it took an extra request and half of a turn's CPU time.
+        params = types.CallToolRequestParams(name=tool, arguments=arguments)
+        response = await self._session.send_request(
+            types.ClientRequest(types.CallToolRequest(params=params)), types.CallToolResult
+        )
         if response.isError:
             text = response.content[0].text
             code, _, message = text.partition(": ")

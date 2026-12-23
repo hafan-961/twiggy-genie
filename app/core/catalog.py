@@ -95,6 +95,11 @@ def _same_word(a: str, b: str) -> bool:
     return a.strip().lower().rstrip("s") == b.strip().lower().rstrip("s")
 
 
+def _singular(word: str) -> str:
+    """So that "biryanis" finds a biryani."""
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
 def _search_text(dish: Dish, restaurant: Restaurant) -> str:
     """What a query is matched against: names, plus the labels people search by."""
     labels = {
@@ -114,7 +119,7 @@ def _matches_query(query: str, dish: Dish, restaurant: Restaurant) -> bool:
     if len(words) > 1 and re.search(phrase, restaurant.name.lower()):
         return True
     text = _search_text(dish, restaurant)
-    return all(word in text for word in words if word not in FILLER)
+    return all(_singular(word) in text for word in words if word not in FILLER)
 
 
 def _matches(filters: SearchFilters, restaurant: Restaurant, dish: Dish, eta: int) -> bool:

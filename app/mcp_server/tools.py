@@ -13,6 +13,7 @@ from pydantic import Field
 from app.config import Settings
 from app.core import cart, catalog, orders
 from app.core.schemas import (
+    CUISINES,
     AllergenList,
     CartChange,
     CartView,
@@ -24,24 +25,13 @@ from app.core.schemas import (
     SearchFilters,
     SearchResult,
 )
-from app.db.session import Sessions
+from app.db.session import Sessions, read_only
 
 READ = ToolAnnotations(readOnlyHint=True)
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
 DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
 
 OrderId = Annotated[int, Field(ge=1, le=2**31 - 1)]
-# The dataset's cuisines, so assistants don't guess names that find nothing.
-CUISINES = (
-    "Biryani",
-    "Chinese",
-    "Desserts",
-    "Healthy",
-    "North Indian",
-    "Seafood",
-    "South Indian",
-    "Street Food",
-)
 
 
 def current_user_id() -> int:
@@ -89,14 +79,14 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
             exclude_allergens=exclude_allergens or [],
             limit=limit,
         )
-        async with sessions() as session:
+        async with read_only(sessions) as session:
             person = await catalog.load_diner(session, current_user_id(), filters.exclude_allergens)
             return await catalog.search(session, person, filters, enforce_hours=hours)
 
     @mcp.tool(annotations=READ)
     async def get_menu(restaurant_id: str) -> MenuResult:
         """Show a restaurant's menu. Dishes that break your diet or allergies are left out."""
-        async with sessions() as session:
+        async with read_only(sessions) as session:
             person = await catalog.load_diner(session, current_user_id())
             return await catalog.get_menu(session, person, restaurant_id, enforce_hours=hours)
 

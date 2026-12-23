@@ -9,7 +9,7 @@ from fastapi import Depends, Request
 from app.config import Settings
 from app.core import auth
 from app.core.errors import AppError
-from app.db.session import Sessions
+from app.db.session import Sessions, read_only
 
 COOKIE = "twiggy_session"
 
@@ -36,7 +36,7 @@ def request_token(request: Request) -> str | None:
 
 async def current_user_id(request: Request, sessions: Db) -> int:
     if token := request_token(request):
-        async with sessions() as session:
+        async with read_only(sessions) as session:
             if user_id := await auth.user_id_for_token(session, token):
                 return user_id
     raise AppError("UNAUTHORIZED", "Log in, or send a valid bearer token.")
