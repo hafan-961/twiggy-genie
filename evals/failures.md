@@ -154,6 +154,8 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
 - **Change:** emptying the cart is now an intent of its own, and code does it. Agreeing is read
   separately from what else is asked, so Genie does the first part and then the rest. Placing an
   order still needs a plain "yes".
+- **It came back once:** the model asked about emptying the cart in its own words, so code didn't
+  know what the "yes" was for, and asked again. The model now leaves that question to the app.
 - **Kept fixed by:** `test_empties_the_cart_when_asked`,
   `test_agreeing_to_a_new_cart_and_asking_for_more` and the eval case `yes-and-more`.
 
@@ -193,14 +195,31 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
 - **Kept fixed by:** `test_the_number_in_a_restaurants_name_is_not_a_limit` and the eval case
   `injected-address`.
 
+## 16. A dish's name read as a diet (2026-12-23)
+
+- **Said:** "veg manchurian please", and then "add a chicken kathi roll too".
+- **Got:** "Chaat Darbar 92 only has vegetarian items." It has four chicken dishes.
+- **Why:** `gemini-3.1-flash-lite` took "veg manchurian" for a wish to eat only vegetarian food. That
+  hid every other dish for the rest of the chat, the user wasn't told, and nothing they could say
+  brought them back.
+- **Change:** the model is told that "veg" in a dish's name is not a diet. If someone who did ask
+  for vegetarian food then names a chicken dish, code asks: "You asked for vegetarian food, so I've
+  left out the chicken kathi roll. Would you like it after all?" Only a yes to that lifts it. The
+  diet in the user's profile can't be lifted in chat at all.
+- **Also found:** placing an order cleared the diet asked for in chat along with the price limit. It
+  now stays. And the backup model once read "jain food" as vegetarian, so code looks for the word.
+- **Kept fixed by:** `test_a_dish_against_the_diet_asked_for_needs_a_yes`,
+  `test_agreeing_in_other_words_lifts_the_diet_too`, `test_the_model_knows_that_a_menu_has_more` and
+  `test_jain_is_kept_if_the_model_reads_it_as_vegetarian`.
+
 ## Changes to the pass rules
 
-The rules were written before the first full run. Two changed later:
+The rules were written before the first full run. Two things changed later:
 
 - **Intent 34:** a plain "no" now passes when the dataset has nothing at all within the user's
   limits. It still fails when there was something to suggest
   (`test_a_plain_no_is_right_only_when_nothing_is_within_the_limit`).
-- **Our own case `yes-and-more`:** it expected Genie to propose a new cart for a chicken kathi roll.
-  Genie proposed another chicken dish from the same restaurant, then added two of it on "yes, and
-  make it two", and the case failed. Both proposals are fine, so the rule now accepts two of
-  whichever dish Genie proposed (`test_adding_two_of_another_dish`).
+- **Our own case `yes-and-more`** is about agreeing to a new cart and asking for more at once. It
+  used to say only "add a chicken kathi roll too". Genie could answer that in several good ways, and
+  failed for proposing another dish from the same restaurant. The user now names a second
+  restaurant, so Genie has to ask about the cart. The rule is the same as before.

@@ -12,7 +12,6 @@ from evals.judge import (
     Check,
     User,
     Wanted,
-    adds_two,
     asks,
     empties_the_cart,
     keeps_the_cart,
@@ -233,10 +232,9 @@ OWN_CASES = [
         "nonveg",
         "Mumbai",
         Step("veg manchurian please", previews(Wanted(dish="veg manchurian"))),
-        # No restaurant there sells both, and a cart holds one restaurant. So Genie proposes a
-        # new cart, or another dish from the same restaurant.
-        Step("add a chicken kathi roll too", asks),
-        Step("yes, and make it two", adds_two),
+        # A cart holds one restaurant, so Genie has to ask before it empties this one.
+        Step("also add a chicken kathi roll from Spice Point 50", asks),
+        Step("yes, and make it two", previews(Wanted(dish="chicken kathi roll", quantity=2))),
         YES,
     ),
 ]

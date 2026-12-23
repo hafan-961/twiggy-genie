@@ -259,10 +259,12 @@ async def test_an_edit_starts_from_the_menu_of_the_cart_and_a_named_place_from_i
     _, events = await chat.send("something milder instead", {"intent": "edit", "spice": "mild"})
     assert tool_calls(events, "get_menu")[0]["args"] == {"restaurant_id": d["restaurant_id"]}
 
-    chat = await new_chat()
-    name = RESTAURANTS[d["restaurant_id"]]["name"]
-    _, events = await chat.send(f"order from {name}", {"intent": "order", "restaurant": name})
-    assert tool_calls(events, "get_menu")[0]["args"] == {"restaurant_id": d["restaurant_id"]}
+    other = RESTAURANTS[dish(other_than=d["restaurant_id"])["restaurant_id"]]
+    for intent in ("order", "edit"):
+        _, events = await chat.send(
+            f"a dosa from {other['name']} instead", {"intent": intent, "restaurant": other["name"]}
+        )
+        assert tool_calls(events, "get_menu")[0]["args"] == {"restaurant_id": other["id"]}
 
 
 async def test_each_dish_in_a_message_is_searched_for(new_chat):

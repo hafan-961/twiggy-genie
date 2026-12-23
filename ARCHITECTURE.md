@@ -67,8 +67,9 @@ skipping the preview impossible.
 
 **Code decides when to ask; the model only reads.** Genie asks one question when nothing narrows
 the choice ("something nice"), when "it" could mean several things, or when a named restaurant
-doesn't exist. Otherwise it acts and says what it assumed. This is predictable and can be tested
-without a model, but a new kind of ambiguity needs a new rule.
+doesn't exist. It also asks before it empties a cart for a dish from another restaurant, or adds
+chicken after a request for vegetarian food. Otherwise it acts and says what it assumed. This is
+predictable and can be tested without a model, but a new kind of ambiguity needs a new rule.
 
 **An order takes two model calls.** Waiting for the model is nearly all of a reply's time. Genie
 used to take four calls: read, search, add, answer. Now code does the first search, and the model
@@ -76,9 +77,10 @@ sends its words along with its choice. The cost is more code in the graph, which
 right first search.
 
 **Backup models race the main one.** Google's free service sometimes refuses a request, and about
-one in six gets stuck. If a model fails or says nothing for 1.5 seconds,
-[fallback.py](app/agent/fallback.py) asks the next one too and takes the first answer. A model that
-failed goes to the back of the queue for a minute. This wastes some requests. A backup may also
+one in six gets stuck. If a model fails, [fallback.py](app/agent/fallback.py) asks the next one. If
+it says nothing for 1.5 seconds, both are asked, because a second try at the same model is usually
+quick. The first answer counts. A model that failed, or was silent three times in a row, goes to the
+back of the queue for a minute. The cost is about 1.5 requests for each answer. A backup may also
 choose or word things differently, but it can't break a rule, because no rule depends on the model.
 
 **The model speaks through a tool.** Its every answer is a tool call: `add_to_cart` with a sentence

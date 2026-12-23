@@ -122,16 +122,55 @@ The model reads each message and picks dishes. Code (a LangGraph graph in
 - Allergies, price limits and a request for vegetarian or Jain food typed in chat are applied by
   code to every search and dish added. Code also spots plainly stated allergies and price limits
   itself, in case the model misses them.
+- Asking for chicken after asking for vegetarian food takes a "yes" first. The diet in your profile
+  can't be lifted in chat.
 - If a search finds nothing, code gives the model real, safe dishes to suggest, so it doesn't make
   one up. It suggests; it doesn't add them until you agree.
 
 Once an order is placed, the chat shows its status live.
 
 An order takes two model calls: one to read the message and one to choose a dish. Code searches in
-between. If a model fails, or says nothing for 1.5 seconds, Genie asks the next one in
-`GENIE_MODELS` as well and uses the first answer.
+between. If a model fails, Genie asks the next one in `GENIE_MODELS`. If it says nothing for 1.5
+seconds, Genie asks it again and the next one too, and uses the first answer.
 
 How it all fits together, and why, is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Evals
+
+With the server running:
+
+```bash
+uv run python -m evals.run --url http://localhost:8010   # about 10 minutes on a free Gemini key
+```
+
+This plays the 40 sample intents, and 13 conversations of our own, as new users. A case passes if the
+cart, the orders and the reply are right after every message, and no allergy, diet, budget or
+confirmation rule was broken. It checks against the dataset, not with the app's own rules, so a bug
+in those can't hide itself.
+
+The last full run, on 2026-12-23:
+
+| | Sample intents | Our own cases |
+|---|---|---|
+| Task success | 40 of 40 | 11 of 13 |
+| Constraint violations | 0 | 0 |
+| Average tool calls per case | 4.1 | 8.0 |
+| Median reply time | 2.5 s | 3.3 s |
+| 9 in 10 replies within | 6.5 s | 6.5 s |
+| Slowest reply | 9.1 s | 8.4 s |
+| Average model cost per case | $0.0009 | $0.0016 |
+
+- Not every intent should end in an order. For 16 of the 40 nothing in the dataset fits, so Genie has
+  to say so and suggest a dish this user can have. For 7 it has to ask a question.
+- Both failed cases led to fixes and pass now (one also had to be worded more clearly), but the full
+  set hasn't been run again since.
+- The first full run passed 36 of 40, with a median reply of 5.1 s and a slowest of 21.2 s.
+- Reply times include waiting for Google's free service. The cost is at its paid prices, for the
+  answers Genie used. It sent about 1.5 requests for each of them, so a paid bill may be higher.
+
+Every case is in [results.md](evals/results.md), and every message in
+[results.json](evals/results.json). What went wrong, why, and what we changed is in
+[failures.md](evals/failures.md).
 
 ## Tests
 
@@ -149,7 +188,7 @@ uv run ruff check .
 | Genie web agent: streaming chat, tool trace, cart panel, profile | Done |
 | Backup models for Genie | Done with a second Gemini model. Groq and OpenRouter are written, but tested only against a stand-in |
 | Live order tracking in the chat | Done |
-| Evals | Done: [results](evals/results.md) |
+| Evals | Done: [results](#evals) |
 | Hinglish, voice | Not started |
 | Deployment | Live at https://twiggy-genie-xp1e.onrender.com (config in [render.yaml](render.yaml)) |
 

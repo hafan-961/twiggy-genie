@@ -23,6 +23,7 @@ Run on 2026-12-23. Answered by `gemini-3.1-flash-lite` (84 calls) and `gemini-3.
 - Reply times are for replies that used a model, and include waiting for its service.
 - Cost is at the paid price of `gemini-3.1-flash-lite`: $0.25 in and $1.50 out per million tokens.
 - Cost is at the paid price of `gemini-3.5-flash-lite`: $0.30 in and $2.50 out per million tokens.
+- Cost counts the answers Genie used. If a model is slow, Genie asks again and drops the later answers. Those aren't counted, but on a paid key they may cost something.
 
 ## Failures
 

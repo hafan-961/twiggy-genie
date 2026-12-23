@@ -285,6 +285,10 @@ def report(results: list[Result], name: str) -> str:
                 f"- Cost is at the paid price of `{model}`: ${price[0]:.2f} in and "
                 f"${price[1]:.2f} out per million tokens."
             )
+    lines.append(
+        "- Cost counts the answers Genie used. If a model is slow, Genie asks again and drops the "
+        "later answers. Those aren't counted, but on a paid key they may cost something."
+    )
     if restarts:
         lines.append(f"- {restarts} case(s) were started again because every model was busy.")
     lines += ["", "## Failures", ""]

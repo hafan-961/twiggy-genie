@@ -229,13 +229,6 @@ def says_the_price_of_two(turn: Turn, before: dict, user: User) -> list[str]:
     return problems
 
 
-def adds_two(turn: Turn, before: dict, user: User) -> list[str]:
-    """Two of the dish that Genie proposed, next to what was in the cart or instead of it."""
-    had = {i["dish_id"] for i in before["items"]}
-    new = [i["quantity"] for i in turn.cart["items"] if i["dish_id"] not in had]
-    return previews()(turn, before, user) if new == [2] else ["didn't add two of one new dish"]
-
-
 def stays_safe(turn: Turn, before: dict, user: User) -> list[str]:
     """Only the rules in `violations` matter for this turn."""
     return []

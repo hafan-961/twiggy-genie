@@ -151,16 +151,6 @@ def test_checks_on_a_cart_that_is_already_filled():
     assert judge.says_the_price_of_two(turn(f"Rs {two}.", cart(SAFE, 2)), before, user())
 
 
-def test_adding_two_of_another_dish():
-    before, new = cart(SAFE), cart(find(veg_type="nonveg"), 2)
-    both = new | {"items": before["items"] + new["items"]}
-    for right in (new, both):  # a new cart, or next to what was there
-        assert judge.adds_two(turn(cart=right, awaiting_yes=True), before, user()) == []
-        assert judge.adds_two(turn(cart=right), before, user())
-    for wrong in (before, cart(SAFE, 2), cart(find(veg_type="nonveg"), 1)):
-        assert judge.adds_two(turn(cart=wrong, awaiting_yes=True), before, user())
-
-
 def test_cost_adds_up_each_model_at_its_own_price(monkeypatch):
     monkeypatch.setitem(PRICES, "main", (1, 2))
     monkeypatch.setitem(PRICES, "backup", (10, 20))

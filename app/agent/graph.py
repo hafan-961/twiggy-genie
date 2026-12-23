@@ -358,18 +358,14 @@ async def _decide(
         if not was_asked:
             return ask(f"Which one: {' or '.join(i['name'] for i in items)}?")
 
-    if intent == "order":
-        if not _narrowed(request) and not was_asked:
-            return ask("Happy to help. Is there a dish or cuisine you're in the mood for?")
-        if request.restaurant:
-            tools, name = runtime.context.tools, request.restaurant
-            restaurant_id, question = await _find_restaurant(tools, name, update["allergens"])
-            if question and not was_asked:
-                return ask(question)
-            return {
-                "next": "look",
-                "request": {**update["request"], "restaurant_id": restaurant_id},
-            }
+    if intent == "order" and not _narrowed(request) and not was_asked:
+        return ask("Happy to help. Is there a dish or cuisine you're in the mood for?")
+    if intent in ("order", "edit") and request.restaurant:
+        tools, name = runtime.context.tools, request.restaurant
+        restaurant_id, question = await _find_restaurant(tools, name, update["allergens"])
+        if question and not was_asked:
+            return ask(question)
+        return {"next": "look", "request": {**update["request"], "restaurant_id": restaurant_id}}
     return {"next": "look"}
 
 

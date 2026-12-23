@@ -15,7 +15,7 @@ Last updated: 2026-12-23.
   [ARCHITECTURE.md](../ARCHITECTURE.md).
 - **Faster replies and backup models** (the user found Genie too slow and too dependent on Gemini):
   two model calls per order instead of four, half the database round trips, and
-  [fallback.py](../app/agent/fallback.py). What it fixed is in failures.md, 7 to 14.
+  [fallback.py](../app/agent/fallback.py). What it fixed is in failures.md, 7 to 16.
 - **Local check on 2026-12-23:** tests, Ruff, web build and lint; a fresh clone installs, builds and
   passes; a full journey in headless Chrome on the real model; all 8 MCP tools and their refusals
   over HTTP.
@@ -30,6 +30,13 @@ Last updated: 2026-12-23.
   there is one), and the build and start commands match [render.yaml](../render.yaml) (the `npm`
   step, and `--timeout-graceful-shutdown`).
 - After deploying, do the manual run on the live link (brief M3 and M4).
+
+## First: run the evals again
+
+The numbers in the README and in [results.md](../evals/results.md) are from 2026-12-23, 14:25. Later
+fixes (failures.md 15 and 16, the question about emptying the cart, asking a silent model again)
+were checked only on the 10 cases they touch: all passed. The day's free requests had run out. When
+they are back (1:30 pm India time), run `uv run python -m evals.run` and update the README's table.
 
 ## Next: day 5
 
@@ -47,7 +54,8 @@ Last updated: 2026-12-23.
   starts at 1:30 pm India time. A full eval run uses about 150. `gemini-3.8-flash` and `3.6-flash`
   kept returning 503/504.
 - **Eval runs:** one at a time, or they use up each other's requests per minute. Keep the laptop
-  awake (`caffeinate -i`) with the lid open.
+  awake (`caffeinate -i`) with the lid open. On 2026-12-23 the laptop's disk was full: the local
+  database then fails, and Genie says it "couldn't finish that".
 - **Groq and OpenRouter have never answered for real:** there is no key yet. When there is one, run
   the evals on it alone first (`GENIE_MODELS=groq:openai/gpt-oss-120b`). If it does well, move it to
   second place, so a slow spell at Google is covered sooner. Groq's free limits: 10 requests a
