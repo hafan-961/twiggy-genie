@@ -24,6 +24,9 @@ from app.core.schemas import (
 from app.db.models import Cart, Dish, Restaurant, User
 
 DISHES_PER_HIT = 3
+SPICY = 4  # out of 5
+# Words about the meal, not the dish: "jain food" is a search for "jain".
+FILLER = {"food", "dish", "dishes", "meal", "breakfast", "lunch", "dinner"}
 
 
 def diner_for(user: User, extra_allergens: Iterable[str] = ()) -> rules.Diner:
@@ -92,6 +95,17 @@ def _same_word(a: str, b: str) -> bool:
     return a.strip().lower().rstrip("s") == b.strip().lower().rstrip("s")
 
 
+def _search_text(dish: Dish, restaurant: Restaurant) -> str:
+    """What a query is matched against: names, plus the labels people search by."""
+    labels = {
+        "vegetarian": rules.diet_allows("veg", dish.veg_type, dish.jain_friendly),
+        "jain": rules.diet_allows("jain", dish.veg_type, dish.jain_friendly),
+        "spicy": dish.spice_level >= SPICY,
+    }
+    words = [dish.name, restaurant.cuisine, *(label for label, true in labels.items() if true)]
+    return " ".join(words).lower()
+
+
 def _matches_query(query: str, dish: Dish, restaurant: Restaurant) -> bool:
     words = query.lower().split()
     # A restaurant is matched by two or more words of its name, on word boundaries,
@@ -99,8 +113,8 @@ def _matches_query(query: str, dish: Dish, restaurant: Restaurant) -> bool:
     phrase = rf"\b{re.escape(' '.join(words))}\b"
     if len(words) > 1 and re.search(phrase, restaurant.name.lower()):
         return True
-    text = f"{dish.name} {restaurant.cuisine}".lower()
-    return all(word in text for word in words)
+    text = _search_text(dish, restaurant)
+    return all(word in text for word in words if word not in FILLER)
 
 
 def _matches(filters: SearchFilters, restaurant: Restaurant, dish: Dish, eta: int) -> bool:
@@ -122,10 +136,9 @@ def _empty_note(
             named = restaurant.name.lower() == filters.query.strip().lower()
             if named and restaurant.id not in open_ids:
                 return f"{restaurant.name} is closed right now."
-    if filters.cuisine and not any(
-        r.id in open_ids and _same_word(r.cuisine, filters.cuisine) for r in in_city
-    ):
-        return f"No open {filters.cuisine} restaurant in {city}."
+    cuisines = sorted({r.cuisine for r in in_city if r.id in open_ids})
+    if filters.cuisine and not any(_same_word(c, filters.cuisine) for c in cuisines):
+        return f"No open {filters.cuisine} restaurant in {city}. There is: {', '.join(cuisines)}."
     return f"Nothing in {city} matches your diet, allergies and these filters."
 
 

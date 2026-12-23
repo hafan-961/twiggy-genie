@@ -31,6 +31,17 @@ WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
 DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
 
 OrderId = Annotated[int, Field(ge=1, le=2**31 - 1)]
+# The dataset's cuisines, so assistants don't guess names that find nothing.
+CUISINES = (
+    "Biryani",
+    "Chinese",
+    "Desserts",
+    "Healthy",
+    "North Indian",
+    "Seafood",
+    "South Indian",
+    "Street Food",
+)
 
 
 def current_user_id() -> int:
@@ -45,8 +56,14 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
 
     @mcp.tool(annotations=READ)
     async def search_restaurants(
-        query: Annotated[str | None, Field(description="Dish or restaurant name")] = None,
-        cuisine: str | None = None,
+        query: Annotated[
+            str | None,
+            Field(description="Dish, restaurant or cuisine name. Leave diet and allergies out"),
+        ] = None,
+        cuisine: Annotated[
+            str | None,
+            Field(description=f"Only if the user asked for one: {', '.join(CUISINES)}"),
+        ] = None,
         veg_only: bool = False,
         max_price: Annotated[int | None, Field(gt=0, description="Per dish, rupees")] = None,
         min_rating: Annotated[float | None, Field(ge=0, le=5)] = None,

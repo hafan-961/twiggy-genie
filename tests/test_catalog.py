@@ -7,6 +7,7 @@ from app.core import catalog, geo, rules
 from app.core.errors import AppError
 from app.core.schemas import SearchFilters
 from app.db.models import Restaurant
+from app.mcp_server.tools import CUISINES
 
 ALL_TAGS = ["dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"]
 
@@ -74,10 +75,24 @@ async def test_no_chinese_dish_is_soy_free(session, city):
 
 async def test_notes_explain_why_nothing_matched(session):
     result = await search(session, await diner(session, "Hyderabad"), cuisine="Chinese")
-    assert result.note == "No open Chinese restaurant in Hyderabad."
+    assert result.note.startswith("No open Chinese restaurant in Hyderabad. There is: Biryani,")
     closed = await session.get(Restaurant, "R013")
     result = await search(session, await diner(session, closed.city), query=closed.name)
     assert result.note == f"{closed.name} is closed right now."
+
+
+async def test_search_understands_words_for_diet_and_spice(session):
+    person = await diner(session)  # eats everything, so only the query narrows it down
+    jain = dishes(await search(session, person, query="jain food", limit=30))
+    assert jain and all(d.jain_friendly and d.veg_type == "veg" for d in jain)
+    vegetarian = dishes(await search(session, person, query="Vegetarian dinner", limit=30))
+    assert vegetarian and all(d.veg_type == "veg" for d in vegetarian)
+    spicy = dishes(await search(session, person, query="spicy", limit=30))
+    assert spicy and all(d.spice_level >= 4 for d in spicy)
+
+
+async def test_the_cuisines_assistants_are_told_about_are_the_real_ones(session):
+    assert set(CUISINES) == set(await session.scalars(select(Restaurant.cuisine)))
 
 
 async def test_restaurant_query_does_not_match_a_different_number(session):
