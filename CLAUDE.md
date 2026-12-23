@@ -17,8 +17,12 @@ Stack: FastAPI, Postgres, SQLAlchemy, LangGraph, MCP Python SDK v1 (keep mcp<2),
 
 ## Plan
 Follow docs/plan.md (approved). Ask before changing a decision in it.
+Read docs/progress.md first to see where to start, and update it after each piece of work.
 
 ## Commands
+- `.env.local` (written by `neon init`) points at the Neon production branch, so the server,
+  seed, alembic and new_token commands below use Neon. For the local database, prefix them with
+  `DATABASE_URL=postgresql+psycopg://twiggy@127.0.0.1:5433/twiggy`. Tests are always local. Never read or print `.env.local`.
 - `./scripts/dev_db.sh start` – local Postgres on port 5433 (needed for tests). `stop` to stop it.
 - `uv run alembic upgrade head` then `uv run python -m app.db.seed` – set up the dev database.
 - `uv run uvicorn app.main:app --reload --port 8010` – run the server (PUBLIC_URL expects 8010).

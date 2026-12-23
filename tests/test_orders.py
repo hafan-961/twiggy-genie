@@ -38,11 +38,15 @@ async def test_search_cart_preview_place_track_cancel(url, new_token):
 
     order = await ok(url, token, "place_order", confirmation_id=preview["confirmation_id"])
     assert order["status"] == "PLACED" and order["total"] == 686 and order["cancellable"]
+    # The sped-up status clock must not read as the delivery estimate.
+    assert "240 seconds" in order["status_note"]
+    assert f"{order['eta_minutes']} minutes" in order["status_note"]
     assert (await ok(url, token, "view_cart"))["items"] == []
     assert (await ok(url, token, "track_order"))["order_id"] == order["order_id"]
 
     cancelled = await ok(url, token, "cancel_order", order_id=order["order_id"])
     assert cancelled["status"] == "CANCELLED" and not cancelled["cancellable"]
+    assert cancelled["status_note"] is None
     await refused(url, token, "cancel_order", "NOT_CANCELLABLE", order_id=order["order_id"])
 
 

@@ -70,6 +70,7 @@ def cart_lines(rows: list[Row]) -> list[CartLine]:
             price=dish.price,
             line_total=item.quantity * dish.price,
             veg_type=dish.veg_type,
+            jain_friendly=dish.jain_friendly,
             spice_level=dish.spice_level,
             allergens=dish.allergens,
         )

@@ -4,6 +4,7 @@ Every path that shows or orders a dish goes through `block_reason`, so the
 rules hold for Genie, the REST API and any direct MCP client alike.
 """
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, time
@@ -94,6 +95,42 @@ def parse_allergens(values: Iterable[str]) -> AllergenSet:
             name_terms.add(term)
             unverified.add(term)
     return AllergenSet(frozenset(tags), frozenset(name_terms), tuple(sorted(unverified)))
+
+
+# "no peanuts or cashews", "without dairy", "allergic to soy": what follows the trigger.
+_BEFORE = re.compile(r"\b(?:no|without|avoid|allergic to|allergy to|can'?t (?:eat|have))\b")
+# "gluten free", "dairy-free", "peanut allergy": the word before the trigger.
+_AFTER = re.compile(r"\b([a-z_]+)[- ](?:free|allergy|allergies|intolerant|intolerance)\b")
+_MONEY_LIMIT = re.compile(
+    r"\b(?:under|below|within|less than|max(?:imum)?(?: of)?)\s*(?:rs\.?|₹|inr)?\s*"
+    r"(\d{2,6})\b(?!\s*(?:min|km|cal|hour))"
+)
+
+
+def mentioned_allergens(text: str) -> list[str]:
+    """Allergies plainly stated in a message. A backstop for the model, so it errs towards
+    blocking: only words we recognise count."""
+    text = text.lower().replace("tree nut", "tree_nut")
+    found = {match.group(1).replace(" ", "_") for match in _AFTER.finditer(text)}
+    for trigger in _BEFORE.finditer(text):
+        for word in re.findall(r"[a-z_]+|[.;!?]", text[trigger.end() :]):
+            if word in ("and", "or", "nor", "any", "the"):
+                continue
+            if not _is_allergen(word):
+                break
+            found.add(word)
+    return sorted({_lookup(word)[0] for word in found if _is_allergen(word)})
+
+
+def _is_allergen(word: str) -> bool:
+    singular, tags = _lookup(word)
+    return bool(tags) or singular in NAME_MATCHED
+
+
+def stated_limit(text: str) -> int | None:
+    """The rupee limit in "under 300". Times and distances don't count."""
+    match = _MONEY_LIMIT.search(text.lower().replace(",", ""))
+    return int(match.group(1)) if match else None
 
 
 def normalize_diet(value: str) -> str:

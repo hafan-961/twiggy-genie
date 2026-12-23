@@ -86,6 +86,7 @@ class CartLine(BaseModel):
     price: int
     line_total: int
     veg_type: str
+    jain_friendly: bool
     spice_level: int
     allergens: list[str]
 
@@ -145,8 +146,11 @@ class OrderView(BaseModel):
     items: list[OrderLine]
     total: int
     address: str
-    eta_minutes: int
+    eta_minutes: int = Field(description="Delivery estimate to tell the user")
     placed_at: datetime
     timeline: list[StatusChange]
-    seconds_to_delivery: int = Field(description="Simulator time left; 0 once delivered")
+    seconds_to_delivery: int = Field(
+        description="Time left on the sped-up demo clock, not the delivery estimate"
+    )
+    status_note: str | None = Field(description="Explains the demo clock; empty once cancelled")
     cancellable: bool

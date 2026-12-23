@@ -1,12 +1,15 @@
 """Commerce API: restaurants, menus, cart and orders. All rules live in app/core."""
 
+import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Depends, Path, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import Config, Db, UserId
-from app.core import cart, catalog, orders
+from app.api.deps import Config, Db, RateLimit, UserId
+from app.api.sse import event_stream
+from app.core import cart, catalog, orders, simulator
 from app.core.schemas import (
     CartChange,
     CartView,
@@ -21,6 +24,7 @@ from app.core.schemas import (
 router = APIRouter(prefix="/api")
 
 OrderId = Annotated[int, Path(ge=1, le=2**31 - 1)]
+FOLLOW_SECONDS = 2  # how often a followed order is checked for a new status
 
 
 class PreviewIn(BaseModel):
@@ -97,6 +101,34 @@ async def track_order(
     return await orders.track_order(
         sessions, user_id, order_id, step_seconds=settings.order_step_seconds
     )
+
+
+# Each open stream keeps checking the database, so opening them is limited.
+@router.get("/orders/{order_id}/events", dependencies=[Depends(RateLimit(60))])
+async def follow_order(
+    order_id: OrderId, user_id: UserId, sessions: Db, settings: Config
+) -> StreamingResponse:
+    """The order now, and again at each new status until it is delivered or cancelled."""
+
+    async def look() -> OrderView:
+        return await orders.track_order(
+            sessions, user_id, order_id, step_seconds=settings.order_step_seconds
+        )
+
+    first = await look()  # before the stream starts, so a wrong id is an ordinary 404
+
+    async def events():
+        order, sent = first, None
+        while True:
+            if order.status != sent:
+                yield order.model_dump(mode="json")
+                sent = order.status
+            if sent in simulator.FINAL:
+                return
+            await asyncio.sleep(FOLLOW_SECONDS)
+            order = await look()
+
+    return event_stream(events())
 
 
 @router.post("/orders/{order_id}/cancel")

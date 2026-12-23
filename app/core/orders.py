@@ -190,6 +190,11 @@ async def _order_view(session: AsyncSession, order: Order, step_seconds: int) ->
     )
     reached = simulator.timeline(order.placed_at, order.cancelled_at, now, step_seconds)
     status = reached[-1][0]
+    note = (
+        f"Demo: the status is simulated and sped up, reaching DELIVERED "
+        f"{simulator.clock_seconds(step_seconds)} seconds after ordering. "
+        f"The delivery estimate is {order.eta_minutes} minutes."
+    )
     return OrderView(
         order_id=order.id,
         status=status,
@@ -208,6 +213,7 @@ async def _order_view(session: AsyncSession, order: Order, step_seconds: int) ->
         if status == simulator.CANCELLED
         else simulator.seconds_to_delivery(order.placed_at, now, step_seconds),
         cancellable=status in simulator.CANCELLABLE,
+        status_note=None if status == simulator.CANCELLED else note,
     )
 
 

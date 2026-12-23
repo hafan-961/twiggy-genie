@@ -145,3 +145,35 @@ def test_closed_flag_always_blocks_and_hours_only_when_enforced():
 def test_other_city_is_blocked():
     error = rules.block_reason(diner(city="Delhi"), restaurant(city="Pune"), dish())
     assert error.code == "OTHER_CITY"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("no peanuts please", ["peanut"]),
+        ("a dinner without dairy under 350", ["dairy"]),
+        ("jain food, gluten free", ["gluten"]),
+        ("I am allergic to soy", ["soy"]),
+        ("I have a tree nut allergy", ["tree_nut"]),
+        ("no cashews or prawns", ["cashew", "prawn"]),
+        ("no problem, nut-free and lactose intolerant", ["lactose", "nut"]),
+        ("no onions, no rush. peanut chikki please", []),
+    ],
+)
+def test_allergies_stated_in_a_message(text, expected):
+    assert rules.mentioned_allergens(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("something spicy under 300", 300),
+        ("below Rs. 1,500", 1500),
+        ("within ₹250", 250),
+        ("arrives within 30 minutes", None),
+        ("under 300 minutes", None),
+        ("order 10 biryanis", None),
+    ],
+)
+def test_price_limit_stated_in_a_message(text, expected):
+    assert rules.stated_limit(text) == expected

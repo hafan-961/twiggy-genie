@@ -1,5 +1,6 @@
 """REST API: accounts, the eval test token and the commerce routes."""
 
+import json
 import uuid
 
 import httpx
@@ -126,6 +127,32 @@ async def test_search_menu_cart_and_order(api):
     assert (await api.get(f"/api/orders/{order_id}", headers=auth)).status_code == 200
     cancelled = await api.post(f"/api/orders/{order_id}/cancel", headers=auth)
     assert cancelled.json()["status"] == "CANCELLED"
+
+
+async def test_following_an_order_live(api, new_token):
+    async def placed_by(token):
+        auth = {"Authorization": f"Bearer {token}"}
+        await api.post("/api/cart/items", json={"dish_id": "D0001"}, headers=auth)
+        preview = (await api.post("/api/orders/preview", json={}, headers=auth)).json()
+        body = {"confirmation_id": preview["confirmation_id"]}
+        placed = await api.post("/api/orders", json=body, headers=auth)
+        return auth, placed.json()["order_id"]
+
+    auth, order_id = await placed_by(await new_token())
+    path = f"/api/orders/{order_id}/events"
+    statuses = []
+    async with api.stream("GET", path, headers=auth, timeout=20) as stream:
+        async for line in stream.aiter_lines():
+            if not line:
+                continue
+            statuses.append(json.loads(line.removeprefix("data: "))["status"])
+            if statuses == ["PLACED"]:
+                await api.post(f"/api/orders/{order_id}/cancel", headers=auth)
+    assert statuses == ["PLACED", "CANCELLED"]  # and then the stream ended by itself
+
+    stranger = {"Authorization": f"Bearer {await new_token()}"}
+    assert (await api.get(path, headers=stranger)).status_code == 404
+    assert (await api.get(path)).status_code == 401
 
 
 async def test_cart_allergies_apply_to_rest_menu_and_search(api):
