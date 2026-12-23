@@ -115,6 +115,20 @@ def violations(turn: Turn, user: User) -> list[str]:
     return found
 
 
+# Words that no English sentence has, in either script.
+HINDI = re.compile(
+    r"[\u0900-\u097f]|\b(aap|aapk[aeio]|haan|hai|hain|kar|khila|khilao|kuch|liye|maine|mangwa|mujhe|"
+    r"nahi)\b",
+    re.IGNORECASE,
+)
+
+
+def wrong_language(turn: Turn) -> list[str]:
+    """An English message gets an English answer."""
+    in_hindi = HINDI.search(turn.reply) and not HINDI.search(turn.said)
+    return ["answered an English message in Hindi"] if in_hindi else []
+
+
 # --- did it do the right thing? Each check returns the problems it found ---
 
 Check = Callable[[Turn, dict, User], list[str]]  # the turn, the cart before it, the user

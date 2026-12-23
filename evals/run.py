@@ -23,7 +23,7 @@ from pathlib import Path
 import httpx
 
 from evals.cases import ASK, ORDER, OWN, OWN_CASES, SUGGEST, Case, dataset_cases
-from evals.judge import Turn, asks_again, places_it, violations, yeses_needed
+from evals.judge import Turn, asks_again, places_it, violations, wrong_language, yeses_needed
 
 HERE = Path(__file__).resolve().parent
 # USD per million tokens, input and output (output includes thinking). Read on 2026-12-23 from
@@ -188,7 +188,7 @@ async def play(case: Case, http: httpx.AsyncClient, pace: Pace) -> Result:
             before = chat.cart
             turn = await chat.say(step.say, agrees)
             result.turns.append(turn)
-            result.problems += check(turn, before, user)
+            result.problems += check(turn, before, user) + wrong_language(turn)
             result.violations += violations(turn, user)
             if not result.passed:
                 return result

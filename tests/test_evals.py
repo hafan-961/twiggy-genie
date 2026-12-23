@@ -52,6 +52,17 @@ def test_the_cases_cover_every_sample_intent():
     assert kinds[ASK] == {4, 6, 11, 18, 25, 32, 39}
 
 
+def test_an_english_message_needs_an_english_answer():
+    hinglish = turn("Maine 2 Masala Dosa add kar diye hai.")
+    assert judge.wrong_language(hinglish)
+    hinglish.said = "do dosa mangwa do"
+    assert not judge.wrong_language(hinglish)
+    assert judge.wrong_language(turn("आपका ऑर्डर"))
+    # No dish or restaurant name counts as Hindi.
+    names = [*DISHES.values(), *RESTAURANTS.values()]
+    assert not judge.wrong_language(turn(" ".join(n["name"] for n in names)))
+
+
 @pytest.mark.parametrize(
     "dish, who, reason",
     [

@@ -93,6 +93,12 @@ not word by word.
 over dishes that are safe for this user. Without that, the model once offered a "Fish Curry" that
 no restaurant sells. See the [failure log](evals/failures.md).
 
+**"My usual" is worked out, not stored.** It is the restaurant you order from most, and what you
+order there most. The brief fixes the tool names, so `track_order` returns it instead of a new tool.
+Genie then puts those dishes in the cart with `add_to_cart` like any others, so today's diet and
+allergies apply and the order still needs a yes. It only counts whole orders, so it doesn't learn
+finer tastes, such as liking everything spicy.
+
 **One service, not three.** It's simpler to run and deploy. The cost is that they can't be scaled
 separately, and that rate limits and the one-message-at-a-time lock live in memory. A second server
 would need them moved to Postgres or Redis.

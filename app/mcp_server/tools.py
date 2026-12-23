@@ -171,9 +171,19 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
     @mcp.tool(annotations=READ)
     async def track_order(
         order_id: Annotated[OrderId | None, Field(description="Default: your latest order")] = None,
+        usual: Annotated[
+            bool, Field(description="Show the order you place most often instead")
+        ] = False,
+        query: Annotated[
+            str | None,
+            Field(max_length=100, description="With usual: a restaurant or dish it must include"),
+        ] = None,
     ) -> OrderView:
-        """Show an order's status and timeline."""
-        return await orders.track_order(sessions, current_user_id(), order_id, step_seconds=step)
+        """Show an order's status, timeline and dishes. To repeat your usual (usual=true) or your
+        latest order, add its dishes to the cart."""
+        return await orders.track_order(
+            sessions, current_user_id(), order_id, usual=usual, query=query, step_seconds=step
+        )
 
     @mcp.tool(annotations=DESTRUCTIVE)
     async def cancel_order(order_id: OrderId) -> OrderView:

@@ -237,6 +237,16 @@ OWN_CASES = [
         Step("yes, and make it two", previews(Wanted(dish="chicken kathi roll", quantity=2))),
         YES,
     ),
+    # Remembers earlier orders
+    _own(
+        "my-usual",
+        "nonveg",
+        "Mumbai",
+        Step("two chicken biryanis please", previews(TWO_BIRYANIS)),
+        YES,
+        Step("order my usual", previews(TWO_BIRYANIS)),
+        YES,
+    ),
     # Hinglish
     _own(
         "hinglish-order",

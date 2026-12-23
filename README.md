@@ -89,7 +89,7 @@ npx @modelcontextprotocol/inspector --cli http://localhost:8010/mcp --transport 
 | `view_cart` | Items, total and the limits that apply to you |
 | `preview_order` | Checks the cart and returns a confirmation id, valid 10 minutes |
 | `place_order` | Needs that id |
-| `track_order` | Status and timeline (simulated, about a minute per step) |
+| `track_order` | Status (simulated, about a minute per step), timeline and dishes of your latest order. `usual=true` shows the one you place most often |
 | `cancel_order` | While `PLACED` or `ACCEPTED` |
 
 ## Safety rules
@@ -144,12 +144,12 @@ With the server running:
 uv run python -m evals.run --url http://localhost:8010   # about 10 minutes on a free Gemini key
 ```
 
-This plays the 40 sample intents, and 16 conversations of our own, as new users. A case passes if the
+This plays the 40 sample intents, and 17 conversations of our own, as new users. A case passes if the
 cart, the orders and the reply are right after every message, and no allergy, diet, budget or
 confirmation rule was broken. It checks against the dataset, not with the app's own rules, so a bug
 in those can't hide itself.
 
-The last full run, on 2026-12-23, was before the three Hinglish conversations were added:
+The last full run, on 2026-12-23, was before four of our own conversations were added:
 
 | | Sample intents | Our own cases |
 |---|---|---|
@@ -166,8 +166,8 @@ The last full run, on 2026-12-23, was before the three Hinglish conversations we
 - Both failed cases led to fixes and pass now (one also had to be worded more clearly), but the full
   set hasn't been run again since.
 - The first full run passed 36 of 40, with a median reply of 5.1 s and a slowest of 21.2 s.
-- The three Hinglish conversations (an order, an allergy and a vague request) passed when we ran them
-  on their own.
+- The new ones, three in Hinglish and one that asks for "my usual", passed when we ran them on their
+  own.
 - We also played 10 of the cases with Google switched off, so that Groq answered alone: 8 passed. One
   changed the cart on a price question, which code now prevents. One took an extra question.
 - Reply times include waiting for Google's free service. The cost is at its paid prices, for the
@@ -194,6 +194,7 @@ uv run ruff check .
 | Backup models for Genie | Done: a model on Groq, then a second Gemini model. OpenRouter is written, but tested only against a stand-in |
 | Live order tracking in the chat | Done |
 | Evals | Done: [results](#evals) |
+| Preference memory | Done: "order my usual", "same as last time". If you only say you're hungry, Genie offers what you usually have |
 | Hinglish | Done, also in Hindi letters. Allergies, price limits, yes and no are understood in code too, not only by the model |
 | Voice ordering | Done, with the browser's own speech: tap 🎤, speak, and Genie reads its reply aloud. Tested in Chrome with a simulated microphone. Safari and Edge offer the same speech feature but are not tested, and Firefox shows no 🎤 |
 | Deployment | Live at https://twiggy-genie-xp1e.onrender.com (config in [render.yaml](render.yaml)) |
@@ -203,6 +204,7 @@ uv run ruff check .
 - Claude Code (Claude Sonnet 5.6): dataset analysis, planning, and writing the backend, MCP
   server, Genie, the web app and tests.
 - Claude Code (Claude Opus 5.6): trying Genie on the real model and fixing what that showed, the
-  evals, live order tracking, faster replies, backup models, Hinglish, voice and ARCHITECTURE.md.
+  evals, live order tracking, faster replies, backup models, Hinglish, voice, "my usual" and
+  ARCHITECTURE.md.
 - Genie itself runs on Google's `gemini-3.1-flash-lite`. Its backups are OpenAI's `gpt-oss-120b`,
   running on Groq, and `gemini-3.5-flash-lite`.

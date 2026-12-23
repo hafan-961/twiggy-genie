@@ -26,6 +26,11 @@ GIVE_UP_SECONDS = 12
 class Request(BaseModel):
     """What the latest message asks for. Leave out anything it doesn't say."""
 
+    language: Literal["English", "Hinglish", "Hindi"] = Field(
+        "English",
+        description="Of the latest message only. Hinglish is Hindi in English letters. The name "
+        "of an Indian dish doesn't make a message Hinglish",
+    )
     intent: Literal[
         "order",
         "set_quantity",
@@ -57,6 +62,12 @@ class Request(BaseModel):
         description="False only if nothing narrows the choice, as in 'something good' or "
         "'I'm hungry'. A taste ('spicy'), a meal ('dinner'), a diet or a limit narrows it. True "
         "if they leave the choice to Genie: 'you choose', 'surprise me'"
+    )
+    repeat: Literal["usual", "last"] | None = Field(
+        None,
+        description="Set if they want, or ask about, what they ordered before. usual: what they "
+        "usually or always have. last: the same as last time. Not for more of what is in the cart "
+        "now. List in dishes only what they want besides it",
     )
     dishes: list[str] = Field(
         default_factory=list,

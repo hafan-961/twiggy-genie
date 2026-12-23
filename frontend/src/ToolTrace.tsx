@@ -11,6 +11,11 @@ const LABELS: Record<string, string> = {
   track_order: 'Tracked the order',
   cancel_order: 'Cancelled the order',
 }
+function label(tool: ToolEvent) {
+  if (tool.name === 'track_order' && tool.args.usual) return 'Looked up your usual'
+  return LABELS[tool.name] || tool.name
+}
+
 const MARKS = { running: '…', done: '✓', error: '✕' }
 
 export default function ToolTrace({ tools }: { tools: ToolEvent[] }) {
@@ -21,7 +26,7 @@ export default function ToolTrace({ tools }: { tools: ToolEvent[] }) {
         <li key={tool.id}>
           <details>
             <summary className={`cursor-pointer ${tool.status === 'error' ? 'text-red-700' : ''}`}>
-              {MARKS[tool.status]} {LABELS[tool.name] || tool.name}
+              {MARKS[tool.status]} {label(tool)}
               {tool.summary && ` · ${tool.summary}`}
             </summary>
             <pre className="mt-1 overflow-x-auto rounded bg-stone-100 p-2">

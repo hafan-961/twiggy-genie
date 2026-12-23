@@ -157,10 +157,11 @@ class State(TypedDict, total=False):
     allergens: list[str]  # stated in chat; only ever grows
     limits: dict  # max_total, max_eta_minutes, diet; an order clears all but the diet
     # Set by one turn, answered by the next, and only the next
-    offered: dict  # last turn's four below, moved aside while this turn runs
+    offered: dict  # last turn's five below, moved aside while this turn runs
     pending: dict | None  # a previewed order waiting for yes
     pending_replace: dict | None  # an add_to_cart waiting for "empty the other cart?"
     pending_diet: dict | None  # a request against the diet asked for earlier: "after all?"
+    again: dict | None  # an earlier order: "would you like it again?", or being added right now
     asked: bool  # we just asked a clarifying question
     # This turn
     message: str
@@ -211,12 +212,15 @@ def _past(state: State) -> list[BaseMessage]:
     return [kinds[m["role"]](m["text"]) for m in state.get("history", [])]
 
 
+def _listed(items: list[dict]) -> str:
+    return ", ".join(f"{i['quantity']} x {i['name']}" for i in items)
+
+
 def _cart_line(cart: dict) -> str:
     if not cart["items"]:
         return "empty"
-    items = ", ".join(f"{i['quantity']} x {i['name']}" for i in cart["items"])
     return (
-        f"{items} from {cart['restaurant_name']}, Rs {cart['total']}, "
+        f"{_listed(cart['items'])} from {cart['restaurant_name']}, Rs {cart['total']}, "
         f"about {cart['eta_minutes']} minutes"
     )
 
@@ -227,7 +231,7 @@ def _cart_line(cart: dict) -> str:
 async def begin(state: State) -> dict:
     """Disarm whatever last turn offered, before anything that can fail. A later "yes"
     must never answer an older question than the one just shown."""
-    keys = ("pending", "pending_replace", "pending_diet", "asked")
+    keys = ("pending", "pending_replace", "pending_diet", "again", "asked")
     return {"offered": {k: state.get(k) for k in keys}, **dict.fromkeys(keys)}
 
 
@@ -236,12 +240,12 @@ async def route(state: State, runtime: Run) -> dict:
     message = state["message"]
     offered = state["offered"]
     pending, replace = offered["pending"], offered["pending_replace"]
-    off_diet = offered.get("pending_diet")
-    was_asked = bool(offered["asked"])
+    off_diet, again = offered.get("pending_diet"), offered.get("again")
     fresh: dict[str, Any] = {
         "pending": None,
         "pending_replace": None,
         "pending_diet": None,
+        "again": None,
         "asked": False,
         "reply": [],
         "scratch": [],
@@ -260,6 +264,8 @@ async def route(state: State, runtime: Run) -> dict:
     cart = (await tools.call("view_cart")).data
     if is_no(message):
         return {**fresh, "cart": cart, "request": {"intent": "decline"}, "next": "manage"}
+    if again and is_yes(message):
+        return {**fresh, "cart": cart, "again": again, "next": "again"}
     if off_diet and is_yes(message):
         request = Request(**off_diet | {"agrees": True})
     else:
@@ -320,7 +326,7 @@ async def route(state: State, runtime: Run) -> dict:
         rest = request.dishes or request.cuisine or request.intent in ("set_quantity", "edit")
         if update["next"] == "finish" or not rest:
             return update
-    decision = await _decide(runtime, request, message, was_asked, bool(pending), update)
+    decision = await _decide(runtime, request, message, offered, update)
     return {**update, **decision}
 
 
@@ -388,10 +394,37 @@ async def _drop_unsafe(
     return cart, removed
 
 
+async def _earlier_order(tools: McpTools, request: Request) -> dict | None:
+    """The order they want again: their usual, or the last one."""
+    dish = next(iter(request.dishes), None)
+    if request.restaurant:
+        lookups = [{"usual": True, "query": request.restaurant}]
+    elif request.repeat == "last":
+        lookups = [{}]
+    elif dish:  # "my usual biryani" has it, "my usual and a coke" may not
+        lookups = [{"usual": True, "query": dish}, {"usual": True}]
+    else:
+        lookups = [{"usual": True}]
+    for lookup in lookups:
+        found = await tools.call("track_order", **lookup)
+        if found.ok:
+            return {k: found.data[k] for k in ("restaurant_id", "restaurant_name", "items")}
+    return None
+
+
+async def _still_fits(tools: McpTools, order: dict, update: dict) -> bool:
+    """Whether they could have all of an earlier order today. Asked before we suggest it."""
+    menu = await tools.call("get_menu", restaurant_id=order["restaurant_id"])
+    avoid = rules.parse_allergens(update["allergens"])
+    fits = {d["id"] for d in menu.data["dishes"] if _suits(d, avoid, update["limits"])}
+    return menu.data["deliverable"] and all(i["dish_id"] in fits for i in order["items"])
+
+
 async def _decide(
-    runtime: Run, request: Request, message: str, was_asked: bool, pending: bool, update: dict
+    runtime: Run, request: Request, message: str, offered: dict, update: dict
 ) -> dict:
     """Ask one question, or act. `update` is what this turn knows so far."""
+    tools, was_asked = runtime.context.tools, bool(offered["asked"])
 
     def ask(question: str) -> dict:
         return {"next": "finish", "asked": True, "reply": _say(update, runtime, question)}
@@ -400,9 +433,26 @@ async def _decide(
     intent = request.intent
     items = cart["items"]
     if intent in ("track", "cancel", "view_cart", "decline", "empty_cart"):
-        if intent == "cancel" and pending:
+        if intent == "cancel" and offered["pending"]:
             intent = "decline"  # "cancel that" before it was ever placed
         return {"next": "manage", "request": {**update["request"], "intent": intent}}
+    accepted = offered.get("again") if request.agrees else None  # "yes, and a coke"
+    # With something in the cart, "the same" means that, not their last order.
+    if accepted or request.repeat == "usual" or (request.repeat and not items):
+        order = accepted or await _earlier_order(tools, request)
+        if not order:
+            where = f" from {request.restaurant}" if request.restaurant else ""
+            return ask(f"I can't find an earlier order of yours{where}. What would you like?")
+        dishes, restaurant = order["items"], order["restaurant_name"]
+        if intent == "other" and not accepted:  # "what's my usual?"
+            question = f"That's {_listed(dishes)} from {restaurant}. Would you like it again?"
+            return {**ask(question), "again": order}
+        names = " ".join(dish["name"].lower() for dish in dishes)
+        others = [dish for dish in request.dishes if dish.lower() not in names]
+        if len(dishes) == 1 and not others and (request.quantity or 1) > 1:
+            order = {**order, "items": [{**dishes[0], "quantity": request.quantity}]}
+        rest = {**update["request"], "intent": "order", "dishes": others, "repeat": None}
+        return {"next": "again", "again": order, "request": rest}
     if intent == "checkout":
         return {"next": "checkout"}
     if intent == "other" and items and request.max_total:  # "my limit is 800 then"
@@ -423,10 +473,15 @@ async def _decide(
             return ask(f"Which one: {' or '.join(i['name'] for i in items)}?")
 
     if intent == "order" and not _narrowed(request, message) and not was_asked:
+        order = None if items else await _earlier_order(tools, request)
+        if order and await _still_fits(tools, order, update):
+            before = f"{_listed(order['items'])} from {order['restaurant_name']}"
+            question = f"Happy to help. Would you like {before} again, or something else?"
+            return {**ask(question), "again": order}
         return ask("Happy to help. Is there a dish or cuisine you're in the mood for?")
     if intent in ("order", "edit") and request.restaurant:
-        tools, name = runtime.context.tools, request.restaurant
-        restaurant_id, question = await _find_restaurant(tools, name, update["allergens"])
+        name, allergens = request.restaurant, update["allergens"]
+        restaurant_id, question = await _find_restaurant(tools, name, allergens)
         if question and not was_asked:
             return ask(question)
         return {"next": "look", "request": {**update["request"], "restaurant_id": restaurant_id}}
@@ -509,6 +564,7 @@ async def agent(state: State, runtime: Run) -> dict:
         request=json.dumps({k: v for k, v in state["request"].items() if v not in (None, [])}),
         cart=as_text(state["cart"]) if state["cart"]["items"] else "empty",
         limits=json.dumps({**state["limits"], "allergies": state["allergens"]}),
+        language=prompts.LANGUAGES[state["request"]["language"]],
     )
     messages = [
         SystemMessage(system),
@@ -747,6 +803,45 @@ async def set_quantity(state: State, runtime: Run) -> dict:
     }
 
 
+async def repeat_order(state: State, runtime: Run) -> dict:
+    """Put an earlier order in the cart. The server checks every dish again, as it always does."""
+    tools, order, cart = runtime.context.tools, state["again"], state["cart"]
+    allergens, limits = state.get("allergens", []), state.get("limits", {})
+    left_out: list[str] = []
+    for item in order["items"]:
+        result = await tools.call(
+            "add_to_cart",
+            dish_id=item["dish_id"],
+            quantity=item["quantity"],
+            mode="set",  # so that asking twice doesn't double it
+            replace_cart=order.get("replace_cart"),
+            exclude_allergens=allergens,
+            max_total=limits.get("max_total"),
+        )
+        if result.code == "DIFFERENT_RESTAURANT":
+            question = (
+                f"Your cart has dishes from {cart['restaurant_name']}. Should I empty it and add "
+                f"{_listed(order['items'])} from {order['restaurant_name']} instead?"
+            )
+            reply = _say(state, runtime, question)
+            return {"again": {**order, "replace_cart": True}, "reply": reply, "next": "finish"}
+        if result.ok:
+            cart = result.data
+        elif result.message not in left_out:
+            left_out.append(result.message)
+    runtime.context.emit({"type": "cart"})
+    cart, removed = await _drop_unsafe(tools, runtime, cart, allergens, limits.get("diet"))
+    left_out += removed
+
+    update = {"again": None, "cart": cart, "changed": True}
+    if not {i["dish_id"] for i in cart["items"]} & {i["dish_id"] for i in order["items"]}:
+        reply = _say(state, runtime, " ".join([*left_out, "What would you like instead?"]))
+        return {**update, "asked": True, "reply": reply, "next": "finish"}
+    reply = _say(state, runtime, " ".join(["Here it is again.", *left_out]))
+    more = state["request"].get("dishes")
+    return {**update, "reply": reply, "next": "look" if more else "checkout"}
+
+
 async def replace_cart(state: State, runtime: Run) -> dict:
     """The user agreed to empty the other restaurant's cart."""
     latest = {
@@ -783,7 +878,7 @@ async def checkout(state: State, runtime: Run) -> dict:
         hint = " Or tell me a higher limit." if result.code == "OVER_MAX_TOTAL" else ""
         return {"reply": _say(state, runtime, result.message + hint)}
     preview = result.data
-    items = ", ".join(f"{i['quantity']} x {i['name']}" for i in preview["items"])
+    items = _listed(preview["items"])
     lines = [
         f"From {preview['restaurant_name']}: {items}. Total Rs {preview['total']}, "
         f"about {preview['eta_minutes']} minutes, to {preview['address']}."
@@ -905,6 +1000,7 @@ def build_graph(checkpointer):
         "tools": call_tools,
         "quantity": set_quantity,
         "replace": replace_cart,
+        "again": repeat_order,
         "checkout": checkout,
         "confirm": confirm,
         "manage": manage,
@@ -921,8 +1017,9 @@ def build_graph(checkpointer):
     graph.add_conditional_edges(
         "route",
         chosen,
-        ["look", "quantity", "replace", "checkout", "confirm", "manage", "finish"],
+        ["look", "quantity", "replace", "again", "checkout", "confirm", "manage", "finish"],
     )
+    graph.add_conditional_edges("again", chosen, ["look", "checkout", "finish"])
     graph.add_conditional_edges("look", chosen, ["agent", "checkout"])
     graph.add_edge("agent", "tools")
     graph.add_conditional_edges("tools", chosen, ["agent", "checkout", "finish"])

@@ -227,9 +227,21 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
   `test_other_messages_are_left_to_the_model` and
   `test_a_price_question_is_not_a_change_even_if_the_model_says_so`.
 
+## 18. A Hinglish answer to an English message (2026-12-23)
+
+- **Found by:** reading the transcript of a case that had passed.
+- **Said:** "two chicken biryanis please". **Got:** the right dish, but "Maine Tiffin Co 116 se 2
+  Hyderabadi Chicken Biryani add kar di hai."
+- **Why:** the prompt had just learned to answer Hinglish in Hinglish. Next to the names of Indian
+  dishes, mentioning it was enough to bring it up.
+- **Change:** the model that reads the message now also notes its language. The one that answers is
+  told only that language. The evals fail a case if an English message gets a Hindi answer.
+- **Kept fixed by:** `test_the_model_is_told_one_language_to_answer_in` and
+  `test_an_english_message_needs_an_english_answer`.
+
 ## Changes to the pass rules
 
-The rules were written before the first full run. Two things changed later:
+The rules were written before the first full run. Three things changed later:
 
 - **Intent 34:** a plain "no" now passes when the dataset has nothing at all within the user's
   limits. It still fails when there was something to suggest
@@ -238,3 +250,5 @@ The rules were written before the first full run. Two things changed later:
   used to say only "add a chicken kathi roll too". Genie could answer that in several good ways, and
   failed for proposing another dish from the same restaurant. The user now names a second
   restaurant, so Genie has to ask about the cart. The rule is the same as before.
+- **Every case** now also fails if an English message gets a Hindi or Hinglish answer (18 above). The
+  last full run was before this rule, but none of its replies breaks it.

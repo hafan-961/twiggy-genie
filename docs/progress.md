@@ -24,6 +24,9 @@ Last updated: 2026-12-23.
   or localhost. A spoken message is sent by itself and its reply is read aloud; a typed one stays
   silent. Checked in headless Chrome with a simulated microphone. **Nobody has spoken into a real one
   yet.**
+- **Day 5, "my usual":** `_usual_order` in orders.py picks it from past orders, and `track_order`
+  returns it (`usual=true`), so there are still 8 tools. `repeat_order` in graph.py puts it in the
+  cart. If the user is vague and has ordered before, Genie offers it.
 - **Local check on 2026-12-23:** tests, Ruff, web build and lint; a fresh clone installs, builds and
   passes; a full journey in headless Chrome on the real model; all 8 MCP tools and their refusals
   over HTTP.
@@ -42,16 +45,18 @@ Last updated: 2026-12-23.
 ## First: run the evals again
 
 The numbers in the README and in [results.md](../evals/results.md) are from 2026-12-23, 14:25. Later
-changes (failures.md 15 to 17, the question about emptying the cart, asking a silent model again,
-Groq as first backup, Hinglish) were checked only on the cases they touch: 16 of them, all passed.
+changes (failures.md 15 to 18, the question about emptying the cart, asking a silent model again,
+Groq as first backup, Hinglish, "my usual") were checked only on the cases they touch: 17 of them,
+all passed. The run now also fails a case if an English message gets a Hindi or Hinglish answer.
 The day's free requests were nearly used up. When they are back (1:30 pm India time), run
 `uv run python -m evals.run` and update the README's table.
 
 ## Next: day 5
 
 1. Try voice with a real microphone, in English, Hinglish and Hindi.
-2. Deploy, when the user says so (see above). The bonus counts only if it works on the live link.
-3. "Your usual", if there is time.
+2. The full eval run (see above).
+3. Deploy last: the user decided this on 2026-12-23. The bonus counts only if it works on the live
+   link, so leave time for the manual run there.
 4. README: test logins (an account on the live site). Then the brief's "before you submit" list.
 
 ## Good to know

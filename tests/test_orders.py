@@ -14,11 +14,17 @@ from tests.mcp_client import call, ok, refused
 
 DOSA, CHICKEN = "D0001", "D0002"
 UPMA = "D0003"  # gluten and tree_nut
+RASMALAI = "D0151"  # at R007, Dosa Junction 7
 
 
 async def preview_of(url, token, dish_id=DOSA, quantity=1):
     await ok(url, token, "add_to_cart", dish_id=dish_id, quantity=quantity, mode="set")
     return await ok(url, token, "preview_order")
+
+
+async def buy(url, token, dish_id, quantity=1):
+    preview = await preview_of(url, token, dish_id, quantity)
+    return await ok(url, token, "place_order", confirmation_id=preview["confirmation_id"])
 
 
 async def order_count(sessions):
@@ -294,6 +300,36 @@ async def test_orders_are_private(url, new_token):
     for tool in ("track_order", "cancel_order"):
         await refused(url, other, tool, "NOT_FOUND", order_id=order["order_id"])
     await refused(url, other, "track_order", "NOT_FOUND")
+
+
+async def test_the_usual_is_what_they_order_most_where_they_order_most(url, new_token, sessions):
+    token = await new_token()
+    await refused(url, token, "track_order", "NOT_FOUND", usual=True)
+    for _ in range(2):
+        await buy(url, token, DOSA, 2)
+    await buy(url, token, CHICKEN)
+    for _ in range(3):  # these would make R007 the favourite
+        order = await buy(url, token, RASMALAI)
+        await ok(url, token, "cancel_order", order_id=order["order_id"])
+    latest = await buy(url, token, RASMALAI)
+
+    async def usual(**about):
+        order = await ok(url, token, "track_order", usual=True, **about)
+        return [(item["dish_id"], item["quantity"]) for item in order["items"]]
+
+    assert await usual() == [(DOSA, 2)]
+    assert await usual(query="masala dosas") == [(DOSA, 2)]
+    assert await usual(query="chettinad") == [(CHICKEN, 1)]
+    assert await usual(query="Dosa Junction") == [(RASMALAI, 1)]  # a restaurant
+    await refused(url, token, "track_order", "NOT_FOUND", usual=True, query="pizza")
+    assert (await ok(url, token, "track_order"))["order_id"] == latest["order_id"]
+
+    # Nobody else's orders, and none from a city they have left.
+    await refused(url, await new_token(), "track_order", "NOT_FOUND", usual=True)
+    async with sessions() as session, session.begin():
+        owner = select(Order.user_id).where(Order.id == latest["order_id"]).scalar_subquery()
+        await session.execute(update(User).where(User.id == owner).values(city="Pune"))
+    await refused(url, token, "track_order", "NOT_FOUND", usual=True)
 
 
 async def test_no_description_reaches_any_tool_output(url, new_token, sessions):

@@ -112,6 +112,14 @@ class Chat:
             [self.model.call("add_to_cart", dish_id=d["id"], quantity=quantity)],
         )
 
+    async def buy(self, d, quantity=1):
+        await self.order_food(d, quantity)
+        await self.send("yes")
+
+    async def cart(self):
+        items = (await self.get("/api/cart"))["items"]
+        return {item["dish_id"]: item["quantity"] for item in items}
+
     async def orders(self):
         return await self.get("/api/orders")
 
@@ -559,8 +567,8 @@ def test_other_messages_are_left_to_the_model(message):
     "yes, no", [("Haan!", "nahi, rehne do"), ("Han ji", "मत करो"), ("हाँ।", "नहीं")]
 )
 async def test_yes_and_no_in_hinglish_and_hindi(new_chat, yes, no):
-    chat = await new_chat()
-    await chat.order_food(dish(), message="ek dosa mangwa do")
+    chat, d = await new_chat(), dish()
+    await chat.order_food(d, message="ek dosa mangwa do")
     asked = len(chat.model.prompts)
     reply, _ = await chat.send(no)
     assert "haven't placed anything" in reply and await chat.orders() == []
@@ -570,7 +578,130 @@ async def test_yes_and_no_in_hinglish_and_hindi(new_chat, yes, no):
     assert len(chat.model.prompts) == asked  # neither needed the model
 
     reply, _ = await chat.send("bhook lagi hai, kuch accha khila do", {"intent": "order"})
-    assert "dish or cuisine" in reply
+    assert f"Would you like 1 x {d['name']}" in reply  # vague, so it asks
+
+
+async def test_the_model_is_told_one_language_to_answer_in(new_chat):
+    chat = await new_chat()
+    for language, others in [("English", "Hinglish"), ("Hinglish", "Hindi letters")]:
+        await chat.send("dosa", {"intent": "order", "dishes": ["dosa"], "language": language})
+        system = chat.model.prompts[-1][0].content
+        assert f"short sentences, in {language}" in system and others not in system
+
+
+# --- earlier orders ---
+
+USUAL = {"intent": "order", "repeat": "usual"}
+
+
+async def test_the_usual_needs_no_second_model_call_but_does_need_a_yes(new_chat):
+    chat, often = await new_chat(), dish(max_price=300)
+    once = dish(max_price=300, other_than=often["restaurant_id"])
+    for d, quantity in [(often, 2), (often, 2), (once, 1)]:
+        await chat.buy(d, quantity)
+    chat.model.prompts.clear()
+    for _ in range(2):  # asking twice doesn't double it
+        reply, events = await chat.send("my usual please", USUAL)
+        assert f"2 x {often['name']}" in reply and "Reply yes" in reply
+        assert await chat.cart() == {often["id"]: 2}
+    assert chat.model.prompts == [] and len(await chat.orders()) == 3
+    await chat.send("yes")
+    assert (await chat.orders())[0]["total"] == 2 * often["price"]
+
+    await chat.buy(once)
+    await chat.send("same as last time", {"intent": "order", "repeat": "last"})
+    assert await chat.cart() == {once["id"]: 1}
+
+
+@pytest.mark.parametrize("place", [None, "Dosa Darbar 58"])
+async def test_no_earlier_order_to_repeat(new_chat, place):
+    chat = await new_chat()
+    reply, _ = await chat.send("my usual please", {**USUAL, "restaurant": place})
+    assert "can't find an earlier order" in reply and reply.count("?") == 1
+    assert (place or "") in reply and await chat.cart() == {}
+
+
+async def test_a_vague_message_is_answered_with_their_usual(new_chat):
+    chat, d = await new_chat(), dish(max_price=300)
+    await chat.buy(d)
+    vague = {"intent": "order", "has_food_signal": False}
+    for answer in ("no", "yes"):
+        reply, events = await chat.send("I'm hungry", vague)
+        assert f"1 x {d['name']}" in reply and reply.count("?") == 1
+        assert await chat.cart() == {} and not events[-1]["awaiting_confirmation"]
+        reply, events = await chat.send(answer)
+    assert "Reply yes" in reply and await chat.cart() == {d["id"]: 1}
+    assert len(await chat.orders()) == 1  # that yes was only for the cart
+    await chat.send("yes")
+    assert len(await chat.orders()) == 2
+
+    # Only the very next message can say yes to it.
+    await chat.send("I'm hungry", vague)
+    await chat.send("how are you?")
+    await chat.send("yes")
+    assert await chat.cart() == {}
+
+
+async def test_the_usual_follows_todays_allergies_and_diet(new_chat):
+    d = dish(allergen="peanut", veg_type="nonveg", max_price=400)
+    chat = await new_chat()
+    await chat.buy(d)
+    reply, _ = await chat.send("my usual, vegetarian today", {**USUAL, "diet": "veg"})
+    assert "isn't vegetarian" in reply and await chat.cart() == {}
+
+    chat.conversation = None
+    reply, events = await chat.send("my usual, no peanuts", {**USUAL, "new_allergens": ["peanut"]})
+    assert "contains peanut" in reply and not events[-1]["awaiting_confirmation"]
+    assert await chat.cart() == {}
+    # And it isn't suggested either.
+    chat.conversation = None
+    allergic = {"intent": "order", "has_food_signal": False, "new_allergens": ["peanut"]}
+    reply, _ = await chat.send("I'm hungry", allergic)
+    assert d["name"] not in reply and "dish or cuisine" in reply
+
+
+async def test_the_usual_from_another_restaurant_asks_before_emptying_the_cart(new_chat):
+    chat, usual = await new_chat(), dish(max_price=300)
+    other = dish(max_price=300, other_than=usual["restaurant_id"])
+    await chat.buy(usual)
+    await chat.order_food(other)
+    reply, _ = await chat.send("my usual instead", USUAL)
+    assert "Should I empty it" in reply and await chat.cart() == {other["id"]: 1}
+    reply, _ = await chat.send("yes")
+    assert "Reply yes" in reply and await chat.cart() == {usual["id"]: 1}
+
+
+async def test_the_usual_and_something_else(new_chat):
+    chat, usual = await new_chat(), dish(max_price=300)
+    extra = next(
+        d
+        for d in DISHES
+        if d["restaurant_id"] == usual["restaurant_id"] and d["name"] != usual["name"]
+    )
+    await chat.buy(usual)
+    add = chat.model.call("add_to_cart", dish_id=extra["id"], say="And one more.")
+    reply, _ = await chat.send("my usual and that", {**USUAL, "dishes": [extra["name"]]}, [add])
+    assert "And one more." in reply and "Reply yes" in reply
+    assert await chat.cart() == {usual["id"]: 1, extra["id"]: 1}
+
+
+async def test_asking_what_the_usual_is_changes_nothing(new_chat):
+    chat, d = await new_chat(), dish(max_price=300)
+    await chat.buy(d)
+    reply, _ = await chat.send("what's my usual?", {"intent": "other", "repeat": "usual"})
+    assert f"That's 1 x {d['name']}" in reply and await chat.cart() == {}
+    reply, _ = await chat.send("yes, two of them", {"agrees": True, "quantity": 2})
+    assert "Reply yes" in reply and await chat.cart() == {d["id"]: 2}
+
+
+async def test_the_same_means_the_cart_if_there_is_one(new_chat):
+    chat, earlier = await new_chat(), dish(max_price=300)
+    now = dish(max_price=300, other_than=earlier["restaurant_id"])
+    await chat.buy(earlier)
+    await chat.order_food(now)
+    more = {"intent": "set_quantity", "repeat": "last", "quantity": 2}
+    await chat.send("the same again", more)
+    assert await chat.cart() == {now["id"]: 2}
 
 
 async def test_asks_which_item_when_it_could_be_either(new_chat):
