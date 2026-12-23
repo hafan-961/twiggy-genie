@@ -8,7 +8,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from app.agent import fallback
-from app.agent.fallback import CHANCES, AllModelsBusy, FallbackModel, build_model
+from app.agent.fallback import SILENT_TOO_OFTEN, AllModelsBusy, FallbackModel, build_model
 from app.agent.llm import OpenAIStyleModel, Request
 from app.config import Settings
 
@@ -33,7 +33,7 @@ class Scripted:
             self.stopped += 1
             raise
 
-    async def understand(self, system, messages):
+    async def understand(self, system, conversation):
         await self._outcome()
         return HELLO, {"model": self.name}
 
@@ -49,38 +49,54 @@ def quick(monkeypatch):
 
 
 async def answered_by(model):
-    return (await model.understand("", []))[1]["model"]
+    return (await model.understand("", ""))[1]["model"]
 
 
-@pytest.mark.parametrize("trouble", [RuntimeError("429"), 5])
-async def test_the_next_model_answers_if_the_first_fails_or_is_silent(trouble):
-    first, second = Scripted("first", trouble), Scripted("second")
+async def test_the_next_model_answers_if_the_first_fails():
+    first, second = Scripted("first", RuntimeError("429")), Scripted("second")
+    model = FallbackModel([first, second])
+    assert await answered_by(model) == "second"
+    # The first one rests, so the next message goes straight to the second.
+    assert await answered_by(model) == "second"
+    assert (first.calls, second.calls) == (1, 2)
+
+
+async def test_a_silent_model_is_asked_again_together_with_the_next_one():
+    first, second = Scripted("first", 5, 0.03), Scripted("second", 0.01)
     model = FallbackModel([first, second])
     async with asyncio.timeout(1):
-        assert await answered_by(model) == "second"
-
-        # The first one rests, so the next message doesn't wait for it again.
-        assert await answered_by(model) == "second"
-    assert first.calls == 1
+        assert await answered_by(model) == "second"  # the quicker one
+    assert (first.calls, second.calls) == (2, 1)
     await asyncio.sleep(0)
-    assert first.stopped == (trouble == 5)  # and isn't left running
+    assert first.stopped == 2  # nothing is left running
+
+    # Being stuck once doesn't make it rest, so it is first again.
+    assert await answered_by(model) == "first"
 
 
-async def test_a_slow_first_model_can_still_win():
-    first, second = Scripted("first", 0.1), Scripted("second", 5)
+async def test_a_model_that_is_silent_every_time_rests():
+    first, second = Scripted("first", *[5] * 20), Scripted("second")
+    model = FallbackModel([first, second])
+    async with asyncio.timeout(1):
+        for _ in range(SILENT_TOO_OFTEN):
+            assert await answered_by(model) == "second"
+        asked = first.calls
+        assert await answered_by(model) == "second"
+    assert first.calls == asked
+
+
+async def test_a_slow_first_answer_can_still_win():
+    first, second = Scripted("first", 0.08, 5), Scripted("second", 5)
     assert await answered_by(FallbackModel([first, second])) == "first"
-    assert second.calls == 1
+    assert (first.calls, second.calls) == (2, 1)
 
 
 @pytest.mark.parametrize("stuck", [1, 2])
-async def test_asks_the_same_model_again_when_everyone_is_silent(stuck):
-    # Now and then a request gets stuck, while a new one is answered at once.
+async def test_works_with_a_single_model_too(stuck):
     only = Scripted("only", *[5] * stuck)
-    model = FallbackModel([only])
     async with asyncio.timeout(1):
-        assert await answered_by(model) == "only"
+        assert await answered_by(FallbackModel([only])) == "only"
     assert only.calls == stuck + 1
-    assert not model._is_resting(only)
 
 
 async def test_a_rested_model_is_first_again(monkeypatch):
@@ -90,15 +106,17 @@ async def test_a_rested_model_is_first_again(monkeypatch):
     assert await answered_by(model) == "first"
 
 
-async def test_everyone_gets_a_few_chances_before_giving_up():
-    down = [RuntimeError("503")] * CHANCES
-    first, second = Scripted("first", *down), Scripted("second", *down)
+@pytest.mark.parametrize("how_many", [1, 2, 4])
+async def test_everyone_gets_another_chance_before_giving_up(how_many):
+    down = [RuntimeError("503")] * 5
+    models = [Scripted(f"model {n}", *down) for n in range(how_many)]
     with pytest.raises(AllModelsBusy):
-        await FallbackModel([first, second]).act([], [])
-    assert (first.calls, second.calls) == (CHANCES, CHANCES)
+        await FallbackModel(models).act([], [])
+    assert all(model.calls >= 2 for model in models)
 
-    once = Scripted("only", RuntimeError("503"))
-    assert await answered_by(FallbackModel([once])) == "only"
+    back = Scripted("back", RuntimeError("503"))
+    others = [Scripted(f"model {n}", *down) for n in range(how_many - 1)]
+    assert await answered_by(FallbackModel([back, *others])) == "back"
 
 
 def test_uses_the_models_that_have_a_key_in_order():
@@ -106,7 +124,7 @@ def test_uses_the_models_that_have_a_key_in_order():
         model = build_model(Settings(_env_file=None, **settings))
         return model and [m.name for m in model.models]
 
-    assert names(gemini_api_key="g") == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+    assert names(gemini_api_key="g") == ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
     listed = "groq:openai/gpt-oss-20b, openrouter:some/model:free, gemini:g-1"
     assert names(genie_models=listed, openrouter_api_key="o", groq_api_key="q") == [
         "openai/gpt-oss-20b",
@@ -141,7 +159,7 @@ def service():
 
 async def test_reads_a_message_with_a_strict_schema(service):
     service.message = {"content": HELLO.model_dump_json()}
-    request, usage = await service.understand("Read this", [HumanMessage("hi")])
+    request, usage = await service.understand("Read this", "hi")
     assert request == HELLO
     assert usage == {"model": "some-model", "input_tokens": 7, "output_tokens": 3}
     [sent] = service.requests

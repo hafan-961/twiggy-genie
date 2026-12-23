@@ -10,6 +10,7 @@ import httpx
 from langchain_core.messages import (
     AIMessage,
     BaseMessage,
+    HumanMessage,
     SystemMessage,
     convert_to_openai_messages,
 )
@@ -29,6 +30,7 @@ class Request(BaseModel):
         "order",
         "set_quantity",
         "edit",
+        "empty_cart",
         "checkout",
         "view_cart",
         "track",
@@ -36,17 +38,25 @@ class Request(BaseModel):
         "decline",
         "other",
     ] = Field(
-        description="order: wants food, or asks what is available. "
+        description="order: wants food, or asks what is available or recommended. "
         "set_quantity: only changes how many, as in 'make it two'. "
         "edit: any other change to the cart: swap, remove, 'add a coke as well'. "
+        "empty_cart: asks to remove everything from the cart. "
         "checkout: wants to order what is already in the cart. "
-        "track: asks about an order that was already placed. "
+        "view_cart: only wants to see the cart. "
+        "track, cancel: about an order that was already placed. "
         "decline: only says no to what Genie just proposed. "
-        "other: anything else, such as a question about a dish or how long the cart would take"
+        "other: anything else, such as a question about a dish, a price or the delivery time"
+    )
+    agrees: bool = Field(
+        False,
+        description="True if the message says yes to what Genie just proposed, even if it also "
+        "asks for more",
     )
     has_food_signal: bool = Field(
         description="False only if nothing narrows the choice, as in 'something nice' or "
-        "'I'm hungry'. A taste ('spicy'), a meal ('dinner'), a diet or a limit narrows it."
+        "'I'm hungry'. A taste ('spicy'), a meal ('dinner'), a diet or a limit narrows it. True "
+        "if they leave the choice to Genie: 'you choose', 'surprise me'"
     )
     dishes: list[str] = Field(
         default_factory=list,
@@ -60,12 +70,20 @@ class Request(BaseModel):
         "a restaurant's name",
     )
     spice: Literal["spicy", "mild"] | None = Field(None, description="Only if the user says so")
-    restaurant: str | None = Field(None, description="Restaurant named by the user")
+    restaurant: str | None = Field(
+        None,
+        description="Restaurant named by the user, with the number that is part of its name: "
+        "'Tandoor Point 12'",
+    )
     quantity: int | None = Field(None, description="'for two' and 'make it two' are 2")
-    max_total: int | None = Field(None, description="Rupee limit for the order")
+    max_total: int | None = Field(
+        None, description="Rupee limit for the order, not the number in a restaurant's name"
+    )
     max_eta_minutes: int | None = None
     diet: Literal["veg", "jain"] | None = Field(
-        None, description="Only if the user asks for vegetarian or Jain food"
+        None,
+        description="Only if they want nothing but vegetarian or Jain food: 'I'm vegetarian', "
+        "'something veg', 'jain food'. Not if 'veg' is just part of a dish's name: 'veg momos'",
     )
     new_allergens: list[str] = Field(
         default_factory=list,
@@ -86,7 +104,7 @@ Usage = dict[str, Any]
 class Model(Protocol):
     name: str
 
-    async def understand(self, system: str, messages: list[BaseMessage]) -> tuple[Request, Usage]:
+    async def understand(self, system: str, conversation: str) -> tuple[Request, Usage]:
         """Read the latest message."""
 
     async def act(self, messages: list[BaseMessage], tools: list[dict]) -> tuple[AIMessage, Usage]:
@@ -113,9 +131,9 @@ class GeminiModel:
             "output_tokens": used.get("output_tokens", 0),
         }
 
-    async def understand(self, system: str, messages: list[BaseMessage]) -> tuple[Request, Usage]:
+    async def understand(self, system: str, conversation: str) -> tuple[Request, Usage]:
         structured = self._chat.with_structured_output(Request, include_raw=True)
-        result = await structured.ainvoke([SystemMessage(system), *messages])
+        result = await structured.ainvoke([SystemMessage(system), HumanMessage(conversation)])
         if result["parsed"] is None:
             raise ValueError(f"The model's answer did not parse: {result['parsing_error']}")
         return result["parsed"], self._usage(result["raw"])
@@ -179,14 +197,14 @@ class OpenAIStyleModel:
             "output_tokens": used.get("completion_tokens", 0),
         }
 
-    async def understand(self, system: str, messages: list[BaseMessage]) -> tuple[Request, Usage]:
+    async def understand(self, system: str, conversation: str) -> tuple[Request, Usage]:
         schema = {
             "name": "request",
             "strict": True,
             "schema": _strict(Request.model_json_schema()),
         }
         answer, usage = await self._ask(
-            [SystemMessage(system), *messages],
+            [SystemMessage(system), HumanMessage(conversation)],
             response_format={"type": "json_schema", "json_schema": schema},
         )
         return Request.model_validate_json(answer["content"]), usage

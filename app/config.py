@@ -33,9 +33,10 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr | None = None
     # Tried in this order: if one fails or is slow, the next answers. Entries without a key
     # are skipped. Gemini's free limits are per model, so its second model helps on its own.
+    # 3.1 comes first because it was faster and more often available, and as good in the evals.
     genie_models: str = (
-        "gemini:gemini-3.5-flash-lite,"
         "gemini:gemini-3.1-flash-lite,"
+        "gemini:gemini-3.5-flash-lite,"
         "groq:openai/gpt-oss-120b,"
         "openrouter:openrouter/free"
     )

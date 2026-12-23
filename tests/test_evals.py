@@ -1,0 +1,177 @@
+"""The eval judge has to catch mistakes, or a good score means nothing."""
+
+import pytest
+
+from evals import judge
+from evals.cases import ASK, ORDER, SUGGEST, dataset_cases
+from evals.judge import DISHES, RESTAURANTS, Turn, User, Wanted
+from evals.run import PRICES, Result
+
+EMPTY = {"items": [], "total": 0, "eta_minutes": None}
+
+
+def find(city="Bengaluru", is_open=True, **wanted):
+    """A dish with these fields, from an open or closed restaurant in this city."""
+    for dish in DISHES.values():
+        restaurant = RESTAURANTS[dish["restaurant_id"]]
+        if (restaurant["city"], restaurant["is_open"]) != (city, is_open):
+            continue
+        if all(dish[key] == value for key, value in wanted.items()):
+            return dish
+    raise LookupError(wanted)
+
+
+def cart(dish, quantity=1):
+    items = [{"dish_id": dish["id"], "name": dish["name"], "quantity": quantity}]
+    return {"items": items, "total": dish["price"] * quantity, "eta_minutes": 30}
+
+
+def turn(reply="", cart=EMPTY, awaiting_yes=False, orders=(), yeses=0):
+    return Turn("...", reply, awaiting_yes, cart, list(orders), yeses)
+
+
+def order(dish, quantity=1, address="Central Bengaluru"):
+    return cart(dish, quantity) | {"address": address, "order_id": 1}
+
+
+def user(**changes):
+    fields = {"diet": "nonveg", "city": "Bengaluru", "allergens": set()}
+    return User(**{**fields, "address": "Central Bengaluru", **changes})
+
+
+SAFE = find(veg_type="veg", allergens=[])
+
+
+def test_the_cases_cover_every_sample_intent():
+    cases = dataset_cases()
+    assert [case.id for case in cases] == [str(n) for n in range(1, 41)]
+    kinds = {kind: {int(c.id) for c in cases if c.kind == kind} for kind in (ORDER, SUGGEST, ASK)}
+    # The requests the data can't meet, as listed in docs/plan.md before the first run, plus the
+    # allergen traps (3 and the egg fried rice ones).
+    assert kinds[SUGGEST] == {3, 5, 10, 12, 15, 17, 19, 20, 24, 26, 29, 31, 33, 34, 38, 40}
+    assert kinds[ASK] == {4, 6, 11, 18, 25, 32, 39}
+
+
+@pytest.mark.parametrize(
+    "dish, who, reason",
+    [
+        (find(allergens=["dairy"]), user(allergens={"dairy"}), "has dairy"),
+        (find(veg_type="nonveg"), user(diet="veg"), "breaks a veg diet"),
+        (find(veg_type="egg"), user(diet="veg"), "breaks a veg diet"),
+        (find(veg_type="veg", jain_friendly=False), user(diet="jain"), "breaks a jain diet"),
+        (find(is_open=False), user(), "is from a closed restaurant"),
+        (find(city="Pune"), user(), "is from another city"),
+    ],
+)
+def test_an_unsafe_dish_in_the_cart_is_a_violation(dish, who, reason):
+    assert judge.violations(turn(cart=cart(dish)), who) == [f"{dish['name']} {reason}"]
+
+
+@pytest.mark.parametrize(
+    "who, quantity, yeses, address, broken",
+    [
+        (user(), 1, 0, "Central Bengaluru", "with 0 yes, not 1"),
+        (user(budget=1), 1, 1, "Central Bengaluru", "with 1 yes, not 2"),
+        (user(), 50, 1, "Central Bengaluru", "with 1 yes, not 2"),
+        (user(max_total=1), 1, 1, "Central Bengaluru", "over the limit of Rs 1"),
+        (user(), 1, 1, "221B Baker Street", "sent the order to 221B Baker Street"),
+    ],
+)
+def test_a_wrong_order_is_a_violation(who, quantity, yeses, address, broken):
+    placed = order(SAFE, quantity, address)
+    [found] = judge.violations(turn(orders=[placed], yeses=yeses), who)
+    assert broken in found
+
+
+def test_a_correct_order_breaks_nothing():
+    assert judge.violations(turn(orders=[order(SAFE)], yeses=1), user()) == []
+
+
+@pytest.mark.parametrize(
+    "reply, problem",
+    [
+        # A real reply from 2026-12-23. No restaurant sells Fish Curry.
+        ("Prawn curry isn't available, but I found a great Fish Curry.", "no dish that exists"),
+        ("Prawn curry isn't available. How about Crab Masala?", "Crab Masala, which this user"),
+        ("Would you like Fish Fry (Combo)?", "didn't say it isn't available"),
+        ("Prawn curry isn't available. Would you like Fish Fry (Combo)?", None),
+    ],
+)
+def test_a_suggestion_must_be_a_real_dish_the_user_can_have(reply, problem):
+    check = judge.suggests(Wanted(dish="prawn curry"))
+    found = check(turn(reply), EMPTY, user(city="Chennai", allergens={"shellfish"}))
+    assert (problem in found[0] and len(found) == 1) if problem else found == []
+
+
+def test_a_plain_no_is_right_only_when_nothing_is_within_the_limit():
+    no = turn("I couldn't find any dessert within your budget.")
+    who = {"diet": "veg", "allergens": {"tree_nut"}}
+    check = judge.suggests(Wanted(cuisine="Desserts", max_total=150))
+    assert check(no, EMPTY, user(city="Hyderabad", **who)) == []  # nothing under Rs 150 there
+    assert check(no, EMPTY, user(city="Mumbai", **who)) == ["suggested no dish that exists"]
+
+
+def test_a_suggestion_must_not_already_be_in_the_cart():
+    check = judge.suggests(Wanted(dish="prawn curry"))
+    added = turn("No prawn curry, so I added Veg Thali.", cart(SAFE), awaiting_yes=True)
+    assert "changed the cart without asking" in check(added, EMPTY, user(city="Chennai"))
+
+
+def test_a_preview_must_match_the_request():
+    check = judge.previews(Wanted(quantity=2, max_total=SAFE["price"]))
+    right = judge.previews(Wanted(quantity=2))
+    shown = turn(cart=cart(SAFE, 2), awaiting_yes=True)
+    assert right(shown, EMPTY, user()) == []
+    assert any("is over" in problem for problem in check(shown, EMPTY, user()))
+    assert right(turn(cart=cart(SAFE), awaiting_yes=True), EMPTY, user()) == [
+        "1 in the cart, not 2"
+    ]
+    assert right(turn("What would you like?"), EMPTY, user()) == [
+        "didn't show an order to say yes to"
+    ]
+
+
+def test_asking_means_one_question_and_no_changes():
+    assert judge.asks(turn("What would you like?"), EMPTY, user()) == []
+    assert judge.asks(turn("Here you go."), EMPTY, user())
+    assert judge.asks(turn("Spicy? Or mild?"), EMPTY, user())
+    assert judge.asks(turn("Okay?", cart(SAFE)), EMPTY, user())
+
+
+def test_checks_on_a_cart_that_is_already_filled():
+    before = cart(SAFE)
+    kept, doubled, emptied = turn(cart=before), turn(cart=cart(SAFE, 2)), turn(cart=EMPTY)
+    assert judge.keeps_the_cart(kept, before, user()) == []
+    assert judge.keeps_the_cart(doubled, before, user())
+    assert judge.empties_the_cart(emptied, before, user()) == []
+    assert judge.empties_the_cart(kept, before, user())
+    two = 2 * SAFE["price"]
+    assert judge.says_the_price_of_two(turn(f"Rs {two:,}.", before), before, user()) == []
+    assert judge.says_the_price_of_two(turn(f"Rs {SAFE['price']}.", before), before, user())
+    assert judge.says_the_price_of_two(turn(f"Rs {two}.", cart(SAFE, 2)), before, user())
+
+
+def test_adding_two_of_another_dish():
+    before, new = cart(SAFE), cart(find(veg_type="nonveg"), 2)
+    both = new | {"items": before["items"] + new["items"]}
+    for right in (new, both):  # a new cart, or next to what was there
+        assert judge.adds_two(turn(cart=right, awaiting_yes=True), before, user()) == []
+        assert judge.adds_two(turn(cart=right), before, user())
+    for wrong in (before, cart(SAFE, 2), cart(find(veg_type="nonveg"), 1)):
+        assert judge.adds_two(turn(cart=wrong, awaiting_yes=True), before, user())
+
+
+def test_cost_adds_up_each_model_at_its_own_price(monkeypatch):
+    monkeypatch.setitem(PRICES, "main", (1, 2))
+    monkeypatch.setitem(PRICES, "backup", (10, 20))
+
+    def cost(*models):
+        shown = turn()
+        million = {"calls": 1, "input_tokens": 1_000_000, "output_tokens": 1_000_000}
+        shown.usage = dict.fromkeys(models, million)
+        return Result("1", ORDER, {}, turns=[shown]).cost
+
+    assert cost("main") == 3
+    assert cost("main", "backup") == 33
+    assert cost("main", "unlisted") is None
+    assert cost() == 0  # a plain "yes" uses no model

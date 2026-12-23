@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable
 
 from langchain_core.messages import AIMessage, BaseMessage
@@ -12,15 +13,17 @@ from app.config import Settings
 
 logger = logging.getLogger(__name__)
 
-# After this much silence, ask another model too. Of 45 requests to Google on 2026-12-23, 38 were
-# answered within 2 seconds, half of them within 1. The other 7 took 3 to 12, or got no answer.
+# After this much silence, ask again. Of 45 requests to Google on 2026-12-23, 38 were answered
+# within 2 seconds, half of them within 1. The other 7 took 3 to 12, or got no answer.
 SILENCE_SECONDS = 1.5
-# A request gets stuck by itself: the same model may answer the next one at once. So each model
-# gets a few chances.
-CHANCES = 3
-# A model that failed, or was beaten after its silence, goes to the back of the queue for a while.
+# Ask at least this often, and once more after every model has had a turn.
+ROUNDS = 3
+# A model that failed goes to the back of the queue for this long. So does one that was silent
+# this many times in a row. Once isn't enough: requests get stuck one by one, and the next one
+# to the same model is usually quick.
 REST_SECONDS = 60
-# Before asking a model that failed again, when nobody else is left to ask.
+SILENT_TOO_OFTEN = 3
+# Before asking again when everyone has failed.
 PAUSE_SECONDS = 1
 
 # OpenAI-style services: address, and what to add to every request.
@@ -42,8 +45,8 @@ class AllModelsBusy(Exception):
 
 
 class FallbackModel:
-    """Asks the first model. If it fails or stays silent, asks the next one as well, and uses
-    whichever answers first.
+    """Asks the first model. If it fails, asks the next one. If it is silent, asks both the
+    first one again and the next one, and uses whichever answer comes first.
 
     Rate limits and outages last a while, so a model that failed rests at the back of the
     queue. The messages after it then go straight to one that works.
@@ -54,49 +57,56 @@ class FallbackModel:
     def __init__(self, models: list[Model]):
         self.models = models
         self._resting_until: dict[str, float] = {}
+        self._silent: Counter[str] = Counter()  # times in a row
 
-    async def understand(self, system: str, messages: list[BaseMessage]) -> tuple[Request, Usage]:
-        return await self._first_answer(lambda model: model.understand(system, messages))
+    async def understand(self, system: str, conversation: str) -> tuple[Request, Usage]:
+        return await self._first_answer(lambda model: model.understand(system, conversation))
 
     async def act(self, messages: list[BaseMessage], tools: list[dict]) -> tuple[AIMessage, Usage]:
         return await self._first_answer(lambda model: model.act(messages, tools))
 
     async def _first_answer[T](self, ask: Callable[[Model], Awaitable[T]]) -> T:
         order = sorted(self.models, key=self._is_resting)  # stays in order otherwise
-        waiting = order * CHANCES
+        rounds = max(ROUNDS, len(order) + 1)
         failed: set[str] = set()
         running: dict[asyncio.Future[T], Model] = {}
         try:
-            while waiting or running:
-                if waiting:
-                    model = waiting.pop(0)
-                    if model.name in failed and not running:
-                        await asyncio.sleep(PAUSE_SECONDS)
-                    running[asyncio.ensure_future(ask(model))] = model
-                done, _ = await asyncio.wait(
-                    running,
-                    timeout=SILENCE_SECONDS if waiting else None,
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                answered = None
-                for task in done:
-                    model = running.pop(task)
-                    if error := task.exception():
-                        failed.add(model.name)
-                        self._rest(model, f"{type(error).__name__}: {error}"[:200])
-                    else:
-                        answered = task, model
-                if answered:
-                    task, winner = answered
-                    self._resting_until.pop(winner.name, None)
-                    for slow in running.values():
-                        if slow is not winner:
-                            self._rest(slow, "too slow")
-                    return task.result()
+            for number in range(1, rounds + 1):
+                # First one model, then two, and so on, without those that failed.
+                models = [model for model in order[:number] if model.name not in failed]
+                if not models and not running and number > len(order):
+                    await asyncio.sleep(PAUSE_SECONDS)
+                    models = order
+                running |= {asyncio.ensure_future(ask(model)): model for model in models}
+
+                until = time.monotonic() + SILENCE_SECONDS
+                while running:
+                    left = max(until - time.monotonic(), 0) if number < rounds else None
+                    done, _ = await asyncio.wait(
+                        running, timeout=left, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    if not done:
+                        self._was_silent(set(running.values()))
+                        break
+                    for task in done:
+                        model = running.pop(task)
+                        if error := task.exception():
+                            failed.add(model.name)
+                            self._rest(model, f"{type(error).__name__}: {error}"[:200])
+                        else:
+                            self._silent[model.name] = 0
+                            self._resting_until.pop(model.name, None)
+                            return task.result()
             raise AllModelsBusy
         finally:
             for task in running:
                 task.cancel()
+
+    def _was_silent(self, models: set[Model]) -> None:
+        for model in models:
+            self._silent[model.name] += 1
+            if self._silent[model.name] >= SILENT_TOO_OFTEN:
+                self._rest(model, f"silent {self._silent[model.name]} times in a row")
 
     def _is_resting(self, model: Model) -> bool:
         return self._resting_until.get(model.name, 0) > time.monotonic()
