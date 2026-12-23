@@ -67,31 +67,38 @@ skipping the preview impossible.
 
 **Code decides when to ask; the model only reads.** Genie asks one question when nothing narrows
 the choice ("something nice"), when "it" could mean several things, or when a named restaurant
-doesn't exist. It also asks before it empties a cart for a dish from another restaurant, or adds
-chicken after a request for vegetarian food. Otherwise it acts and says what it assumed. This is
-predictable and can be tested without a model, but a new kind of ambiguity needs a new rule.
+doesn't exist. The first of these comes with the three best rated dishes that suit the user, so the
+question has an easy answer. It also asks before it empties a cart for a dish from another
+restaurant, or adds chicken after a request for vegetarian food. Otherwise it acts and says what it
+assumed. This is predictable and can be tested without a model, but a new kind of ambiguity needs a
+new rule.
 
 **An order takes two model calls.** Waiting for the model is nearly all of a reply's time. Genie
 used to take four calls: read, search, add, answer. Now code does the first search, and the model
-sends its words along with its choice. The cost is more code in the graph, which has to guess the
-right first search.
+sends its words along with its choice. Menus, "nothing fits" and picking from a list take one call or
+none. The cost is more code in the graph, which has to guess the right first search.
 
 **Backup models race the main one.** Google's free service sometimes refuses a request, and about
 one in six gets stuck. If a model fails, [fallback.py](app/agent/fallback.py) asks the next one. If
 it says nothing for 1.5 seconds, both are asked, because a second try at the same model is usually
 quick. The first answer counts. A model that failed, or was silent three times in a row, goes to the
 back of the queue for a minute. The first backup runs at another company, Groq, so a bad day at
-Google doesn't stop Genie. The cost is about 1.5 requests for each answer. A backup may also choose
-or word things differently, but it can't break a rule, because no rule depends on the model.
+Google doesn't stop Genie. Free limits are counted per model, so the later backups mostly help on a
+day when the first ones are used up. The cost is about 1.5 requests for each answer. A backup may also
+choose or word things differently, but it can't break a rule, because no rule depends on the model.
 
 **The model speaks through a tool.** Its every answer is a tool call: `add_to_cart` with a sentence
 for the user, or `reply`. So code sees the words before the user does, and sends back a reply that
 claims a change the cart doesn't show. The cost is that text appears a sentence or two at a time,
 not word by word.
 
-**The model is given real alternatives.** When a search finds nothing, code widens it and hands
-over dishes that are safe for this user. Without that, the model once offered a "Fish Curry" that
-no restaurant sells. See the [failure log](evals/failures.md).
+**An empty search says why.** Hiding what a user can't eat is safe, but it looks like a small menu.
+So when nothing matches, `search_restaurants` returns the reason ("There is butter chicken here, but
+it doesn't fit your Jain diet") and the closest dishes this user can have. Any assistant can use
+that. In Genie, code turns it into a numbered list with prices. When the model wrote these replies, it
+once offered a "Fish Curry" that no restaurant sells, and it often said only "not available". The cost
+is that they are always in English, even in a Hinglish chat. See the
+[failure log](evals/failures.md), 1 and 19.
 
 **"My usual" is worked out, not stored.** It is the restaurant you order from most, and what you
 order there most. The brief fixes the tool names, so `track_order` returns it instead of a new tool.

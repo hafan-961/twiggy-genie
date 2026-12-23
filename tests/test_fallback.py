@@ -124,7 +124,7 @@ def test_uses_the_models_that_have_a_key_in_order():
         model = build_model(Settings(_env_file=None, **settings))
         return model and [m.name for m in model.models]
 
-    assert names(gemini_api_key="g") == ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+    assert names(gemini_api_key="g")[:2] == ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
     listed = "groq:openai/gpt-oss-20b, openrouter:some/model:free, gemini:g-1"
     assert names(genie_models=listed, openrouter_api_key="o", groq_api_key="q") == [
         "openai/gpt-oss-20b",

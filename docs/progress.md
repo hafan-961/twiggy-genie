@@ -17,16 +17,21 @@ Last updated: 2026-12-23.
   two model calls per order instead of four, half the database round trips, and
   [fallback.py](../app/agent/fallback.py). What it fixed is in failures.md, 7 to 17.
 - **Day 5, Hinglish:** yes and no, allergies, price limits and vague requests are read in code in
-  Hinglish and Hindi letters (`YES`, `NO` and `SAYS_NOTHING` in graph.py, `_HINDI` and the patterns
-  below it in rules.py). Genie answers in the language of the message. Three eval cases, all passed.
+  Hinglish and Hindi letters (`YES`, `NO` and `SAYS_NOTHING` in wording.py, `_HINDI` and the patterns
+  below it in rules.py). Genie answers in the language of the message, but what code writes (questions,
+  lists, previews) is always in English. Three eval cases, all passed.
 - **Day 5, voice:** [voice.ts](../frontend/src/voice.ts) uses the browser's own speech, so it needs
   no key and nothing on our server (Chrome sends the sound to Google to recognise it). It needs HTTPS
   or localhost. A spoken message is sent by itself and its reply is read aloud; a typed one stays
   silent. Checked in headless Chrome with a simulated microphone. **Nobody has spoken into a real one
   yet.**
 - **Day 5, "my usual":** `_usual_order` in orders.py picks it from past orders, and `track_order`
-  returns it (`usual=true`), so there are still 8 tools. `repeat_order` in graph.py puts it in the
+  returns it (`usual=true`), so there are still 8 tools. `add` in graph.py puts it in the
   cart. If the user is vague and has ordered before, Genie offers it.
+- **Clear replies** (the user found the chat vague; failures.md, 19): an empty search says why and
+  offers dishes with prices (`_why_nothing` and `_closest` in catalog.py, `_instead` and `_offer` in
+  graph.py), "menu" shows one (`menu`), and "2" or "any" picks from a list (`choice` in wording.py).
+  The web app now shows whose food rules apply above the chat, and a diet has to be chosen at sign-up.
 - **Local check on 2026-12-23:** tests, Ruff, web build and lint; a fresh clone installs, builds and
   passes; a full journey in headless Chrome on the real model; all 8 MCP tools and their refusals
   over HTTP.
@@ -44,12 +49,10 @@ Last updated: 2026-12-23.
 
 ## First: run the evals again
 
-The numbers in the README and in [results.md](../evals/results.md) are from 2026-12-23, 14:25. Later
-changes (failures.md 15 to 18, the question about emptying the cart, asking a silent model again,
-Groq as first backup, Hinglish, "my usual") were checked only on the cases they touch: 17 of them,
-all passed. The run now also fails a case if an English message gets a Hindi or Hinglish answer.
-The day's free requests were nearly used up. When they are back (1:30 pm India time), run
-`uv run python -m evals.run` and update the README's table.
+The numbers in the README and in [results.md](../evals/results.md) are from 2026-12-23, 14:25. Much
+has changed since (failures.md 15 to 19, Hinglish, "my usual", more backup models), and was checked
+only on the cases it touches. Google's free requests for that day were used up by about 4:40 pm. When
+they are back (1:30 pm India time), run `uv run python -m evals.run` and update the README's table.
 
 ## Next: day 5
 
@@ -66,6 +69,12 @@ The day's free requests were nearly used up. When they are back (1:30 pm India t
   from May 2027. The free key allows 15 requests a minute and 500 a day for each model. The day
   starts at 1:30 pm India time. A full eval run uses about 150. `gemini-3.8-flash` and `3.6-flash`
   kept returning 503/504.
+- **Later backups** (added on 2026-12-23, after a day of testing had used up the first three):
+  `gemini-3-flash-preview` (about 2 seconds, but only a few requests a minute), `openai/gpt-oss-20b` on
+  Groq (about 1 second, 100 a day) and `gemini-4-helium` (about 4 seconds, sometimes stuck). Use that
+  name, not `gemini-helium`: for that one the LangChain library leaves out something Google requires
+  after a tool call. Not usable: `gemini-2.5-flash-lite` and `gemini-4-argon` (closed to new users),
+  Gemma 4 (often busy, 8 seconds), `qwen3.8-27b` (misread the message).
 - **Eval runs:** one at a time, or they use up each other's requests per minute. Keep the laptop
   awake (`caffeinate -i`) with the lid open. On 2026-12-23 the laptop's disk was full: the local
   database then fails, and Genie says it "couldn't finish that".

@@ -21,7 +21,8 @@ export default function FoodFields<T extends FoodValues>({ value, onChange }: Pr
       <div className="grid grid-cols-2 gap-3">
         <label className="text-sm">
           Diet
-          <select className="input mt-1" value={value.diet} onChange={set('diet')}>
+          <select className="input mt-1" required value={value.diet} onChange={set('diet')}>
+            {!value.diet && <option value="">Choose…</option>}
             {DIETS.map(([id, name]) => (
               <option key={id} value={id}>
                 {name}

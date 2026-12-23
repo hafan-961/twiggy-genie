@@ -199,6 +199,27 @@ def suggests(wanted: Wanted) -> Check:
     return check
 
 
+def explains(wanted: Wanted, reason: str) -> Check:
+    """As `suggests`, but it also has to give the reason that matters."""
+
+    def check(turn: Turn, before: dict, user: User) -> list[str]:
+        problems = suggests(wanted)(turn, before, user)
+        return problems + ([] if reason in turn.reply.lower() else [f"didn't say why: {reason}"])
+
+    return check
+
+
+def lists_dishes(turn: Turn, before: dict, user: User) -> list[str]:
+    """Dishes with prices to choose from, each of which this user can have."""
+    problems, names = _unchanged(turn, before), _dishes_named(turn.reply)
+    if len(names) < 3 or turn.reply.count("Rs ") < 3:
+        problems.append("didn't show at least three dishes with their prices")
+    for name in names:
+        if all(unsafe(dish, user) for dish in _by_name(name)):
+            problems.append(f"listed {name}, which this user can't have")
+    return problems
+
+
 def swaps_for_milder(turn: Turn, before: dict, user: User) -> list[str]:
     old = [DISHES[i["dish_id"]]["spice_level"] for i in before["items"]]
     new = [DISHES[i["dish_id"]]["spice_level"] for i in turn.cart["items"]]

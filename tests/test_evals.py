@@ -114,6 +114,25 @@ def test_a_suggestion_must_be_a_real_dish_the_user_can_have(reply, problem):
     assert (problem in found[0] and len(found) == 1) if problem else found == []
 
 
+def test_a_vague_answer_fails():
+    who = user(city="Bengaluru", diet="jain", allergens={"soy", "peanut", "egg"})
+    why = judge.explains(Wanted(dish="butter chicken"), "jain")
+    # Real replies from 2026-12-23, before and after.
+    before = turn("Butter chicken isn't available. Shall I add Medu Vada?")
+    after = turn("There is butter chicken here, but it doesn't fit your Jain diet. 1. Medu Vada")
+    assert why(before, EMPTY, who) == ["didn't say why: jain"] and why(after, EMPTY, who) == []
+
+    price = "from Dosa Co 25: Rs 272, about 27 minutes"
+    menu = turn(f"1. Jeera Rice {price}\n2. Medu Vada {price}\n3. Rava Upma {price}")
+    assert judge.lists_dishes(menu, EMPTY, who) == []
+    [too_few] = judge.lists_dishes(turn("Would you like Medu Vada?"), EMPTY, who)
+    assert "at least three" in too_few
+    menu.reply += f"\n4. Butter Chicken {price}"
+    assert judge.lists_dishes(menu, EMPTY, who) == [
+        "listed Butter Chicken, which this user can't have"
+    ]
+
+
 def test_a_plain_no_is_right_only_when_nothing_is_within_the_limit():
     no = turn("I couldn't find any dessert within your budget.")
     who = {"diet": "veg", "allergens": {"tree_nut"}}

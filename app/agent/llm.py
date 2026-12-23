@@ -33,6 +33,7 @@ class Request(BaseModel):
     )
     intent: Literal[
         "order",
+        "menu",
         "set_quantity",
         "edit",
         "empty_cart",
@@ -41,9 +42,11 @@ class Request(BaseModel):
         "track",
         "cancel",
         "decline",
+        "unclear",
         "other",
     ] = Field(
-        description="order: wants food, or asks what is available or recommended. "
+        description="order: wants food, or a recommendation. "
+        "menu: asks to see a menu, or what dishes or restaurants there are. "
         "set_quantity: only changes how many, as in 'make it two'. "
         "edit: any other change to the cart: swap, remove, 'add a coke as well'. "
         "empty_cart: asks to remove everything from the cart. "
@@ -51,6 +54,7 @@ class Request(BaseModel):
         "view_cart: only wants to see the cart. "
         "track, cancel: about an order that was already placed. "
         "decline: only says no to what Genie just proposed. "
+        "unclear: random letters, or words that make no sense here. "
         "other: anything else, such as a question about a dish, a price or the delivery time"
     )
     agrees: bool = Field(
@@ -84,7 +88,7 @@ class Request(BaseModel):
     restaurant: str | None = Field(
         None,
         description="Restaurant named by the user, with the number that is part of its name: "
-        "'Tandoor Point 12'",
+        "'Tandoor Point 12'. Not a description, such as 'the best rated one'",
     )
     quantity: int | None = Field(None, description="'for two' and 'make it two' are 2")
     max_total: int | None = Field(

@@ -18,8 +18,11 @@ export async function api<T = null>(
   return data
 }
 
-export const errorText = (problem: unknown) =>
-  problem instanceof Error ? problem.message : 'Something went wrong. Please try again.'
+export function errorText(problem: unknown) {
+  // The browser's own words for a lost connection are "network error" or "Failed to fetch".
+  if (problem instanceof TypeError) return 'The connection dropped. Please send that again.'
+  return problem instanceof Error ? problem.message : 'Something went wrong. Please try again.'
+}
 
 // Sends a chat message and calls onEvent for each event as it arrives.
 export async function chat(

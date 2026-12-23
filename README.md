@@ -83,7 +83,7 @@ npx @modelcontextprotocol/inspector --cli http://localhost:8010/mcp --transport 
 
 | Tool | What it does |
 |---|---|
-| `search_restaurants` | Restaurants and dishes in your city, filtered by cuisine, price, rating, ETA, spice |
+| `search_restaurants` | Restaurants and dishes in your city, filtered by cuisine, price, rating, ETA, spice. If nothing matches, it says why and lists the closest dishes you can have |
 | `get_menu` | One restaurant's menu |
 | `add_to_cart` | Add, set, remove (`mode=set`, `quantity=0`) or swap (`replace_dish_id`) |
 | `view_cart` | Items, total and the limits that apply to you |
@@ -116,7 +116,8 @@ service's own `/mcp`, with your login token.
 The model reads each message and picks dishes. Code (a LangGraph graph in
 [app/agent/graph.py](app/agent/graph.py)) decides the rest:
 
-- It asks one question when a request is unclear, then gets on with it.
+- It asks one question when a request is unclear, then gets on with it. If you only say "I'm hungry",
+  the question comes with three well rated dishes that suit you.
 - The model is never given `preview_order`, `place_order` or `cancel_order`.
 - Only a clear "yes" to the preview just shown places an order. Over budget or over Rs 2,000 needs
   a second "yes".
@@ -125,14 +126,15 @@ The model reads each message and picks dishes. Code (a LangGraph graph in
   itself, in case the model misses them.
 - Asking for chicken after asking for vegetarian food takes a "yes" first. The diet in your profile
   can't be lifted in chat.
-- If a search finds nothing, code gives the model real, safe dishes to suggest, so it doesn't make
-  one up. It suggests; it doesn't add them until you agree.
+- If nothing fits, it says why ("it doesn't fit your Jain diet") and lists dishes you can have, with
+  prices. Answer "2", or name one. Code writes these lists and menus, so every dish in them is real.
 
 Once an order is placed, the chat shows its status live.
 
 An order takes two model calls: one to read the message and one to choose a dish. Code searches in
-between. If a model fails, Genie asks the next one in `GENIE_MODELS`. If it says nothing for 1.5
-seconds, Genie asks it again and the next one too, and uses the first answer.
+between. Menus, lists and "yes" take one or none. If a model fails, Genie asks the next one in
+`GENIE_MODELS`. If it says nothing for 1.5 seconds, Genie asks it again and the next one too, and
+uses the first answer.
 
 How it all fits together, and why, is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -144,12 +146,12 @@ With the server running:
 uv run python -m evals.run --url http://localhost:8010   # about 10 minutes on a free Gemini key
 ```
 
-This plays the 40 sample intents, and 17 conversations of our own, as new users. A case passes if the
+This plays the 40 sample intents, and 20 conversations of our own, as new users. A case passes if the
 cart, the orders and the reply are right after every message, and no allergy, diet, budget or
 confirmation rule was broken. It checks against the dataset, not with the app's own rules, so a bug
 in those can't hide itself.
 
-The last full run, on 2026-12-23, was before four of our own conversations were added:
+The last full run, on 2026-12-23, was before seven of our own conversations were added:
 
 | | Sample intents | Our own cases |
 |---|---|---|
@@ -166,8 +168,8 @@ The last full run, on 2026-12-23, was before four of our own conversations were 
 - Both failed cases led to fixes and pass now (one also had to be worded more clearly), but the full
   set hasn't been run again since.
 - The first full run passed 36 of 40, with a median reply of 5.1 s and a slowest of 21.2 s.
-- The new ones, three in Hinglish and one that asks for "my usual", passed when we ran them on their
-  own.
+- The new ones passed when we ran them on their own: three in Hinglish, one that asks for "my usual",
+  and three taken from a chat that a person found vague.
 - We also played 10 of the cases with Google switched off, so that Groq answered alone: 8 passed. One
   changed the cart on a price question, which code now prevents. One took an extra question.
 - Reply times include waiting for Google's free service. The cost is at its paid prices, for the
@@ -191,7 +193,7 @@ uv run ruff check .
 |---|---|
 | Auth and profiles, commerce API, MCP server, guardrails | Done |
 | Genie web agent: streaming chat, tool trace, cart panel, profile | Done |
-| Backup models for Genie | Done: a model on Groq, then a second Gemini model. OpenRouter is written, but tested only against a stand-in |
+| Backup models for Genie | Done: two models on Groq and three more from Google. OpenRouter is written, but tested only against a stand-in |
 | Live order tracking in the chat | Done |
 | Evals | Done: [results](#evals) |
 | Preference memory | Done: "order my usual", "same as last time". If you only say you're hungry, Genie offers what you usually have |
@@ -206,5 +208,6 @@ uv run ruff check .
 - Claude Code (Claude Opus 5.6): trying Genie on the real model and fixing what that showed, the
   evals, live order tracking, faster replies, backup models, Hinglish, voice, "my usual" and
   ARCHITECTURE.md.
-- Genie itself runs on Google's `gemini-3.1-flash-lite`. Its backups are OpenAI's `gpt-oss-120b`,
-  running on Groq, and `gemini-3.5-flash-lite`.
+- Genie itself runs on Google's `gemini-3.1-flash-lite`. Its backups are OpenAI's `gpt-oss-120b` and
+  `gpt-oss-20b`, running on Groq, and Google's `gemini-3.5-flash-lite`, `gemini-3-flash-preview` and
+  `gemini-4-helium`.

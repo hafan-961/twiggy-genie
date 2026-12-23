@@ -55,6 +55,7 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
             Field(description=f"Only if the user asked for one: {', '.join(CUISINES)}"),
         ] = None,
         veg_only: bool = False,
+        jain_only: bool = False,
         max_price: Annotated[int | None, Field(gt=0, description="Per dish, rupees")] = None,
         min_rating: Annotated[float | None, Field(ge=0, le=5)] = None,
         max_eta_minutes: Annotated[int | None, Field(gt=0)] = None,
@@ -66,11 +67,13 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
         limit: Annotated[int, Field(ge=1, le=30)] = 10,
     ) -> SearchResult:
         """Find open restaurants and dishes in your city. Results already respect your diet and
-        allergies; exclude_allergens adds more for this search."""
+        allergies; exclude_allergens adds more for this search. If nothing matches, note says why
+        and instead lists the closest dishes that suit you."""
         filters = SearchFilters(
             query=query,
             cuisine=cuisine,
             veg_only=veg_only,
+            jain_only=jain_only,
             max_price=max_price,
             min_rating=min_rating,
             max_eta_minutes=max_eta_minutes,

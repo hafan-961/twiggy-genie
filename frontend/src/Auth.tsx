@@ -6,7 +6,7 @@ import type { Profile } from './types.ts'
 const EMPTY = {
   email: '',
   password: '',
-  diet: 'veg',
+  diet: '', // they have to choose: a wrong guess would hide or offer the wrong food
   city: 'Bengaluru',
   allergens: [] as string[],
   address: '',

@@ -17,8 +17,8 @@ ones were found by chatting with it.
 - **Change:** when a search finds nothing, code now widens it with the same diet, allergy, price
   and time limits, and gives the model those dishes. The prompt also says to name only dishes from
   the tool results. The answer became "Would you like to try Fish Fry (Combo) instead?", which is
-  real and safe, in 3 model calls instead of 6.
-- **Kept fixed by:** `test_an_empty_search_gives_the_model_real_safe_dishes_to_suggest`, and the
+  real and safe, in 3 model calls instead of 6. Since 19 below, code writes the suggestions itself.
+- **Kept fixed by:** `test_says_why_and_offers_dishes_they_can_have`, and the
   judge fails any suggestion that isn't a real dish this user can have.
 
 ## 2. Genie swapped in a different dish without asking (2026-12-23)
@@ -30,7 +30,8 @@ ones were found by chatting with it.
 - **Why:** the prompt said "choose for the user" and also "suggest one alternative without adding
   it". The model followed the first.
 - **Change:** the prompt now says never to swap in a different dish without agreement. This one is
-  a prompt rule, not code: only the model knows whether a dish counts as different.
+  a prompt rule, not code: only the model knows whether a dish counts as different. Since 19, the
+  model isn't asked at all when nothing fits.
 - **Kept fixed by:** the judge fails a case if the cart changes when nothing fits the request.
 
 ## 3. The suggestion was real but not close (2026-12-23)
@@ -41,7 +42,7 @@ ones were found by chatting with it.
 - **Why:** the widened search dropped the dish name completely, so anything could come back.
 - **Change:** code first tries part of the name ("fried rice", then "egg fried") and only then
   everything.
-- **Kept fixed by:** `test_the_suggested_alternative_is_close_to_what_was_asked`.
+- **Kept fixed by:** `test_what_it_offers_is_close_and_within_the_limits`.
 
 ## 4. "Jain food" was treated as a kind of restaurant (first full run)
 
@@ -69,7 +70,7 @@ ones were found by chatting with it.
 - **Change:** the prompt now asks for one dish, with its name and restaurant.
 - **It came back** in two later runs, so code checks it too: when a search found nothing, a reply
   that names no dish from the results is sent back to the model.
-- **Kept fixed by:** `test_a_suggestion_has_to_name_a_dish`.
+- **Kept fixed by:** `test_says_why_and_offers_dishes_they_can_have`.
 
 ## 6. Going in circles when nothing fits (first full run, and its retest)
 
@@ -238,6 +239,34 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
   told only that language. The evals fail a case if an English message gets a Hindi answer.
 - **Kept fixed by:** `test_the_model_is_told_one_language_to_answer_in` and
   `test_an_english_message_needs_an_english_answer`.
+
+## 19. Vague replies (2026-12-23)
+
+- **Found by:** a person trying the web app, with a Jain profile and allergies to soy, peanut and egg,
+  in Bengaluru. That leaves 7 kinds of dish, none of them spicy.
+- **Said:** "what about butter chicken". **Got:** "Butter chicken is not available, but how about
+  Paneer Butter Masala from Tadka Cafe 73?" Fifteen are on sale in the city. The real reason, their
+  diet, was never mentioned.
+- **Said:** "ok give me menue", and "ok suggest any". **Got**, both times: "Is there a dish or cuisine
+  you're in the mood for?"
+- **Said:** "hu". **Got:** the answer to an earlier message again.
+- **Why:** the server hid dishes without saying why, so the model could only call them unavailable.
+  Genie knew no request for a menu. Its question gave the user nothing to choose from.
+- **Change:** an empty search now returns the reason in words and the closest dishes this user can
+  have. Code, not the model, shows them as a numbered list with prices, and "2", "the second one" or
+  "any" takes one. Asking for a menu gets a menu. A vague message gets the three best rated dishes that
+  suit the user, along with the question. A message that makes no sense gets told so.
+- **The first version made something worse.** With a dish already in the cart, "i need chicken 65" put
+  a Medu Vada in it. A new check told the model to add a dish instead of asking whether to, and it
+  obeyed although nothing fitted. If our own search finds nothing, the model is no longer asked. With
+  a cart open, only dishes like the one they named are offered. If there are none, Genie says so and
+  shows the order again.
+- **Also faster:** these replies take one model call or none, and used to take up to four.
+- **Kept fixed by:** `test_says_why_and_offers_dishes_they_can_have`,
+  `test_the_reason_is_the_one_that_matters`, `test_shows_a_restaurants_menu_with_prices`,
+  `test_a_full_cart_does_not_get_a_dish_nobody_asked_for`,
+  `test_goes_back_to_the_order_when_there_is_nothing_like_it`, and the eval cases `why-not`,
+  `menu-please` and `recommend`.
 
 ## Changes to the pass rules
 

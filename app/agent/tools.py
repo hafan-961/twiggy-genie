@@ -16,7 +16,7 @@ MCP_URL = "http://localhost:8010/mcp"
 # The model never gets place_order, preview_order or cancel_order: code calls those.
 MODEL_TOOLS = ("search_restaurants", "get_menu", "add_to_cart")
 # Code fills these in, so the model isn't offered them.
-HIDDEN_ARGUMENTS = ("exclude_allergens", "max_total", "replace_cart")
+HIDDEN_ARGUMENTS = ("exclude_allergens", "jain_only", "max_total", "replace_cart")
 # Two additions of Genie's own, which never reach the server. The model answers only in tool
 # calls, so talking is a tool too, and code can check what it says.
 REPLY = {

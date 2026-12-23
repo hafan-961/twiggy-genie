@@ -70,15 +70,43 @@ async def test_no_chinese_dish_is_soy_free(session, city):
     person = await diner(session, city, "veg", ["soy"])
     result = await search(session, person, cuisine="chinese")
     assert result.restaurants == []
-    assert city in result.note
+    assert result.note == "There is chinese food here, but it isn't safe for you: it has soy."
+    assert result.instead and all("soy" not in dish.allergens for dish in result.instead)
 
 
 async def test_notes_explain_why_nothing_matched(session):
     result = await search(session, await diner(session, "Hyderabad"), cuisine="Chinese")
-    assert result.note.startswith("No open Chinese restaurant in Hyderabad. There is: Biryani,")
+    assert result.note.startswith("There's no Chinese restaurant open in Hyderabad, only Biryani,")
     closed = await session.get(Restaurant, "R013")
     result = await search(session, await diner(session, closed.city), query=closed.name)
     assert result.note == f"{closed.name} is closed right now."
+    # Some of it breaks the diet, and the rest has the allergen.
+    person = await diner(session, "Chennai", "veg", ["tree_nut"])
+    result = await search(session, person, cuisine="Biryani")
+    assert result.reason == "unsuitable"
+    assert result.note.endswith("doesn't suit your vegetarian diet and your allergies (tree_nut).")
+
+
+async def test_what_is_offered_instead_keeps_every_hard_limit(session):
+    person = await diner(session, "Bengaluru", "nonveg", ["shellfish"])
+    limits = {"max_price": 300, "max_eta_minutes": 40, "jain_only": True}
+    result = await search(session, person, query="butter chicken", **limits)
+    assert result.restaurants == [] and result.instead
+    for dish in result.instead:
+        assert dish.jain_friendly and dish.price <= 300 and dish.eta_minutes <= 40
+        assert "shellfish" not in dish.allergens
+    kinds = [dish.name.split(" (")[0] for dish in result.instead]
+    assert len(set(kinds)) == len(kinds)
+    assert result.instead[0].name.startswith("Paneer Butter Masala")  # the most like it
+
+
+async def test_says_which_offers_are_like_what_was_asked_for(session):
+    jain = await diner(session, diet="jain")
+    offered = (await search(session, jain, query="butter chicken")).instead
+    assert offered[0].similar and "Butter" in offered[0].name
+    # Nobody in Chennai sells desserts, so what is offered there is only well rated.
+    offered = (await search(session, await diner(session, "Chennai"), query="sweet")).instead
+    assert offered and not any(dish.similar for dish in offered)
 
 
 async def test_search_understands_words_for_diet_and_spice(session):

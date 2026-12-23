@@ -33,11 +33,15 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr | None = None
     # Tried in this order: if one fails or is slow, the next answers. Entries without a key
     # are skipped. Gemini 3.1 does best in the evals. Groq's model is quicker and hardly ever
-    # stuck, but its free plan allows only 100 requests a day, so it is the first backup.
+    # stuck, but its free plan allows only 100 requests a day, so it is the first backup. Free
+    # limits are per model, so the later ones mostly help on a day when the first are used up.
     genie_models: str = (
         "gemini:gemini-3.1-flash-lite,"
         "groq:openai/gpt-oss-120b,"
         "gemini:gemini-3.5-flash-lite,"
+        "gemini:gemini-3-flash-preview,"
+        "groq:openai/gpt-oss-20b,"
+        "gemini:gemini-4-helium,"
         "openrouter:openrouter/free"
     )
 

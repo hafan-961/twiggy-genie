@@ -54,10 +54,17 @@ class RestaurantHit(RestaurantInfo):
     matching_dishes: list[DishOut]
 
 
+class Suggestion(DishOut):
+    restaurant_id: str
+    restaurant_name: str
+    similar: bool = Field(description="Like what was asked for. If not, it's just well rated")
+
+
 class SearchFilters(BaseModel):
     query: str | None = Field(None, description="Dish or restaurant name")
     cuisine: str | None = None
     veg_only: bool = False
+    jain_only: bool = False
     max_price: int | None = Field(None, gt=0, description="Per dish, rupees")
     min_rating: float | None = Field(None, ge=0, le=5, description="Restaurant rating")
     max_eta_minutes: int | None = Field(None, gt=0)
@@ -67,9 +74,16 @@ class SearchFilters(BaseModel):
     limit: int = Field(10, ge=1, le=30)
 
 
+# closed: that restaurant is. unsuitable: it breaks your diet or allergies. limits: it's here, but
+# not for this price, time or spice. unavailable: no open restaurant in your city has it.
+NoMatch = Literal["closed", "unsuitable", "limits", "unavailable"]
+
+
 class SearchResult(BaseModel):
     restaurants: list[RestaurantHit]
-    note: str | None = None
+    reason: NoMatch | None = Field(None, description="If nothing matches: why")
+    note: str | None = Field(None, description="The reason in words, to tell the user")
+    instead: list[Suggestion] = Field([], description="If nothing matches: dishes that suit you")
     warnings: list[str] = []
 
 

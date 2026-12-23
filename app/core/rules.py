@@ -169,6 +169,14 @@ def normalize_diet(value: str) -> str:
     return diet
 
 
+DIET_NAMES = {
+    "veg": "vegetarian",
+    "jain": "Jain",
+    "eggetarian": "eggetarian",
+    "nonveg": "non-vegetarian",
+}
+
+
 def diet_allows(diet: str, veg_type: str, jain_friendly: bool) -> bool:
     if diet == "nonveg":
         return True
@@ -179,6 +187,11 @@ def diet_allows(diet: str, veg_type: str, jain_friendly: bool) -> bool:
     if diet == "jain":
         return veg_type == "veg" and jain_friendly
     return False  # an unknown diet allows nothing
+
+
+def dish_kind(name: str) -> str:
+    """The data lists some dishes in several versions: "Jeera Rice (Large)" is a "Jeera Rice"."""
+    return name.split(" (")[0]
 
 
 def allergen_hits(allergens: AllergenSet, dish_name: str, dish_tags: Iterable[str]) -> list[str]:

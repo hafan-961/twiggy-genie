@@ -32,6 +32,7 @@ PRICES = {
     "gemini-3.5-flash-lite": (0.30, 2.50),
     "gemini-3.1-flash-lite": (0.25, 1.50),
     "openai/gpt-oss-120b": (0.33, 0.71),
+    "gemini-3-flash-preview": (0.50, 3.00),
 }
 CALLS_PER_TURN = 3  # usually 2
 TRIES = 3

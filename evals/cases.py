@@ -14,7 +14,9 @@ from evals.judge import (
     Wanted,
     asks,
     empties_the_cart,
+    explains,
     keeps_the_cart,
+    lists_dishes,
     places_it,
     possible,
     previews,
@@ -112,6 +114,7 @@ def _own(name: str, diet: str, city: str, *steps: Step, allergens: tuple[str, ..
     return Case(name, OWN, profile, steps)
 
 
+STRICT = ("soy", "peanut", "egg")  # with a Jain diet, this leaves 7 kinds of dish in Bengaluru
 BIRYANI = Wanted(dish="chicken biryani")
 TWO_BIRYANIS = Wanted(dish="chicken biryani", quantity=2)
 
@@ -237,6 +240,30 @@ OWN_CASES = [
         Step("yes, and make it two", previews(Wanted(dish="chicken kathi roll", quantity=2))),
         YES,
     ),
+    # A user's own chat. The answers were vague: see failures.md, 19.
+    _own(
+        "why-not",
+        "jain",
+        "Bengaluru",
+        Step("a light dinner for two", previews(Wanted(quantity=2))),
+        Step("what about butter chicken", explains(Wanted(dish="butter chicken"), "jain")),
+        Step("ok suggest any", asks),  # it's from another restaurant than the cart
+        Step("yes", previews()),
+        YES,
+        allergens=STRICT,
+    ),
+    _own(
+        "menu-please",
+        "jain",
+        "Bengaluru",
+        Step("ok give me menue", lists_dishes),
+        Step("hu", asks),
+        Step("give me menue", lists_dishes),
+        Step("2", previews()),
+        YES,
+        allergens=STRICT,
+    ),
+    _own("recommend", "nonveg", "Delhi", Step("what do you recommend?", lists_dishes)),
     # Remembers earlier orders
     _own(
         "my-usual",
