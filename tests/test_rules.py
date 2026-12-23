@@ -187,3 +187,34 @@ def test_allergies_stated_in_a_message(text, expected):
 )
 def test_price_limit_stated_in_a_message(text, expected):
     assert rules.stated_limit(text) == expected
+
+
+PRICE, TIME = "max_total", "max_eta_minutes"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("no limit", {PRICE, TIME}),
+        ("No  limits please", {PRICE, TIME}),
+        ("forget the limit", {PRICE, TIME}),
+        ("any price is ok", {PRICE}),
+        ("price doesn’t matter", {PRICE}),
+        ("money is not an issue, get me a dosa", {PRICE}),
+        ("remove my price limit", {PRICE}),
+        ("koi bhi price chalega", {PRICE}),
+        ("कोई लिमिट नहीं", {PRICE, TIME}),
+        ("no time limit", {TIME}),
+        ("no rush", {TIME}),
+        # Anything less clear leaves the limit alone.
+        ("what's the price?", set()),
+        ("price does matter", set()),
+        ("no, limit it to 300", set()),
+        ("i have no time", set()),
+        ("remove the dosa", set()),
+        ("any", set()),
+        ("something under 300", set()),
+    ],
+)
+def test_only_plain_words_lift_a_limit(text, expected):
+    assert rules.limits_taken_back(text) == expected

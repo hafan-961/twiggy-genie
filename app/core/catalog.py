@@ -126,11 +126,16 @@ def _names_place(query: str, restaurant: Restaurant) -> bool:
     return len(words) > 1 and bool(re.search(phrase, restaurant.name.lower()))
 
 
+def _has(text: str, word: str) -> bool:
+    """Part of a word will do, but not part of a number: "Dosa Junction 7" isn't number 97."""
+    return bool(re.search(rf"\b{word}\b", text)) if word.isdigit() else _singular(word) in text
+
+
 def _matches_query(query: str, dish: Dish, restaurant: Restaurant) -> bool:
     if _names_place(query, restaurant):
         return True
-    words, text = query.lower().split(), _search_text(dish, restaurant)
-    return all(_singular(word) in text for word in words if word not in FILLER)
+    text = _search_text(dish, restaurant)
+    return all(_has(text, word) for word in query.lower().split() if word not in FILLER)
 
 
 @dataclass(frozen=True)
@@ -149,14 +154,25 @@ def _is_named(filters: SearchFilters, option: _Option) -> bool:
     return not filters.query or _matches_query(filters.query, option.dish, option.restaurant)
 
 
-def _is_within_limits(filters: SearchFilters, option: _Option) -> bool:
+def _is_right_diet(filters: SearchFilters, option: _Option) -> bool:
+    """The diet asked for in this search. The diner's own is checked separately."""
     dish = option.dish
-    return (
-        (not filters.veg_only or rules.diet_allows("veg", dish.veg_type, dish.jain_friendly))
-        and (not filters.jain_only or rules.diet_allows("jain", dish.veg_type, dish.jain_friendly))
-        and (filters.max_price is None or dish.price <= filters.max_price)
-        and (filters.max_eta_minutes is None or option.eta <= filters.max_eta_minutes)
+    return not (
+        (filters.veg_only and not rules.diet_allows("veg", dish.veg_type, dish.jain_friendly))
+        or (filters.jain_only and not rules.diet_allows("jain", dish.veg_type, dish.jain_friendly))
     )
+
+
+def _excess(filters: SearchFilters, option: _Option) -> float:
+    """How far it is over the price and time asked for. 0 if it is within both."""
+    price, minutes = filters.max_price, filters.max_eta_minutes
+    return max(option.dish.price / price - 1 if price else 0, 0) + max(
+        option.eta / minutes - 1 if minutes else 0, 0
+    )
+
+
+def _is_within_limits(filters: SearchFilters, option: _Option) -> bool:
+    return not _excess(filters, option)
 
 
 def _is_to_taste(filters: SearchFilters, option: _Option) -> bool:
@@ -179,11 +195,15 @@ def _by_restaurant(options: list[_Option]) -> list[RestaurantHit]:
         )
         # The data repeats dish names within a restaurant; show each name once.
         distinct = list({d.name: d for d in reversed(dishes)}.values())[::-1]
+        # Different dishes first, so that three sizes of one don't hide the others.
+        kinds = [rules.dish_kind(d.name) for d in distinct]
+        size = [kinds[:i].count(kind) for i, kind in enumerate(kinds)]
+        varied = [distinct[i] for i in sorted(range(len(distinct)), key=size.__getitem__)]
         hits.append(
             RestaurantHit(
                 **_info(group[0].restaurant, True).model_dump(),
                 eta_minutes=min(o.eta for o in group),
-                matching_dishes=distinct[:DISHES_PER_HIT],
+                matching_dishes=varied[:DISHES_PER_HIT],
             )
         )
     return sorted(hits, key=lambda h: (-h.rating, h.eta_minutes, h.id))
@@ -193,7 +213,7 @@ def _by_restaurant(options: list[_Option]) -> list[RestaurantHit]:
 
 
 def _what(filters: SearchFilters) -> str:
-    """What was asked for, in words."""
+    """The dish or kind of food that was asked for, in words."""
     if filters.query:
         return filters.query.strip()
     cuisine = filters.cuisine or ""
@@ -201,7 +221,22 @@ def _what(filters: SearchFilters) -> str:
         return "dessert"
     if cuisine.lower().endswith("food"):
         return cuisine.lower()
-    return f"{cuisine} food" if cuisine else "dish"
+    return f"{cuisine} food" if cuisine else "food"
+
+
+def _described(filters: SearchFilters, place: bool) -> str:
+    """All that was asked for: "spicy Chinese food under Rs 300 here"."""
+    spice = "spicy" if filters.min_spice else "" if filters.max_spice is None else "mild"
+    words = [
+        spice,
+        "Jain" if filters.jain_only else "vegetarian" if filters.veg_only else "",
+        f"food at {_what(filters)}" if place else _what(filters),
+        f"under Rs {filters.max_price}" if filters.max_price else "",
+        f"within {filters.max_eta_minutes} minutes" if filters.max_eta_minutes else "",
+        f"from a restaurant rated {filters.min_rating:g} or more" if filters.min_rating else "",
+        "" if place else "here",
+    ]
+    return " ".join(word for word in words if word)
 
 
 def _ruled_out(diner: rules.Diner, options: list[_Option]) -> str | None:
@@ -233,30 +268,26 @@ def _why_nothing(
     for restaurant in closed:
         if restaurant.name.lower() == asked.lower():
             return "closed", f"{restaurant.name} is closed right now."
+    if not options:
+        return "closed", f"No restaurant in {city} is open right now."
 
-    what = _what(filters)
     if named := [o for o in options if _is_named(filters, o)]:
-        place = asked and any(_names_place(asked, o.restaurant) for o in named)
+        place = bool(asked) and any(_names_place(asked, o.restaurant) for o in named)
         if reason := _ruled_out(diner, named):
-            there = (
-                f"Nothing at {what} is right for you:" if place else f"There is {what} here, but"
-            )
-            return "unsuitable", f"{there} {reason}."
-        spicy = "" if filters.min_spice is None else "spicy "
-        mild = "" if filters.max_spice is None else "mild "
-        limits = [
-            f" under Rs {filters.max_price}" if filters.max_price else "",
-            f" within {filters.max_eta_minutes} minutes" if filters.max_eta_minutes else "",
-        ]
-        dish = f"{spicy or mild}dish at {what}" if place else f"{spicy or mild}{what}"
-        return "limits", f"No {dish}{''.join(limits)} suits you{'' if place else ' here'}."
+            anything = SearchFilters(query=filters.query, cuisine=filters.cuisine)
+            return "unsuitable", f"There is {_described(anything, place)}, but {reason}."
+        what = _described(filters, place)
+        checks = (_is_right_diet, _is_within_limits, _is_to_taste)
+        if fitting := [o for o in named if all(check(filters, o) for check in checks)]:
+            return "limits", f"There is {what}, but {_ruled_out(diner, fitting)}."
+        return "limits", f"There's no {what}."
 
     cuisines = sorted({o.restaurant.cuisine for o in options})
     if filters.cuisine and not any(_same_word(c, filters.cuisine) for c in cuisines):
         kind = "dessert" if _same_word(filters.cuisine, "Desserts") else filters.cuisine
-        only = f"only {', '.join(cuisines)}" if cuisines else "nor any other"
-        return "unavailable", f"There's no {kind} restaurant open in {city}, {only}."
-    note = f"There's no {what} at any open restaurant in {city}."
+        only = ", ".join(cuisines)
+        return "unavailable", f"There's no {kind} restaurant open in {city}, only {only}."
+    note = f"There's no {_what(filters)} at any open restaurant in {city}."
     # Nobody sells "chicken 65", but the real obstacle is that this diner can't have chicken.
     for word in _query_words(filters):
         alike = [o for o in options if word in o.dish.name.lower()]
@@ -269,7 +300,8 @@ def _why_nothing(
 def _closest(
     filters: SearchFilters, safe: list[_Option], options: list[_Option]
 ) -> list[Suggestion]:
-    """Dishes the diner can have within their limits, the most like what they asked for first."""
+    """Dishes the diner can have within their limits, the most like what they asked for first.
+    If there are none, those just over the limits, marked as such."""
     words = _query_words(filters)
 
     def shared(option: _Option) -> int:
@@ -290,6 +322,7 @@ def _closest(
         return (
             -shared(option),
             not is_similar(option),
+            _excess(filters, option),
             cuisine == "Desserts",  # unless they asked for one, it isn't a meal
             max((filters.min_spice or 0) - spice, spice - hottest, 0),
             -option.dish.rating,
@@ -297,8 +330,10 @@ def _closest(
             option.dish.id,
         )
 
+    right_diet = [o for o in safe if _is_right_diet(filters, o)]
+    within = [o for o in right_diet if _is_within_limits(filters, o)]
     best: dict[str, _Option] = {}
-    for option in sorted((o for o in safe if _is_within_limits(filters, o)), key=distance):
+    for option in sorted(within or right_diet, key=distance):
         best.setdefault(rules.dish_kind(option.dish.name), option)
     return [
         Suggestion(
@@ -306,6 +341,7 @@ def _closest(
             restaurant_id=o.restaurant.id,
             restaurant_name=o.restaurant.name,
             similar=is_similar(o),
+            over_limit=not within,
         )
         for o in list(best.values())[:SUGGESTIONS]
     ]
@@ -340,7 +376,7 @@ async def search(
             for dish in restaurant.dishes
         ]
     safe = [o for o in options if not rules.food_block_reason(diner, o.dish)]
-    checks = (_is_named, _is_within_limits, _is_to_taste)
+    checks = (_is_named, _is_right_diet, _is_within_limits, _is_to_taste)
     found = [o for o in safe if all(check(filters, o) for check in checks)]
     warnings = diner.allergens.warnings
     if found:

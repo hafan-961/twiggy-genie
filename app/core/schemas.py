@@ -9,7 +9,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 AllergenList = Annotated[list[Annotated[str, Field(max_length=40)]], Field(max_length=20)]
-Rupees = Annotated[int, Field(gt=0, le=1_000_000)]
+MAX_RUPEES = 1_000_000  # more than any cart can cost
+Rupees = Annotated[int, Field(gt=0, le=MAX_RUPEES)]
 DishId = Annotated[str, Field(min_length=1, max_length=10)]
 
 # The dataset's cuisines, so assistants don't guess names that find nothing.
@@ -58,6 +59,10 @@ class Suggestion(DishOut):
     restaurant_id: str
     restaurant_name: str
     similar: bool = Field(description="Like what was asked for. If not, it's just well rated")
+    over_limit: bool = Field(
+        description="Costs more or takes longer than was asked, because nothing within that suits "
+        "you. Get the user's agreement first"
+    )
 
 
 class SearchFilters(BaseModel):

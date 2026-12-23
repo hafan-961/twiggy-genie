@@ -2,6 +2,8 @@
 
 import re
 
+from app.core import rules
+
 # Only these place an order. "yes, but make it two" is an edit, not a yes.
 YES = {
     "yes",
@@ -148,6 +150,15 @@ def looks_elsewhere(message: str) -> bool:
     return asks_for_restaurants(message) or bool(
         words & _ELSEWHERE and not words & {"they", "their"}
     )
+
+
+def only_lifts_limits(message: str) -> bool:
+    """ "No limit", or "any price is fine", and nothing about food."""
+    rest = " ".join(message.lower().split())
+    for words in rules.LIFTS_LIMIT.values():
+        rest = words.sub(" ", rest)
+    said = set(re.findall(r"[^\W\d_]+", rest))
+    return bool(rules.limits_taken_back(message)) and said <= _FILLER
 
 
 # "any", "you choose", "ok suggest one": take the first of the dishes we offered.

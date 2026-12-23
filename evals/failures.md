@@ -261,12 +261,21 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
   obeyed although nothing fitted. If our own search finds nothing, the model is no longer asked. With
   a cart open, only dishes like the one they named are offered. If there are none, Genie says so and
   shows the order again.
+- **Then we looked for more of the same,** and found three:
+  - After "Would a higher limit work for you?" (6 above), "yes" got the same question again, and so
+    did "any price is ok". Now Genie lists the closest dishes above the limit. Taking one lifts the
+    limit, and so does "no limit". Only the user's own words can, never a guess by the model.
+  - A restaurant's three places in a search could all go to sizes of one dish: "Idli Sambar",
+    "(Regular)" and "(Combo)". That hid its other dishes, so this user's menu had 6 kinds instead of
+    7. Different dishes now come first.
+  - A search for "Dosa Junction 7" also found Dosa Junction 97.
 - **Also faster:** these replies take one model call or none, and used to take up to four.
 - **Kept fixed by:** `test_says_why_and_offers_dishes_they_can_have`,
   `test_the_reason_is_the_one_that_matters`, `test_shows_a_restaurants_menu_with_prices`,
   `test_a_full_cart_does_not_get_a_dish_nobody_asked_for`,
-  `test_goes_back_to_the_order_when_there_is_nothing_like_it`, and the eval cases `why-not`,
-  `menu-please` and `recommend`.
+  `test_goes_back_to_the_order_when_there_is_nothing_like_it`, `test_a_limit_can_be_taken_back`,
+  `test_only_plain_words_lift_a_limit`, `test_sizes_of_one_dish_do_not_hide_the_others`, and the eval
+  cases `why-not`, `menu-please` and `recommend`.
 
 ## Changes to the pass rules
 

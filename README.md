@@ -102,7 +102,7 @@ Enforced in [app/core](app/core), so they apply to any client, not only Genie.
 - Over Rs 2,000 it also needs `confirm_high_value=true`; over your budget,
   `confirm_over_budget=true`. The server can't verify that a person said yes, only require the
   extra step.
-- A limit given for an order ("under 300") is never exceeded.
+- A limit given for an order ("under 300") is never exceeded. Only the user can replace it.
 - Restaurant descriptions are never returned: some contain prompt injections.
 - Allergen data is the dataset's labelling. There are no labels for fish or sesame, so the server
   warns instead of claiming a dish is free of them.
@@ -127,7 +127,8 @@ The model reads each message and picks dishes. Code (a LangGraph graph in
 - Asking for chicken after asking for vegetarian food takes a "yes" first. The diet in your profile
   can't be lifted in chat.
 - If nothing fits, it says why ("it doesn't fit your Jain diet") and lists dishes you can have, with
-  prices. Answer "2", or name one. Code writes these lists and menus, so every dish in them is real.
+  prices. If even those are over your limit, it says that too. Answer "2", or name one. Code writes
+  these lists and menus, so every dish in them is real.
 
 Once an order is placed, the chat shows its status live.
 

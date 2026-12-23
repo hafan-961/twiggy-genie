@@ -489,7 +489,7 @@ async def test_a_price_limit_is_kept_even_if_the_model_misses_it(new_chat):
     chat = await new_chat()
     d = dish(min_price=301)
     reply, events = await chat.order_food(d, message="dinner under 300 please")
-    assert "over your limit of Rs 300" in reply and "tell me a higher limit" in reply
+    assert "over your limit of Rs 300" in reply and 'or say "no limit".' in reply
     assert events[-1]["awaiting_confirmation"] is False
     await chat.send("yes")
     assert await chat.orders() == []
@@ -792,10 +792,26 @@ async def test_says_why_and_offers_dishes_they_can_have(new_chat):
         (STRICT, {"dishes": ["chicken 65"]}, "There is other chicken here, but it doesn't fit"),
         (STRICT, {"cuisine": "Chinese"}, "There is Chinese food here, but it doesn't fit"),
         ({"allergens": ["soy"]}, {"cuisine": "Chinese"}, "isn't safe for you: it has soy"),
-        (STRICT, {"spice": "spicy", "max_total": 300}, "No spicy dish under Rs 300 suits you"),
+        # There is some for others within the limit, or there is none for anyone.
+        (
+            STRICT,
+            {"spice": "spicy", "max_total": 300},
+            "There is spicy food under Rs 300 here, but it doesn't fit your Jain diet. You can",
+        ),
+        ({}, {"dishes": ["biryani"], "max_total": 20}, "There's no biryani at any open restaurant"),
+        ({}, {"dishes": ["dosa"], "max_total": 20}, "There's no dosa under Rs 20 here."),
+        (
+            {},
+            {"dishes": ["dosa"], "max_total": 40, "quantity": 2},
+            "There's no dosa under Rs 40 for 2 here.",
+        ),
         ({}, {"dishes": ["pizza"]}, "There's no pizza at any open restaurant in Bengaluru."),
         ({}, {"restaurant": "Pizza Place"}, "can't find a restaurant called Pizza Place"),
-        ({}, {"restaurant": "Chaat Hub", "max_total": 200}, "No dish at Chaat Hub 1 under Rs 200"),
+        (
+            {},
+            {"restaurant": "Chaat Hub", "max_total": 200},
+            "There's no food at Chaat Hub 1 under Rs 200.",
+        ),
     ],
 )
 async def test_the_reason_is_the_one_that_matters(new_chat, profile, asked, why):
@@ -897,18 +913,86 @@ async def test_says_so_when_nothing_at_all_is_within_the_limit(new_chat):
     reply, events = await chat.send(
         "a dessert under 20", {"intent": "order", "cuisine": "Desserts", "max_total": 20}
     )
-    assert reply == "No dessert under Rs 20 suits you here. Would a higher limit work for you?"
+    assert reply.startswith(
+        "There's no dessert under Rs 20 here. The closest dishes for you, all over your limit:\n"
+        "1. Fruit Custard from "
+    )
     assert not chat.model.prompts  # code can say this without asking the model
-    assert events[-1]["awaiting_confirmation"] is False
+    assert events[-1]["awaiting_confirmation"] is False and await chat.cart() == {}
+    # They know the price, so taking one lifts the limit. It used to ask about a higher limit, and
+    # to say the same again after "yes".
+    reply, events = await chat.send("yes")
+    [dish_id] = await chat.cart()
+    assert BY_ID[dish_id]["name"] == "Fruit Custard" and BY_ID[dish_id]["price"] > 20
+    assert events[-1]["awaiting_confirmation"] is True and await chat.orders() == []
+    await chat.send("make it two", {"intent": "set_quantity", "quantity": 2})
+    assert await chat.cart() == {dish_id: 2}
 
     chat = await new_chat(city="Hyderabad")  # where no restaurant sells desserts
     reply, _ = await chat.send(
         "a dessert under 20", {"intent": "order", "cuisine": "Desserts", "max_total": 20}
     )
     assert reply.startswith("There's no dessert restaurant open in Hyderabad, only Biryani,")
-    assert reply.endswith(
-        "Nothing else is within your limit either. Would a higher limit work for you?"
-    )
+    assert "all over your limit" in reply and len(listed(reply)) == 3
+
+
+async def test_a_limit_can_be_taken_back(new_chat):
+    chat, dessert = await new_chat(), {"intent": "order", "cuisine": "Desserts", "max_total": 20}
+    reply, _ = await chat.send("a dessert under 20", dessert)
+    assert all("Rice" not in line for line in listed(reply))  # nothing that is no dessert
+    # It still knows what they want, whatever the model makes of these words.
+    await chat.send("any price is ok", {"intent": "unclear"})
+    found = json.loads(chat.model.results[0])["restaurants"]
+    assert found and {r["cuisine"] for r in found} == {"Desserts"}
+    assert "max_total" not in str(chat.model.prompts[-1][0].content).split("Limits, which")[1]
+    # The model may repeat an old limit. What they write counts.
+    await chat.send("a dessert under 20", dessert)
+    dosa = {"intent": "order", "dishes": ["dosa"], "max_total": 20}
+    reply, _ = await chat.send("a dosa, price doesn't matter", dosa)
+    assert "under Rs 20" not in reply
+    reply, _ = await chat.send("no limit it to 20", dosa)  # with a comma missing
+    assert reply.startswith("There's no dosa under Rs 20 here.")
+
+    chat = await new_chat(**STRICT)
+    menu = {"intent": "menu"}
+    reply, _ = await chat.send("menu under 100 in 45 minutes", menu | {"max_eta_minutes": 45})
+    assert reply.startswith("Under Rs 100 and within 45 minutes, you can have:")
+    assert reply.endswith('To see more, say "no limit".\nWould you like it?')
+    for reading in (menu, {"intent": "unclear"}, {"intent": "order"}):  # models disagree
+        everything, _ = await chat.send("no limit", reading)
+        assert everything.startswith("You can have:") and len(listed(everything)) == 7
+        assert "no limit" not in everything
+        await chat.send("menu under 100", menu)
+
+
+async def test_no_limit_brings_back_an_order_that_was_over_it(new_chat):
+    chat, d = await new_chat(), dish(max_price=400)
+    await chat.order_food(d)
+    over = d["price"] - 1
+    reply, _ = await chat.send(f"my limit is {over}", {"intent": "other", "max_total": over})
+    assert f"over your limit of Rs {over}" in reply
+    reply, events = await chat.send("no limit", {"intent": "unclear"})
+    assert events[-1]["awaiting_confirmation"] is True and f"Total Rs {d['price']}" in reply
+
+
+async def test_no_limit_repeats_only_a_search(new_chat):
+    chat, d = await new_chat(), dish(max_price=300)
+    await chat.order_food(d)
+    await chat.send("no limit")
+    assert await chat.cart() == {d["id"]: 1}  # not added again
+    await chat.send("order it", {"intent": "checkout"})
+    await chat.send("yes")
+    await chat.send("cancel my order", {"intent": "cancel"})
+    reply, events = await chat.send("no limit")
+    assert not tool_calls(events, "cancel_order") and listed(reply)  # a menu
+
+
+async def test_says_why_a_restaurant_has_nothing_for_them(new_chat):
+    chat = await new_chat()
+    menu = {"intent": "menu", "restaurant": "Chaat Hub 1", "max_total": 200}
+    reply, _ = await chat.send("menu of Chaat Hub 1 under 200", menu)
+    assert reply.startswith("There's no food at Chaat Hub 1 under Rs 200. You can have:\n1. ")
+    assert len(listed(reply)) == 3
 
 
 async def test_a_dish_can_be_chosen_in_words(new_chat):

@@ -161,6 +161,36 @@ def stated_limit(text: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+_NO_MATTER = r"(?:(?:does|do|is)(?: not|n['’]?t)|no) (?:an? )?(?:matter|issue|problem|bar)"
+_FORGET = r"(?:forget|ignore|remove|drop)(?: about)?(?: the| my)?"
+
+
+def _lifts(what: str, *others: str) -> re.Pattern[str]:
+    """ "Price doesn't matter", "no price limit", "forget the limit"."""
+    limit = rf"(?:(?:{what}) )?limits?"
+    phrases = (rf"(?:{what}) {_NO_MATTER}", f"no {limit}", f"{_FORGET} (?:{limit}|{what})", *others)
+    return re.compile(rf"(?<!\w)(?:{'|'.join(phrases)})(?!\w)")
+
+
+LIFTS_LIMIT = {
+    "max_total": _lifts(
+        "price|cost|budget|money",
+        r"(?:any|whatever|koi bhi)(?: the)? (?:price|cost|budget|daam|rate)",
+        r"koi (?:price |budget )?limit nahin?|कोई लिमिट नहीं|कोई भी (?:दाम|कीमत|रेट|प्राइस)",
+    ),
+    "max_eta_minutes": _lifts(
+        "time", "no (?:hurry|rush)", r"koi (?:time )?limit nahin?|कोई लिमिट नहीं|koi jaldi nahin?"
+    ),
+}
+
+
+def limits_taken_back(text: str) -> set[str]:
+    """Limits that no longer count: "any price is fine", "time doesn't matter", "no limit".
+    Only plain words lift a limit. A model's guess is not enough."""
+    text = " ".join(text.lower().split())
+    return {limit for limit, words in LIFTS_LIMIT.items() if words.search(text)}
+
+
 def normalize_diet(value: str) -> str:
     key = value.strip().lower()
     diet = DIET_ALIASES.get(key, key)

@@ -31,6 +31,8 @@ Last updated: 2026-12-23.
 - **Clear replies** (the user found the chat vague; failures.md, 19): an empty search says why and
   offers dishes with prices (`_why_nothing` and `_closest` in catalog.py, `_instead` and `_offer` in
   graph.py), "menu" shows one (`menu`), and "2" or "any" picks from a list (`choice` in wording.py).
+  If nothing is within the limit, it offers the closest above it. Taking one lifts the limit, and so
+  does "no limit" (`limits_taken_back` in rules.py).
   The web app now shows whose food rules apply above the chat, and a diet has to be chosen at sign-up.
 - **Local check on 2026-12-23:** tests, Ruff, web build and lint; a fresh clone installs, builds and
   passes; a full journey in headless Chrome on the real model; all 8 MCP tools and their refusals

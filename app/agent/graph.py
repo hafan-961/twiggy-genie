@@ -36,8 +36,10 @@ from app.agent.wording import (
     is_vague,
     is_yes,
     looks_elsewhere,
+    only_lifts_limits,
 )
 from app.core import rules
+from app.core.schemas import MAX_RUPEES
 
 MAX_ROUNDS = 5
 MOST_SEARCHES = 4  # at once, for a message that names several dishes
@@ -51,7 +53,7 @@ class State(TypedDict, total=False):
     # Kept for the whole conversation
     history: list[dict]  # {"role": "user" or "assistant", "text"}
     allergens: list[str]  # stated in chat; only ever grows
-    limits: dict  # max_total, max_eta_minutes, diet; an order clears all but the diet
+    limits: dict  # max_total, max_eta_minutes, diet. None: taken back. An order keeps only the diet
     # Set by one turn, answered by the next, and only the next
     offered: dict  # last turn's five below, moved aside while this turn runs
     pending: dict | None  # a previewed order waiting for yes
@@ -167,6 +169,8 @@ async def route(state: State, runtime: Run) -> dict:
         request = Request(**off_diet | {"agrees": True})
     elif is_vague(message) and not cart["items"] and not any(offered.values()):
         request = Request(intent="order", has_food_signal=False)  # "hi": ask, without a model
+    elif only_lifts_limits(message):  # "no limit": the same as before, but without one
+        request = _again(state.get("request") or {})
     else:
         names = {"user": "User", "assistant": "Genie"}
         earlier = [f"{names[m['role']]}: {m['text']}" for m in state.get("history", [])]
@@ -186,6 +190,10 @@ async def route(state: State, runtime: Run) -> dict:
     allergens = sorted({*state.get("allergens", []), *stated})
 
     limits = dict(state.get("limits", {}))
+    for limit in rules.limits_taken_back(message):
+        limits[limit] = None
+        if str(getattr(request, limit)) not in message:  # the model may repeat the old one
+            setattr(request, limit, None)
     max_total = request.max_total or rules.stated_limit(message)
     if max_total and max_total > 0:
         limits["max_total"] = max_total
@@ -230,6 +238,13 @@ async def route(state: State, runtime: Run) -> dict:
             return update
     decision = await _decide(runtime, request, message, offered, update)
     return {**update, **decision}
+
+
+def _again(last: dict) -> Request:
+    """The last request without its limits, if it was for food or a menu."""
+    if last.get("intent") not in ("order", "menu"):
+        return Request(intent="other", has_food_signal=False)
+    return Request(**{**last, "agrees": False, "max_total": None, "max_eta_minutes": None})
 
 
 async def _spot_restaurant_number(tools: McpTools, request: Request, message: str) -> None:
@@ -373,6 +388,13 @@ async def _decide(
         replace = bool(taken and request.agrees and offered["offer"].get("replace_cart"))
         order = {"options": [option], "replace_cart": replace}
         return {"next": "add", "offer": order, "request": rest}
+    narrowed = request.restaurant or request.dishes or request.cuisine or request.spice
+    lifted = not narrowed and only_lifts_limits(message)
+    # "My limit is 800 then", when their order was over it. "No limit" may be about a list.
+    if items and (intent == "other" and request.max_total or lifted and not offered.get("offer")):
+        return {"next": "checkout", "changed": True}
+    if lifted:
+        intent = "menu"
     if intent == "unclear":
         return ask(
             "Sorry, I didn't understand that. Which dish or cuisine would you like? "
@@ -385,8 +407,7 @@ async def _decide(
             return ask(question)
         asked_for = {**asked_for, **place}
     if intent == "menu":
-        narrowed = request.restaurant or request.dishes or request.cuisine or request.spice
-        if not narrowed and not looks_elsewhere(message):
+        if not narrowed and not lifted and not looks_elsewhere(message):
             # "Give me the menu": of the one place we were just talking about, if there is one.
             options = (offered.get("offer") or {}).get("options", [])
             places = {o["restaurant_id"] for o in options} or {cart["restaurant_id"]}
@@ -394,8 +415,6 @@ async def _decide(
         return {"next": "menu", "request": asked_for}
     if intent == "checkout":
         return {"next": "checkout"}
-    if intent == "other" and items and request.max_total:  # "my limit is 800 then"
-        return {"next": "checkout", "changed": True}
 
     if intent in ("set_quantity", "edit"):
         if not items and not request.dishes and not was_asked:
@@ -526,7 +545,9 @@ async def agent(state: State, runtime: Run) -> dict:
     system = prompts.ACT.format(
         request=json.dumps({k: v for k, v in state["request"].items() if v not in (None, [])}),
         cart=as_text(state["cart"]) if state["cart"]["items"] else "empty",
-        limits=json.dumps({**state["limits"], "allergies": state["allergens"]}),
+        limits=json.dumps(
+            {k: v for k, v in state["limits"].items() if v} | {"allergies": state["allergens"]}
+        ),
         language=prompts.LANGUAGES[state["request"]["language"]],
     )
     messages = [
@@ -566,20 +587,42 @@ def _offer(state: State, runtime: Run, heading: str, dishes: list[dict], ending:
     """Show dishes with their prices to choose from. Code writes the list, so it's always exact.
     Taking one only puts it in the cart: the order still needs its own yes."""
     quantity = max(state["request"].get("quantity") or 1, 1)
-    one_place = len({dish["restaurant_id"] for dish in dishes}) == 1 and len(dishes) > 1
     lines, options = [heading], []
     for number, dish in enumerate(dishes, 1):
         name = f"{quantity} x {dish['name']}" if quantity > 1 else dish["name"]
-        place = "" if one_place else f" from {dish['restaurant_name']}"
+        place = "" if dish["restaurant_name"] in heading else f" from {dish['restaurant_name']}"
         cost = f"Rs {dish['price'] * quantity}, about {dish['eta_minutes']} minutes"
         lines.append(f"{number}. {name}{place}: {cost}")
         item = {"dish_id": dish["id"], "name": dish["name"], "quantity": quantity}
         place = {key: dish[key] for key in ("restaurant_id", "restaurant_name")}
-        options.append({**place, "items": [item]})
+        options.append({**place, "items": [item], "over_limit": dish.get("over_limit", False)})
     lines += [ending] if ending else []
     lines.append("Which one would you like?" if len(options) > 1 else "Would you like it?")
     reply = _say(state, runtime, "\n".join(lines))
     return {"offer": {"options": options}, "asked": True, "reply": reply, "next": "finish"}
+
+
+def _limits_said(limits: dict) -> str:
+    said = []
+    if total := limits.get("max_total"):
+        said.append(f"under Rs {total}")
+    if minutes := limits.get("max_eta_minutes"):
+        said.append(f"within {minutes} minutes")
+    return " and ".join(said)
+
+
+def _within(limits: dict, heading: str) -> str:
+    """Limits from earlier in the chat still count, so a list says which: "Under Rs 300, ..."."""
+    text = f"{said}, {heading}" if (said := _limits_said(limits)) else heading
+    return text[0].upper() + text[1:]
+
+
+def _price_limit(limits: dict) -> int | None:
+    """What to send along with the cart. The server keeps the last limit it was given, also from
+    another chat or assistant. So one the user takes back is replaced by the highest there is."""
+    if "max_total" in limits:
+        return limits["max_total"] or MAX_RUPEES
+    return None
 
 
 def _instead(state: State, runtime: Run, nothing: list[ToolResult]) -> dict:
@@ -587,22 +630,23 @@ def _instead(state: State, runtime: Run, nothing: list[ToolResult]) -> dict:
     request, reasons = state["request"], [result.message for result in nothing]
     if not_there := request.get("not_there"):
         reasons = [not_there, *(reasons if request["dishes"] else [])]
-    why, dishes = " ".join(dict.fromkeys(reasons)), nothing[0].data["instead"]
+    why, found = " ".join(dict.fromkeys(reasons)), nothing[0].data
+    dishes = found["instead"]
     if state["cart"]["items"]:
         # They may want something to go with it. If there is nothing like it, back to the order.
         dishes = [dish for dish in dishes if dish["similar"]]
         if not dishes:
             reply = _say(state, runtime, f"{why} Your order so far:")
             return {"reply": reply, "changed": True, "next": "checkout"}
-    if dishes:
-        return _offer(state, runtime, f"{why} You can have:", dishes[:MOST_SUGGESTED])
-    question = "What else would you like?"
-    if any(state["limits"].get(k) for k in ("max_total", "max_eta_minutes")):
-        question = "Would a higher limit work for you?"
-        if nothing[0].data["reason"] != "limits":
-            why += " Nothing else is within your limit either."
-    reply = _say(state, runtime, f"{why} {question}")
-    return {"asked": True, "reply": reply, "next": "finish"}
+    if not dishes:  # not even over their limits: every restaurant is closed
+        return {"reply": _say(state, runtime, why), "next": "finish"}
+    if dishes[0]["over_limit"]:  # then they all are
+        dishes = [dish for dish in dishes if dish["similar"]] or dishes
+        heading = "The closest dishes for you, all over your limit:"
+    else:  # the reason may have named the limits already
+        limits = {} if found["reason"] == "limits" else state["limits"]
+        heading = _within(limits, "you can have:")
+    return _offer(state, runtime, f"{why} {heading}", dishes[:MOST_SUGGESTED])
 
 
 async def _search(tools: McpTools, state: State, args: dict) -> ToolResult:
@@ -613,12 +657,16 @@ async def _search(tools: McpTools, state: State, args: dict) -> ToolResult:
         args[f"{diet}_only"] = True
     if longest := limits.get("max_eta_minutes"):
         args["max_eta_minutes"] = longest
+    quantity = max(state["request"].get("quantity") or 1, 1)
     if total := limits.get("max_total"):
-        args["max_price"] = max(total // max(state["request"].get("quantity") or 1, 1), 1)
+        args["max_price"] = max(total // quantity, 1)
     result = await tools.call("search_restaurants", **args)
-    if result.ok and not result.data["restaurants"]:
-        return ToolResult(result.data, code="NOTHING_FITS", message=result.data["note"])
-    return result
+    if not result.ok or result.data["restaurants"]:
+        return result
+    why = result.data["note"]
+    if total and quantity > 1:  # the server only knows the price of one
+        why = why.replace(f"under Rs {args['max_price']}", f"under Rs {total} for {quantity}")
+    return ToolResult(result.data, code="NOTHING_FITS", message=why)
 
 
 def _none_found(scratch: list[BaseMessage]) -> bool:
@@ -662,7 +710,7 @@ async def _model_call(state: State, runtime: Run, name: str, args: dict) -> Tool
 
     if name == "add_to_cart":
         args["exclude_allergens"] = allergens
-        args["max_total"] = limits.get("max_total")
+        args["max_total"] = _price_limit(limits)
         args.pop("replace_cart", None)  # only the user can agree to empty a cart
         dish_id = str(args.get("dish_id", "")).upper()
         in_cart = {i["dish_id"] for i in state["cart"]["items"]}
@@ -775,7 +823,7 @@ async def set_quantity(state: State, runtime: Run) -> dict:
         quantity=max(state["request"]["quantity"], 0),
         mode="set",
         exclude_allergens=state["allergens"],
-        max_total=state["limits"].get("max_total"),
+        max_total=_price_limit(state["limits"]),
     )
     if not result.ok:
         return {"reply": _say(state, runtime, result.message), "next": "finish"}
@@ -802,13 +850,12 @@ async def menu(state: State, runtime: Run) -> dict:
         found = await _model_call(state, runtime, "get_menu", {"restaurant_id": restaurant_id})
         place = found.data["restaurant"]
         dishes = _sold_by(place, found.data["dishes"])
+        if not dishes:
+            why = await _search(runtime.context.tools, state, {"query": place["name"]})
+            return _instead(state, runtime, [why])
         heading = f"{place['name']} has:"
         if hidden := found.data["hidden_count"]:
             ending = f"Its other {hidden} dishes don't fit your diet, allergies or limits."
-        if not dishes:
-            text = f"None of the {hidden} dishes at {place['name']} fits your diet, allergies or "
-            reply = _say(state, runtime, text + "limits. What else would you like?")
-            return {"asked": True, "reply": reply, "next": "finish"}
     else:
         nothing_yet = {"items": []}
         [(_, search)] = _first_look({**request, "intent": "order"}, nothing_yet)[:1]
@@ -817,9 +864,9 @@ async def menu(state: State, runtime: Run) -> dict:
             return _instead(state, runtime, [found])
         hits = found.data["restaurants"]
         dishes = [dish for hit in hits for dish in _sold_by(hit, hit["matching_dishes"])]
-        heading = f"{request.get('not_there') or ''} You can have:".strip()
-        if by_place := asks_for_restaurants(state["message"]) and not request.get("not_there"):
-            heading = "The best dish for you at each restaurant:"
+        by_place = asks_for_restaurants(state["message"]) and not request.get("not_there")
+        what = "the best dish for you at each restaurant:" if by_place else "you can have:"
+        heading = f"{request.get('not_there') or ''} {_within(state['limits'], what)}".strip()
     if request.get("suggest"):
         in_cart = {item["dish_id"] for item in state["cart"]["items"]}
         dishes = [dish for dish in dishes if dish["id"] not in in_cart] or dishes
@@ -834,6 +881,8 @@ async def menu(state: State, runtime: Run) -> dict:
         best.setdefault(kind, dish)
     if len(best) > most and not ending:
         ending = "There is more: just name a dish, a cuisine or a restaurant."
+    elif not ending and not restaurant_id and _limits_said(state["limits"]):
+        ending = 'To see more, say "no limit".'
     return _offer(state, runtime, heading, list(best.values())[:most], ending)
 
 
@@ -843,6 +892,8 @@ async def add(state: State, runtime: Run) -> dict:
     tools, offer, cart = runtime.context.tools, state["offer"], state["cart"]
     [order] = offer["options"]
     allergens, limits = state.get("allergens", []), state.get("limits", {})
+    if order.get("over_limit"):  # we told them so, and they took it
+        limits = {**limits, "max_total": None, "max_eta_minutes": None}
     has = {item["dish_id"]: item["quantity"] for item in cart["items"]}
     left_out: list[str] = []
     for item in order["items"]:
@@ -853,7 +904,7 @@ async def add(state: State, runtime: Run) -> dict:
             mode="set",  # so that asking twice doesn't double it
             replace_cart=offer.get("replace_cart"),
             exclude_allergens=allergens,
-            max_total=limits.get("max_total"),
+            max_total=_price_limit(limits),
         )
         if result.code == "DIFFERENT_RESTAURANT":
             question = (
@@ -870,7 +921,7 @@ async def add(state: State, runtime: Run) -> dict:
     cart, removed = await _drop_unsafe(tools, runtime, cart, allergens, limits.get("diet"))
     left_out += removed
 
-    update = {"offer": None, "cart": cart, "changed": True}
+    update = {"offer": None, "cart": cart, "changed": True, "limits": limits}
     if not {i["dish_id"] for i in cart["items"]} & {i["dish_id"] for i in order["items"]}:
         reply = _say(state, runtime, " ".join([*left_out, "What would you like instead?"]))
         return {**update, "asked": True, "reply": reply, "next": "finish"}
@@ -883,7 +934,7 @@ async def replace_cart(state: State, runtime: Run) -> dict:
     """The user agreed to empty the other restaurant's cart."""
     latest = {
         "exclude_allergens": state.get("allergens", []),
-        "max_total": state.get("limits", {}).get("max_total"),
+        "max_total": _price_limit(state.get("limits", {})),
     }
     result = await runtime.context.tools.call(
         "add_to_cart", **{**state["pending_replace"], **latest, "replace_cart": True}
@@ -910,9 +961,11 @@ async def checkout(state: State, runtime: Run) -> dict:
     if not state["cart"]["items"]:
         return {"reply": _say(state, runtime, "Your cart is empty. What would you like?")}
 
-    result = await tools.call("preview_order", max_total=state.get("limits", {}).get("max_total"))
+    limits = state.get("limits", {})
+    result = await tools.call("preview_order", max_total=_price_limit(limits))
     if not result.ok:
-        hint = " Or tell me a higher limit." if result.code == "OVER_MAX_TOTAL" else ""
+        over = ' Or tell me a higher limit, or say "no limit".'
+        hint = over if result.code == "OVER_MAX_TOTAL" else ""
         return {"reply": _say(state, runtime, result.message + hint)}
     preview = result.data
     items = _listed(preview["items"])
@@ -920,7 +973,7 @@ async def checkout(state: State, runtime: Run) -> dict:
         f"From {preview['restaurant_name']}: {items}. Total Rs {preview['total']}, "
         f"about {preview['eta_minutes']} minutes, to {preview['address']}."
     ]
-    longest = state.get("limits", {}).get("max_eta_minutes")
+    longest = limits.get("max_eta_minutes")
     if longest and preview["eta_minutes"] > longest:
         lines.append(f"That's longer than the {longest} minutes you asked for.")
     lines.extend(preview["warnings"])

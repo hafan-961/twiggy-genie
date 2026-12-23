@@ -65,6 +65,20 @@ async def test_each_dish_name_appears_once_per_restaurant(session):
         assert len(names) == len(set(names)) <= 3
 
 
+@pytest.mark.parametrize("city", geo.CITIES)
+async def test_sizes_of_one_dish_do_not_hide_the_others(session, city):
+    person = await diner(session, city, "jain", ["soy", "peanut", "egg"])
+    hits = (await search(session, person, limit=30)).restaurants
+    shown = {rules.dish_kind(d.name) for hit in hits for d in hit.matching_dishes}
+    menus = [await catalog.get_menu(session, person, hit.id) for hit in hits]
+    assert shown == {rules.dish_kind(d.name) for menu in menus for d in menu.dishes}
+
+
+async def test_a_search_for_one_dish_shows_its_sizes(session):
+    hits = (await search(session, await diner(session), query="idli sambar")).restaurants
+    assert any(len(hit.matching_dishes) > 1 for hit in hits)
+
+
 @pytest.mark.parametrize("city", ["Delhi", "Pune"])
 async def test_no_chinese_dish_is_soy_free(session, city):
     person = await diner(session, city, "veg", ["soy"])
@@ -98,6 +112,23 @@ async def test_what_is_offered_instead_keeps_every_hard_limit(session):
     kinds = [dish.name.split(" (")[0] for dish in result.instead]
     assert len(set(kinds)) == len(kinds)
     assert result.instead[0].name.startswith("Paneer Butter Masala")  # the most like it
+
+
+async def test_offers_dishes_over_the_limit_only_if_there_are_none_within_it(session):
+    person = await diner(session, diet="veg", allergens=["soy"])
+    within = await search(session, person, query="pizza", max_price=100)
+    assert within.instead and all(d.price <= 100 and not d.over_limit for d in within.instead)
+
+    over = await search(session, person, cuisine="Desserts", max_price=20, jain_only=True)
+    assert over.reason == "limits" and over.instead and all(d.over_limit for d in over.instead)
+    # Only the price gives way, never the diet or an allergy.
+    assert all(d.jain_friendly and "soy" not in d.allergens for d in over.instead)
+    prices = [d.price for d in over.instead if d.similar]
+    assert prices and prices == sorted(prices)
+    late = await search(session, person, max_eta_minutes=1)
+    assert late.note == "There's no food within 1 minutes here."
+    minutes = [d.eta_minutes for d in late.instead]
+    assert minutes == sorted(minutes) and late.instead[0].over_limit
 
 
 async def test_says_which_offers_are_like_what_was_asked_for(session):
@@ -134,6 +165,10 @@ async def test_restaurant_query_does_not_match_a_different_number(session):
     person = await diner(session, "Hyderabad")
     assert (await search(session, person, query="Spice House 64")).restaurants
     assert not (await search(session, person, query="Spice House 7")).restaurants
+    # Both of these are in Bengaluru.
+    for number, found in (("7", "R007"), ("97", "R097")):
+        hits = await search(session, await diner(session), query=f"Dosa Junction {number}")
+        assert [hit.id for hit in hits.restaurants] == [found]
 
 
 async def test_menu_of_closed_and_other_city_restaurants(session):

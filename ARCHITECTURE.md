@@ -94,10 +94,12 @@ not word by word.
 
 **An empty search says why.** Hiding what a user can't eat is safe, but it looks like a small menu.
 So when nothing matches, `search_restaurants` returns the reason ("There is butter chicken here, but
-it doesn't fit your Jain diet") and the closest dishes this user can have. Any assistant can use
-that. In Genie, code turns it into a numbered list with prices. When the model wrote these replies, it
-once offered a "Fish Curry" that no restaurant sells, and it often said only "not available". The cost
-is that they are always in English, even in a Hinglish chat. See the
+it doesn't fit your Jain diet") and the closest dishes this user can have. If none of those is within
+their price or time either, it returns the ones just over it, marked as such. Any assistant can use
+that. In Genie, code turns it into a numbered list with prices. A limit is lifted only if the user
+takes one of the marked dishes, or says so in plain words ("no limit"). When the model wrote these
+replies, it once offered a "Fish Curry" that no restaurant sells, and it often said only "not
+available". The cost is that they are always in English, even in a Hinglish chat. See the
 [failure log](evals/failures.md), 1 and 19.
 
 **"My usual" is worked out, not stored.** It is the restaurant you order from most, and what you
