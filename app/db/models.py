@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, MetaData, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Identity, MetaData, String, Text, func
 from sqlalchemy import text as sql
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -104,6 +104,7 @@ class CartItem(Base):
     )
     dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"), primary_key=True)
     quantity: Mapped[int]
+    added: Mapped[int] = mapped_column(Identity())  # the order the dishes are listed in
 
 
 class Confirmation(Base):

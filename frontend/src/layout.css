@@ -1,0 +1,163 @@
+/* Where things are: the chat or a page, and the bill on its table next to it. */
+@layer components {
+  .app {
+    --bill: clamp(350px, 26vw, 400px);
+    @apply flex h-dvh flex-col overflow-hidden;
+  }
+  /* What is in here fits itself to this width, not to the window's: the bill takes some of it. */
+  .talk {
+    --side: 18px; /* white on either side, at least */
+    @apply flex min-h-0 min-w-0 flex-1 flex-col;
+    container: talk / inline-size;
+  }
+  .wide {
+    width: min(100% - 2 * var(--side), 1240px);
+    margin-inline: auto;
+  }
+  @container talk (min-width: 1700px) {
+    .wide {
+      width: 1400px;
+    }
+  }
+  .waiting {
+    @apply grid h-dvh place-content-center p-5;
+  }
+
+  .page {
+    @apply min-h-0 flex-1 overflow-y-auto overscroll-contain pt-4 pb-12;
+    scrollbar-gutter: stable both-edges;
+    & h1 {
+      font-size: clamp(28px, 3.3cqw, 42px);
+      line-height: 1.2;
+      font-weight: 710;
+      font-stretch: 104%;
+      letter-spacing: -0.026em;
+    }
+    & .sub {
+      @apply mt-1.5 text-[17px] leading-6 text-smoke;
+    }
+    & .notice,
+    & .sub + .dishes,
+    & .sub + .places,
+    & h1 + .dishes {
+      @apply mt-7;
+    }
+  }
+
+  /* --- the header --- */
+  .top {
+    @apply flex flex-none flex-wrap items-center gap-x-4;
+    padding: env(safe-area-inset-top) 8px 0 var(--side);
+    & nav {
+      @apply flex gap-4;
+      & a {
+        @apply flex min-h-11 items-center rounded-lg font-[560] text-smoke;
+        &:hover {
+          @apply text-ink;
+        }
+        &[aria-current] {
+          @apply font-[680] text-ink;
+        }
+      }
+    }
+  }
+  .brand {
+    @apply flex h-[60px] items-center gap-2 rounded-lg text-[21px] font-[730] whitespace-nowrap;
+    font-stretch: 107%;
+    letter-spacing: -0.012em;
+    & span {
+      display: none;
+    }
+  }
+  .right {
+    @apply ml-auto flex flex-none items-center;
+  }
+  /* On a line of its own until there is room for it next to the rest. Header.tsx counts how many
+     chips fit. */
+  .rules {
+    @apply order-1 mb-1 flex min-w-0 basis-full gap-1.5;
+    &.free {
+      display: none;
+    }
+    /* Taller than the chip in it, so that it is easy to hit. */
+    & > button {
+      @apply flex min-h-11 min-w-11 flex-none items-center rounded-full;
+      &:hover .chip {
+        background: rgb(142 16 71 / 0.14);
+      }
+      &:focus-visible {
+        outline: none;
+        & .chip {
+          outline: 3px solid var(--color-beet);
+          outline-offset: 2px;
+        }
+      }
+    }
+  }
+  @container talk (min-width: 640px) {
+    .brand span {
+      display: inline;
+    }
+  }
+  @media (min-width: 900px) {
+    .talk {
+      --side: 32px;
+    }
+    .top {
+      @apply gap-x-6;
+      padding: 0 24px 0 var(--side);
+      & nav {
+        @apply gap-[22px];
+      }
+    }
+    .brand {
+      @apply h-[72px];
+    }
+    .right {
+      @apply gap-1.5;
+    }
+  }
+  @container talk (min-width: 1000px) {
+    .rules,
+    .rules.free {
+      @apply order-none m-0 flex flex-1 basis-0;
+      & > :first-child {
+        @apply ml-auto;
+      }
+    }
+    .right {
+      @apply ml-0;
+    }
+  }
+
+  .show-cart {
+    @apply ml-1 min-h-[42px];
+    border-color: var(--color-line);
+    &:hover {
+      border-color: var(--color-edge);
+    }
+  }
+
+  /* --- the table with the bill --- */
+  @media (min-width: 900px) {
+    .app {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 0;
+      transition: grid-template-columns 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .app.with {
+      grid-template-columns: minmax(0, 1fr) var(--bill);
+    }
+    .side {
+      @apply flex min-h-0 bg-beet-deep px-[18px] pb-5;
+      width: var(--bill);
+      & :focus-visible {
+        outline-color: white;
+      }
+      & .bill :focus-visible,
+      & .other:focus-visible {
+        outline-color: var(--color-beet);
+      }
+    }
+  }
+}

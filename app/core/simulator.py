@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 STATUSES = ("PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED")
 CANCELLABLE = ("PLACED", "ACCEPTED")
 CANCELLED = "CANCELLED"
+FINAL = ("DELIVERED", CANCELLED)
 
 
 def timeline(
@@ -27,6 +28,11 @@ def timeline(
     return reached
 
 
+def clock_seconds(step_seconds: int) -> int:
+    """How long the simulated status takes to get from PLACED to DELIVERED."""
+    return (len(STATUSES) - 1) * step_seconds
+
+
 def seconds_to_delivery(placed_at: datetime, now: datetime, step_seconds: int) -> int:
-    delivered = placed_at + timedelta(seconds=(len(STATUSES) - 1) * step_seconds)
+    delivered = placed_at + timedelta(seconds=clock_seconds(step_seconds))
     return max(0, round((delivered - now).total_seconds()))

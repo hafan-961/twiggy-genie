@@ -1,0 +1,443 @@
+/* The bill: yellow slips with torn edges, on a dark table. On a phone it is a bar that opens. */
+@layer components {
+  .bills {
+    @apply flex min-h-0 min-w-0 flex-1 flex-col justify-start gap-3;
+    /* The top of the table, level with the header. On a phone there is no table. */
+    & .over {
+      @apply -mb-1.5 flex h-[58px] flex-none items-center gap-2 pt-2 pl-[18px] leading-5 text-haldi;
+      & .icon-btn {
+        @apply -mr-1.5 ml-auto text-white;
+        &:hover {
+          background: rgb(255 255 255 / 0.14);
+        }
+      }
+    }
+  }
+  .bill,
+  .bill-bar,
+  .other {
+    --side: 18px;
+    /* Half circles torn out of the top edge, and out of the bottom one. */
+    --torn-top: radial-gradient(circle at 7px 0, #0000 3.6px, #000 4px) 0 0 / 14px 51% round no-repeat;
+    --torn-bottom: radial-gradient(circle at 7px 100%, #0000 3.6px, #000 4px) 0 100% / 14px 50% round no-repeat;
+    --straight: linear-gradient(#000 0 0) 0 100% / 100% 50% no-repeat;
+    background: var(--color-haldi);
+  }
+
+  /* As tall as what is on it. When that is too much, only the list gives way. */
+  .bill {
+    @apply flex min-h-0 flex-initial flex-col overflow-y-auto overscroll-contain;
+    padding: 22px var(--side);
+    scroll-padding-block: 12px;
+    mask: var(--torn-top), var(--torn-bottom);
+    & h2 {
+      @apply text-[25px] leading-[30px] font-[730];
+      font-stretch: 104%;
+      letter-spacing: -0.018em;
+    }
+    & .sub {
+      @apply text-haldi-smoke;
+      & + .sum {
+        @apply mt-3.5;
+      }
+    }
+    & .note {
+      @apply flex gap-2 text-[15px] leading-5 text-pretty text-haldi-smoke;
+    }
+    & > .note {
+      @apply mt-2;
+    }
+    & .note .icon,
+    & .known .icon {
+      @apply mt-px flex-none;
+    }
+    /* A question mark in a ring: not a tick, also at a glance. */
+    & .unsure .icon {
+      @apply rounded-full border-[1.5px] p-px;
+    }
+    & .trouble {
+      @apply mt-3 grid justify-items-start gap-3;
+    }
+
+    /* --- the dishes --- */
+    & .lines {
+      @apply mt-3 flex-none overflow-y-auto;
+      margin-inline: calc(var(--side) * -1);
+      outline-offset: -4px;
+      scroll-padding-block: 40px;
+      border-top: 1.5px solid var(--color-beet);
+      &:empty {
+        display: none;
+      }
+      /* One never scrolls, more of them may have to. */
+      &:has(li + li) {
+        @apply min-h-16 flex-initial;
+      }
+      /* Where there is more below, the last line in sight fades. At the end of the list, and
+         when all of it fits, this mask is moved up and hides nothing. */
+      mask: linear-gradient(#000 calc(100% - 40px), #0000) top / 100% calc(100% + 40px) no-repeat;
+      animation: more linear both;
+      animation-timeline: scroll(self);
+      animation-range: calc(100% - 40px) 100%;
+    }
+    /* The photo, and next to it two lines: the name and its price, the size and how many. */
+    & .lines li {
+      @apply grid grid-cols-[58px_minmax(0,1fr)] items-center gap-x-3;
+      padding: 11px var(--side);
+    }
+    & .lines li + li {
+      border-top: 1px solid var(--color-haldi-rule);
+    }
+    & .lines .picture {
+      @apply size-[58px];
+      &:has(+ .name + .many) {
+        @apply row-span-2;
+      }
+    }
+    & .new {
+      animation: write 0.3s ease-out;
+    }
+    & .name {
+      @apply flex items-baseline justify-between gap-2.5 text-[16.500px] leading-[21px] font-[660];
+      overflow-wrap: anywhere;
+    }
+    & .amount {
+      @apply flex-none;
+    }
+    /* To check before you say yes, so as many as possible in sight. */
+    & .lines li:not(:has(.many)) {
+      @apply grid-cols-[40px_minmax(0,1fr)] py-1.5;
+      & .picture {
+        @apply h-9 w-10 rounded-lg;
+      }
+    }
+    & .many {
+      @apply flex items-center;
+      & small {
+        @apply mr-auto text-[15px] leading-[18px] text-haldi-smoke;
+      }
+    }
+    & .delete {
+      @apply grid h-10 w-9 cursor-pointer place-items-center rounded-full text-beet;
+      &:hover {
+        background: rgb(130 30 70 / 0.1);
+      }
+      &:disabled {
+        @apply cursor-default opacity-40;
+      }
+    }
+    & .quantity {
+      @apply h-10 bg-transparent text-ink;
+      border-color: var(--color-haldi-edge);
+      & button {
+        @apply w-9;
+      }
+      & output {
+        @apply text-base;
+      }
+    }
+    /* Fingers need more room. */
+    @media (pointer: coarse) {
+      & .delete,
+      & .quantity {
+        @apply h-11;
+      }
+      & .quantity button {
+        @apply w-10;
+      }
+    }
+    & .why {
+      @apply text-[15px] leading-5 font-[560];
+      font-stretch: 100%;
+    }
+    & li .why {
+      @apply col-span-2 mt-1 flex w-full flex-wrap items-center justify-between gap-2;
+      & p {
+        @apply w-full;
+      }
+      & .btn {
+        @apply -mr-2.5;
+      }
+    }
+    & .ghost {
+      @apply mt-3 -mb-6 h-[62px] flex-none;
+      margin-inline: calc(var(--side) * -1);
+      background:
+        linear-gradient(rgb(223 180 74 / 0.5) 0 0) var(--side) 16px / 46% 12px no-repeat,
+        linear-gradient(rgb(223 180 74 / 0.5) 0 0) var(--side) 36px / 26% 10px no-repeat;
+      border-top: 1.5px solid var(--color-beet);
+    }
+
+    /* --- what it comes to --- */
+    & .sum {
+      @apply grid flex-none gap-3;
+      margin-inline: calc(var(--side) * -1);
+      padding: 12px var(--side) 0;
+      border-top: 1.5px solid var(--color-beet);
+    }
+    & .charges {
+      @apply grid gap-0.5 text-[15px] leading-5 text-haldi-smoke;
+      & div {
+        @apply flex justify-between;
+      }
+    }
+    & .total {
+      @apply flex items-baseline justify-between text-lg leading-[30px] font-[660];
+      & b {
+        @apply text-[27px] font-[750];
+        font-stretch: 90%;
+        letter-spacing: -0.012em;
+      }
+    }
+    & .budget {
+      @apply grid gap-1.5 text-[15px] leading-5;
+    }
+    & .bar {
+      @apply flex h-1.5 overflow-hidden rounded-full;
+      background: rgb(223 180 74 / 0.5);
+      & i {
+        background: var(--color-beet);
+      }
+      & i + i {
+        background: repeating-linear-gradient(
+          115deg,
+          var(--color-stamp) 0 4px,
+          var(--color-haldi-pale) 4px 7px
+        );
+      }
+    }
+    /* As high as the bar and its text, so that the total is always in the same place. */
+    & .set {
+      @apply -my-[7px] -ml-2.5 justify-self-start;
+    }
+
+    & .got {
+      @apply grid gap-1;
+      & li {
+        @apply flex justify-between gap-3;
+      }
+      & b {
+        @apply font-[640];
+      }
+    }
+
+    /* --- to say yes to, and what Genie goes by --- */
+    & .sum h3 {
+      @apply font-[680];
+    }
+    & .facts {
+      @apply grid gap-1.5;
+      & div {
+        @apply grid grid-cols-[92px_minmax(0,1fr)] gap-2 leading-[22px];
+      }
+      & dt {
+        color: var(--color-haldi-smoke);
+      }
+      & dd {
+        @apply font-[620];
+        overflow-wrap: anywhere;
+      }
+      /* Next to a short address, below a long one. */
+      & .place {
+        @apply flex flex-wrap justify-between gap-x-2;
+      }
+      & .known {
+        @apply flex gap-1.5 text-pretty;
+      }
+      & button {
+        @apply -my-[11px] py-[11px] underline decoration-1 underline-offset-[3px];
+        color: var(--color-beet);
+      }
+    }
+    & .no {
+      @apply -my-2 justify-self-center;
+    }
+
+    /* --- on its way --- */
+    & .head {
+      @apply grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3;
+    }
+    & .head .sub {
+      @apply col-span-2 min-h-[26px];
+    }
+    & .stamp {
+      @apply col-start-2 row-start-1 rounded-[7px] px-[11px] pt-[5px] pb-0.5 text-[21px] leading-6 font-[760] whitespace-nowrap;
+      color: var(--color-stamp);
+      border: 2.5px solid currentColor;
+      font-stretch: 86%;
+      transform: rotate(-7deg);
+      animation: stamp 0.22s ease-in;
+    }
+    & .way {
+      @apply mt-[18px] mb-3 flex-none;
+      & li {
+        @apply relative grid min-h-[48px] grid-cols-[24px_minmax(0,1fr)_auto] gap-3.5 text-lg leading-[25px];
+      }
+      & li:last-child {
+        @apply min-h-0;
+      }
+      /* The dot, and the line to the next one. */
+      & li::before {
+        content: '';
+        @apply z-[1] mx-1 mt-[3px] size-4 rounded-full bg-haldi;
+        border: 2px solid var(--color-haldi-edge);
+      }
+      & li:not(:last-child)::after {
+        content: '';
+        @apply absolute top-5 -bottom-1 left-[11px] w-0.5;
+        background: var(--color-haldi-edge);
+      }
+      & .done::before {
+        background: var(--color-beet);
+        border-color: var(--color-beet);
+      }
+      & .done:not(:last-child)::after {
+        background: var(--color-beet);
+      }
+      & .now {
+        @apply text-[22px] font-[720];
+      }
+      & .now::before {
+        @apply m-0 size-6;
+        background: var(--color-beet);
+        border: 5px solid var(--color-haldi-pale);
+        box-shadow: 0 0 0 2.5px var(--color-beet);
+      }
+      & .next {
+        color: var(--color-haldi-smoke);
+      }
+      & time {
+        @apply text-base leading-[25px] font-[460] text-haldi-smoke;
+      }
+      @media (max-height: 640px) {
+        @apply mt-3.5 mb-3;
+        & li:not(:last-child) {
+          @apply min-h-[40px];
+        }
+      }
+    }
+    & .wish {
+      @apply text-[19px] leading-[27px];
+    }
+    & .ask {
+      @apply flex flex-wrap items-center gap-2;
+      & p {
+        @apply w-full text-[19px] leading-6 font-[660];
+      }
+      & .why {
+        @apply text-base leading-[22px] font-[560];
+      }
+    }
+  }
+
+  /* Another order, next to the one you are looking at. */
+  .other {
+    @apply flex min-h-14 flex-none items-center justify-between gap-3 pt-1 text-left font-[560];
+    padding-inline: var(--side);
+    mask: var(--torn-top), var(--torn-bottom);
+    outline-offset: -8px; /* the mask cuts off what is outside */
+    @variant hover {
+      background: color-mix(in srgb, var(--color-beet) 8%, var(--color-haldi));
+    }
+    & b {
+      @apply font-[660] underline decoration-1 underline-offset-4;
+      color: var(--color-beet);
+    }
+  }
+
+  /* What else the restaurant makes, on the table below the cart. */
+  .more-from {
+    @apply flex-none px-[18px] pt-1 text-white;
+    & h2 {
+      @apply text-[17px] font-[680] text-haldi;
+    }
+    & li {
+      @apply grid grid-cols-[50px_minmax(0,1fr)_auto] items-center gap-3 py-[9px];
+      & + li {
+        border-top: 1px solid rgb(255 255 255 / 0.15);
+      }
+    }
+    & .picture {
+      @apply h-[46px] w-[50px];
+    }
+    & p {
+      @apply text-[15px] leading-5;
+      color: #ecd3de;
+      & b {
+        @apply block text-base leading-5 font-[620] text-white;
+      }
+    }
+    & .buy .btn,
+    & .buy .quantity {
+      @apply w-[76px];
+    }
+    & .btn {
+      @apply border-haldi text-haldi;
+      &:hover {
+        background: rgb(255 255 255 / 0.11);
+      }
+    }
+  }
+
+  /* --- on a phone --- */
+  .bill-bar {
+    @apply flex flex-none items-center justify-between gap-3 px-4 pt-4;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+    mask: var(--torn-top), var(--straight);
+    & .what {
+      @apply min-w-0 flex-1 rounded-lg text-left text-[15px] leading-[19px] text-haldi-smoke outline-offset-4;
+      & b {
+        @apply flex items-center gap-1 leading-[26px] font-[740] text-ink;
+        font-size: clamp(21px, 6.4vw, 25px);
+        font-stretch: 90%;
+      }
+      & .icon {
+        @apply rotate-180;
+      }
+    }
+    & > .btn.main {
+      @apply w-auto min-w-[150px] flex-none text-lg;
+    }
+  }
+  .sheet {
+    @apply fixed inset-x-0 top-auto bottom-0 mx-auto w-full max-w-[560px];
+    &[open] {
+      animation: slide-up 0.24s ease-out;
+    }
+    & .paper {
+      @apply flex max-h-[88dvh] flex-col;
+    }
+    & .bill {
+      padding-bottom: max(18px, env(safe-area-inset-bottom));
+      mask: var(--torn-top), var(--straight);
+    }
+    & h2 {
+      font-size: clamp(25px, 8vw, 28px);
+    }
+    & .close {
+      @apply absolute right-3 -top-[54px] bg-white;
+    }
+  }
+
+  @keyframes more {
+    from {
+      mask-position: bottom;
+    }
+  }
+  @keyframes write {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+  }
+  @keyframes stamp {
+    from {
+      transform: rotate(-7deg) scale(1.7);
+      opacity: 0;
+    }
+  }
+  @keyframes slide-up {
+    from {
+      transform: translateY(100%);
+    }
+  }
+}

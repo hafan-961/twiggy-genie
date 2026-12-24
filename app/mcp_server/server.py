@@ -8,12 +8,13 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import CallToolResult
 from pydantic import ValidationError
 
 from app.config import Settings
 from app.core import auth
 from app.core.errors import AppError
-from app.db.session import Sessions
+from app.db.session import Sessions, read_only
 from app.mcp_server.tools import register_tools
 
 INSTRUCTIONS = (
@@ -31,7 +32,7 @@ class TwiggyMCP(FastMCP):
 
     async def call_tool(self, name, arguments):
         try:
-            return await super().call_tool(name, arguments)
+            content, data = await super().call_tool(name, arguments)
         except ToolError as error:
             cause = error.__cause__
             if isinstance(cause, AppError):
@@ -45,6 +46,10 @@ class TwiggyMCP(FastMCP):
                 raise
             logger.error("Tool %s failed", name, exc_info=cause)
             raise ToolError("INTERNAL_ERROR: Something went wrong. Please try again.") from cause
+        # A finished result. Given only the data, the SDK would check it against the tool's schema,
+        # and that schema against JSON Schema, on every call, which took most of our CPU time.
+        # FastMCP has already validated the data with the same Pydantic model.
+        return CallToolResult(content=list(content), structuredContent=data)
 
 
 class DatabaseTokenVerifier(TokenVerifier):
@@ -52,7 +57,7 @@ class DatabaseTokenVerifier(TokenVerifier):
         self._sessions = sessions
 
     async def verify_token(self, token: str) -> AccessToken | None:
-        async with self._sessions() as session:
+        async with read_only(self._sessions) as session:
             user_id = await auth.user_id_for_token(session, token)
         if user_id is None:
             return None

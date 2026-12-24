@@ -1,0 +1,145 @@
+// The conversation with Genie, and the box to say something in. Before anything is said: one
+// question, the box, and a few dishes.
+import { useCallback, useEffect, useRef } from 'react'
+import type { Shop } from '../food/Buy.tsx'
+import Picks from '../food/Picks.tsx'
+import type { Message, Profile } from '../types.ts'
+import type { ChatControl } from '../useChat.ts'
+import type { DishesControl } from '../useDishes.ts'
+import { clock, news } from '../words.ts'
+import Composer from './Composer.tsx'
+import Ideas from './Ideas.tsx'
+import Reply from './Reply.tsx'
+import { useScrolling } from './useScrolling.ts'
+
+export type ChatProps = {
+  chat: ChatControl
+  shop: Shop
+  food: DishesControl
+  profile: Profile
+  hasOrdered: boolean
+  /** Another page is open. The chat stays as it is, with what was being typed. */
+  hidden: boolean
+}
+
+const touch = window.matchMedia('(pointer: coarse)')
+
+export default function Chat({ chat, shop, food, profile, hasOrdered, hidden }: ChatProps) {
+  const { messages, busy } = chat
+  const empty = messages.length === 0
+  const lastReply = messages.findLast((message) => message.role === 'genie')
+  const area = useScrolling(messages, busy, hidden)
+  const box = useRef<HTMLTextAreaElement>(null)
+
+  /** For when the button you used is gone. On a phone the message box would open the keyboard,
+   * which hides half of the answer. */
+  const takeFocus = useCallback(() => {
+    const next = touch.matches ? area : box
+    next.current?.focus({ preventScroll: true })
+  }, [area])
+  // At the start, after "New chat", and back from another page
+  useEffect(() => {
+    if (!hidden) takeFocus()
+  }, [empty, hidden, takeFocus])
+
+  function say(text: string, how = { spoken: false }) {
+    chat.send(text, how)
+    takeFocus()
+  }
+
+  // What Genie put in the cart with each reply, to show it. Not what the chat shows already.
+  const shown = new Set<string>()
+  const added = messages.map((message) => {
+    if (message.role !== 'genie') return []
+    const offered = message.parts.flatMap((part) => (part.kind === 'dishes' ? part.list.dishes : []))
+    offered.forEach((dish) => shown.add(dish.id))
+    const ids = message.tools
+      .filter(({ name, status }) => name === 'add_to_cart' && status === 'done')
+      .map(({ args }) => String(args.dish_id))
+      .filter((id) => !shown.has(id))
+    ids.forEach((id) => shown.add(id))
+    return (food.dishes ?? []).filter((dish) => ids.includes(dish.id))
+  })
+
+  return (
+    <main className={`chat ${empty ? 'empty' : ''}`} hidden={hidden}>
+      <div
+        ref={area}
+        className="scroll"
+        role="region"
+        aria-label="Conversation"
+        tabIndex={empty ? -1 : 0}
+      >
+        {/* This element stays, so that its size can be watched. */}
+        <div>
+          <h1 className={empty ? 'question' : 'sr-only'}>
+            {empty ? 'What are you hungry for?' : 'Your chat with Genie'}
+          </h1>
+          {!empty && (
+            <div className="lane wide">
+              {messages.map((message, index) => {
+                if (message.role === 'user') return <Said key={index} text={message.text} />
+                if (message.role === 'order') return <Updates key={index} {...message} />
+                return (
+                  <Reply
+                    key={index}
+                    message={message}
+                    added={added[index]}
+                    last={message === lastReply}
+                    chat={chat}
+                    shop={shop}
+                    food={food}
+                    onSay={say}
+                    onRetry={() => {
+                      chat.retry()
+                      takeFocus()
+                    }}
+                  />
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+      <Composer
+        box={box}
+        busy={busy}
+        empty={empty}
+        speaking={chat.speaking}
+        onHush={chat.hush}
+        onSend={say}
+      />
+      {empty && (
+        <>
+          <Ideas profile={profile} hasOrdered={hasOrdered} onTap={say} />
+          <div className="wide">
+            <Picks food={food} shop={shop} />
+            <p className="promise">Nothing is ordered until you say yes.</p>
+          </div>
+        </>
+      )}
+    </main>
+  )
+}
+
+function Said({ text }: { text: string }) {
+  return (
+    <p className="me">
+      <span className="sr-only">You: </span>
+      {text}
+    </p>
+  )
+}
+
+/** An order on its way, live. */
+function Updates({ id, restaurant, steps }: Extract<Message, { role: 'order' }>) {
+  return (
+    <div className="updates">
+      {steps.map(({ status, at }) => (
+        <p key={status}>
+          {news(status, restaurant, id)} <time dateTime={at}>{clock(at)}</time>
+        </p>
+      ))}
+    </div>
+  )
+}

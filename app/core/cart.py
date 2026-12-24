@@ -11,9 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import geo, rules
 from app.core.catalog import diner_for
 from app.core.errors import AppError
-from app.core.schemas import CartChange, CartLine, CartView, Limits
+from app.core.schemas import MAX_RUPEES, CartChange, CartLine, CartView, Limits
 from app.db.models import Cart, CartItem, Dish, Restaurant, User
-from app.db.session import Sessions
+from app.db.session import Sessions, read_only
 
 MAX_QUANTITY = 50
 Row = tuple[CartItem, Dish, Restaurant]
@@ -33,7 +33,7 @@ async def cart_rows(session: AsyncSession, cart_id: int) -> list[Row]:
         .join(Dish, Dish.id == CartItem.dish_id)
         .join(Restaurant, Restaurant.id == Dish.restaurant_id)
         .where(CartItem.cart_id == cart_id)
-        .order_by(CartItem.dish_id)
+        .order_by(CartItem.added)
     )
     return [tuple(row) for row in result]
 
@@ -70,6 +70,7 @@ def cart_lines(rows: list[Row]) -> list[CartLine]:
             price=dish.price,
             line_total=item.quantity * dish.price,
             veg_type=dish.veg_type,
+            jain_friendly=dish.jain_friendly,
             spice_level=dish.spice_level,
             allergens=dish.allergens,
         )
@@ -106,7 +107,7 @@ def _build_view(user: User, cart: Cart, rows: list[Row], enforce_hours: bool) ->
 
 
 async def view_cart(sessions: Sessions, user_id: int, *, enforce_hours: bool = False) -> CartView:
-    async with sessions() as session:
+    async with read_only(sessions) as session:
         user = await session.get_one(User, user_id)
         cart = await session.scalar(select(Cart).where(Cart.user_id == user_id))
         if cart is None:
@@ -135,8 +136,22 @@ async def remember_limits(
             cart.version += 1
 
 
+async def restore_limit(sessions: Sessions, user_id: int) -> None:
+    """Drop what was said about money for this order, so that the budget counts again."""
+    async with sessions() as session, session.begin():
+        cart = await lock_cart(session, user_id)
+        if cart.max_total is not None:
+            cart.max_total = None
+            cart.version += 1
+
+
 async def change_cart(
-    sessions: Sessions, user_id: int, change: CartChange, *, enforce_hours: bool = False
+    sessions: Sessions,
+    user_id: int,
+    change: CartChange,
+    *,
+    enforce_hours: bool = False,
+    hold_to_limit: bool = False,
 ) -> CartView:
     """Add, set, remove (set 0) or swap a dish. Refused changes leave the items alone."""
     if change.mode == "set" and change.quantity is None:
@@ -152,6 +167,7 @@ async def change_cart(
         }
         dish_id = change.dish_id.strip().upper()
         quantity = change.quantity
+        before = cart_total(await cart_rows(session, cart.id))
 
         if change.replace_dish_id:
             old = items.pop(change.replace_dish_id.strip().upper(), None)
@@ -194,6 +210,7 @@ async def change_cart(
                     )
                 for item in others:
                     await session.delete(items.pop(item.dish_id))
+                before = 0  # a new cart starts from nothing
             cart.restaurant_id = restaurant.id
             if current is None:
                 items[dish_id] = CartItem(cart_id=cart.id, dish_id=dish_id, quantity=quantity)
@@ -203,6 +220,12 @@ async def change_cart(
 
         if not items:
             cart.restaurant_id = None
+            if cart.max_total == MAX_RUPEES:
+                cart.max_total = None  # "no limit" was for the order that has just been emptied
+        if hold_to_limit:
+            await session.flush()
+            total = cart_total(await cart_rows(session, cart.id))
+            rules.check_order_limit(before, total, cart.max_total, user.default_budget)
         cart.version += 1
         await session.flush()
         return _build_view(user, cart, await cart_rows(session, cart.id), enforce_hours)

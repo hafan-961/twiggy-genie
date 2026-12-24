@@ -1,0 +1,290 @@
+/* The start screen, and the profile in its drawer. */
+@layer components {
+  /* What nobody can be sure about, with a question mark in front. */
+  .unsure-note {
+    @apply flex gap-1.5 text-[15px] leading-5 text-smoke;
+    & .icon {
+      @apply mt-px flex-none;
+    }
+  }
+
+  /* --- the fields they share --- */
+  .start,
+  .panel {
+    & fieldset {
+      @apply min-w-0;
+    }
+    & .ask {
+      @apply mb-[9px] block text-[18px] leading-6 font-[640];
+    }
+    & .hint,
+    & .wrong {
+      @apply mt-2 text-[15px] leading-5 text-smoke empty:mt-0;
+    }
+    & .wrong {
+      @apply text-base leading-6 font-[560] text-stamp;
+    }
+    & .field[aria-invalid] {
+      border-color: var(--color-stamp);
+      box-shadow: inset 0 0 0 1px var(--color-stamp);
+    }
+
+    /* Real radio buttons and checkboxes, stretched over what you see. */
+    & :is(.diets, .allergens) {
+      & label {
+        @apply relative flex cursor-pointer items-center bg-white pt-px;
+        border: 1.5px solid var(--color-edge);
+        &:hover {
+          background: var(--color-beet-tint);
+          border-color: var(--color-beet);
+        }
+        &:has(:focus-visible) {
+          outline: 3px solid var(--color-beet);
+          outline-offset: 2px;
+        }
+      }
+      & input {
+        @apply absolute -inset-[1.5px] m-0 cursor-pointer opacity-0;
+        width: calc(100% + 3px);
+        height: calc(100% + 3px);
+      }
+    }
+    & .diets {
+      @apply grid grid-cols-2 gap-[9px];
+      & label {
+        @apply min-h-[60px] gap-[9px] rounded-xl px-3 leading-5 font-[640];
+        &:has(:checked) {
+          background: var(--color-haldi);
+          border-color: var(--color-beet);
+          box-shadow: inset 0 0 0 1.5px var(--color-beet);
+        }
+      }
+      /* On the corner, because on a phone the longest name needs all the room inside. */
+      & .picked {
+        @apply absolute -top-[9px] -right-[7px] hidden size-[22px] place-items-center rounded-full bg-ink text-white;
+        border: 2px solid var(--color-white);
+        :checked ~ & {
+          display: grid;
+        }
+      }
+    }
+    & [aria-invalid] .diets label {
+      border-color: var(--color-stamp);
+    }
+    & .ask + .wrong {
+      @apply mt-0 mb-2.5;
+    }
+    & .allergens {
+      @apply flex flex-wrap gap-[7px];
+      /* The tick takes 16 px, and the sides give up 8 px each. So no pill ever moves. */
+      & label {
+        @apply min-h-11 gap-1 rounded-full px-[18px] font-[560];
+        & .icon {
+          @apply hidden size-3;
+        }
+        &:has(:checked) {
+          @apply px-2.5 text-white;
+          background: var(--color-ink);
+          border-color: var(--color-ink);
+          & .icon {
+            @apply block;
+          }
+        }
+      }
+    }
+    & .chosen {
+      @apply ml-1.5 text-[15px] leading-none font-normal text-smoke;
+    }
+
+    /* A field with something in it: ₹, a button, the arrow of the list. */
+    & .around {
+      @apply relative;
+      & .btn {
+        @apply absolute top-0.5 right-1;
+      }
+      &:has(.btn) .field {
+        @apply pr-20;
+      }
+      & .rupee {
+        @apply absolute top-0 left-4 text-[17px] leading-[53px];
+      }
+      &:has(.rupee) .field {
+        @apply max-w-60 pl-[30px];
+      }
+      & select {
+        @apply appearance-none pr-11;
+      }
+      & .icon {
+        @apply pointer-events-none absolute top-[17px] right-4;
+      }
+    }
+  }
+
+  /* --- the start screen --- */
+  .start {
+    @apply min-h-dvh;
+    & .hero {
+      @apply flex items-center gap-3 bg-beet-deep text-white;
+      padding: calc(16px + env(safe-area-inset-top)) max(20px, 50% - 284px) 20px;
+      & .logo {
+        @apply size-11;
+      }
+      & h1 {
+        @apply text-[33px] leading-[33px] font-[770] text-haldi;
+        font-stretch: 110%;
+        letter-spacing: -0.03em;
+      }
+      & p {
+        display: none;
+      }
+    }
+    & form {
+      @apply mx-auto grid max-w-[600px] gap-[18px] px-4 pt-[22px] pb-6;
+    }
+    & h2 {
+      @apply text-[29px] leading-[31px] font-[730];
+      font-stretch: 105%;
+      letter-spacing: -0.02em;
+    }
+    & .ask:has(h2) {
+      @apply mb-3;
+    }
+    & .why {
+      @apply rounded-xl bg-beet-tint px-4 py-3;
+    }
+    & .instead {
+      @apply mt-3;
+    }
+    & .below {
+      @apply mt-[9px] text-center text-smoke;
+      text-wrap: balance;
+    }
+    & .others {
+      @apply flex items-center justify-center gap-1 text-[17px] text-smoke;
+    }
+  }
+  @media (min-width: 900px) {
+    .start {
+      @apply grid grid-cols-[minmax(0,46fr)_minmax(0,54fr)];
+      & .hero {
+        /* The tiffin takes what the words leave of a low window. */
+        --tiffin: min(52vh, 100dvh - 380px);
+        @apply sticky top-0 h-dvh flex-col items-start justify-end gap-0 overflow-hidden;
+        padding: 0 clamp(36px, 3.9vw, 56px) 60px;
+        & .logo {
+          width: var(--tiffin);
+          height: var(--tiffin);
+          margin: 0 0 5vh calc(var(--tiffin) * -0.1635);
+        }
+        & h1 {
+          @apply text-[88px] leading-[78px];
+          letter-spacing: -0.036em;
+          & span {
+            display: block;
+          }
+        }
+        & p {
+          @apply mt-[22px] block max-w-[21em] text-[23px] leading-8;
+        }
+      }
+      & form {
+        @apply mx-0 max-w-[680px] content-center gap-7 py-10;
+        padding-inline: clamp(28px, 5vw, 72px);
+      }
+      & h2 {
+        @apply text-[36px] leading-[38px];
+      }
+      & .ask:has(h2) {
+        @apply mb-[18px];
+      }
+      & .diets {
+        @apply gap-2.5;
+        & label {
+          @apply min-h-[66px] gap-3 px-4 text-[18px];
+        }
+      }
+      & .allergens {
+        @apply gap-2;
+      }
+      & .city {
+        @apply max-w-60;
+      }
+    }
+  }
+
+  /* --- "Stop avoiding soy?", in the middle of the screen --- */
+  .sure {
+    @apply m-auto w-[calc(100%-32px)] max-w-[400px];
+    & > div {
+      @apply grid gap-3 rounded-2xl bg-white p-6;
+    }
+    & h2 {
+      @apply text-[25px] leading-[30px] font-[700];
+      font-stretch: 104%;
+      letter-spacing: -0.012em;
+    }
+    & .btn.main {
+      @apply mt-2;
+    }
+  }
+
+  /* --- the profile --- */
+  .panel {
+    @apply inset-y-0 right-0 left-auto h-dvh w-full overflow-y-auto overscroll-contain bg-white;
+    max-width: 500px;
+    /* A field you move to stays clear of the button that floats at the bottom. */
+    scroll-padding-block: 24px 130px;
+    & .inside {
+      @apply grid gap-7 px-4 pt-3 pb-8;
+    }
+    & header {
+      @apply flex items-start justify-between gap-3;
+      & p {
+        @apply text-smoke;
+        overflow-wrap: anywhere;
+      }
+    }
+    & h2 {
+      @apply pt-1.5 text-[29px] leading-[34px] font-[730];
+      font-stretch: 104%;
+      letter-spacing: -0.018em;
+    }
+    & form {
+      @apply grid gap-6;
+    }
+    & .save {
+      @apply sticky bottom-0 grid gap-3 pt-5 pb-4;
+      background: linear-gradient(rgb(255 255 255 / 0), var(--color-white) 20px);
+    }
+    & section {
+      @apply grid gap-3 pt-6;
+      border-top: 1.5px solid var(--color-line);
+    }
+    & h3 {
+      @apply text-[21px] leading-[26px] font-[680];
+    }
+    & .copyable {
+      @apply flex items-center gap-2 rounded-xl bg-beet-tint p-2 pl-4;
+      & code {
+        @apply min-w-0 flex-1 text-[14px] leading-5;
+        overflow-wrap: anywhere;
+        user-select: all;
+      }
+      & .btn {
+        @apply bg-white;
+      }
+    }
+    & section > .btn {
+      justify-self: start;
+    }
+    /* So that the word lines up, and not the invisible button around it. */
+    & .out {
+      @apply -ml-2.5 justify-self-start;
+    }
+  }
+  @media (min-width: 900px) {
+    .panel .inside {
+      @apply px-7 pt-6;
+    }
+  }
+}

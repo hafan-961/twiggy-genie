@@ -7,6 +7,7 @@ Bengaluru.
 import asyncio
 from datetime import UTC, datetime, timedelta
 
+import httpx
 from sqlalchemy import func, select, update
 
 from app.db.models import Confirmation, Order, Restaurant, User
@@ -14,11 +15,17 @@ from tests.mcp_client import call, ok, refused
 
 DOSA, CHICKEN = "D0001", "D0002"
 UPMA = "D0003"  # gluten and tree_nut
+RASMALAI = "D0151"  # at R007, Dosa Junction 7
 
 
 async def preview_of(url, token, dish_id=DOSA, quantity=1):
     await ok(url, token, "add_to_cart", dish_id=dish_id, quantity=quantity, mode="set")
     return await ok(url, token, "preview_order")
+
+
+async def buy(url, token, dish_id, quantity=1):
+    preview = await preview_of(url, token, dish_id, quantity)
+    return await ok(url, token, "place_order", confirmation_id=preview["confirmation_id"])
 
 
 async def order_count(sessions):
@@ -38,11 +45,15 @@ async def test_search_cart_preview_place_track_cancel(url, new_token):
 
     order = await ok(url, token, "place_order", confirmation_id=preview["confirmation_id"])
     assert order["status"] == "PLACED" and order["total"] == 686 and order["cancellable"]
+    # The sped-up status clock must not read as the delivery estimate.
+    assert "240 seconds" in order["status_note"]
+    assert f"{order['eta_minutes']} minutes" in order["status_note"]
     assert (await ok(url, token, "view_cart"))["items"] == []
     assert (await ok(url, token, "track_order"))["order_id"] == order["order_id"]
 
     cancelled = await ok(url, token, "cancel_order", order_id=order["order_id"])
     assert cancelled["status"] == "CANCELLED" and not cancelled["cancellable"]
+    assert cancelled["status_note"] is None
     await refused(url, token, "cancel_order", "NOT_CANCELLABLE", order_id=order["order_id"])
 
 
@@ -145,6 +156,22 @@ async def test_changing_the_profile_voids_the_id(url, new_token, sessions, serve
         )
         (await session.get_one(User, cart_owner)).diet = "veg"
     await refused(url, token, "place_order", "DIET_BLOCKED", confirmation_id=confirmation)
+
+
+async def test_a_new_budget_turns_an_ignored_limit_back_on(new_token, server_url):
+    headers = {"Authorization": f"Bearer {await new_token(default_budget=100)}"}
+    async with httpx.AsyncClient(base_url=server_url, headers=headers) as api:
+        add = {"dish_id": CHICKEN, "quantity": 1, "mode": "set"}
+        ignored = await api.post("/api/cart/items", json={**add, "max_total": 1_000_000})
+        assert ignored.status_code == 200
+        await api.patch("/api/profile", json={"default_budget": 100})  # saved unchanged
+        assert (await api.get("/api/cart")).json()["limits"]["max_total"] == 1_000_000
+        await api.patch("/api/profile", json={"default_budget": 50})
+        more = await api.post("/api/cart/items", json={**add, "quantity": 2})
+        assert more.json()["code"] == "LIMIT_EXCEEDED"
+
+        await api.post("/api/cart/items", json={**add, "quantity": 2, "max_total": 1_000_000})
+        assert (await api.delete("/api/cart/limit")).json()["limits"]["max_total"] is None
 
 
 async def test_a_restaurant_closing_after_preview_blocks_the_order(url, new_token, sessions):
@@ -292,6 +319,36 @@ async def test_orders_are_private(url, new_token):
     await refused(url, other, "track_order", "NOT_FOUND")
 
 
+async def test_the_usual_is_what_they_order_most_where_they_order_most(url, new_token, sessions):
+    token = await new_token()
+    await refused(url, token, "track_order", "NOT_FOUND", usual=True)
+    for _ in range(2):
+        await buy(url, token, DOSA, 2)
+    await buy(url, token, CHICKEN)
+    for _ in range(3):  # these would make R007 the favourite
+        order = await buy(url, token, RASMALAI)
+        await ok(url, token, "cancel_order", order_id=order["order_id"])
+    latest = await buy(url, token, RASMALAI)
+
+    async def usual(**about):
+        order = await ok(url, token, "track_order", usual=True, **about)
+        return [(item["dish_id"], item["quantity"]) for item in order["items"]]
+
+    assert await usual() == [(DOSA, 2)]
+    assert await usual(query="masala dosas") == [(DOSA, 2)]
+    assert await usual(query="chettinad") == [(CHICKEN, 1)]
+    assert await usual(query="Dosa Junction") == [(RASMALAI, 1)]  # a restaurant
+    await refused(url, token, "track_order", "NOT_FOUND", usual=True, query="pizza")
+    assert (await ok(url, token, "track_order"))["order_id"] == latest["order_id"]
+
+    # Nobody else's orders, and none from a city they have left.
+    await refused(url, await new_token(), "track_order", "NOT_FOUND", usual=True)
+    async with sessions() as session, session.begin():
+        owner = select(Order.user_id).where(Order.id == latest["order_id"]).scalar_subquery()
+        await session.execute(update(User).where(User.id == owner).values(city="Pune"))
+    await refused(url, token, "track_order", "NOT_FOUND", usual=True)
+
+
 async def test_no_description_reaches_any_tool_output(url, new_token, sessions):
     async with sessions() as session:
         injected = list(
@@ -323,3 +380,11 @@ async def test_internal_errors_are_not_leaked(url, new_token, monkeypatch):
     monkeypatch.setattr("app.core.cart.view_cart", broken)
     error = await refused(url, await new_token(), "view_cart", "INTERNAL_ERROR")
     assert "SELECT" not in error
+
+
+async def test_the_cart_lists_dishes_in_the_order_they_were_added(url, new_token):
+    token = await new_token()
+    for dish_id in (UPMA, DOSA, CHICKEN):
+        await ok(url, token, "add_to_cart", dish_id=dish_id)
+    cart = await ok(url, token, "add_to_cart", dish_id=UPMA)  # one more keeps its place
+    assert [item["dish_id"] for item in cart["items"]] == [UPMA, DOSA, CHICKEN]

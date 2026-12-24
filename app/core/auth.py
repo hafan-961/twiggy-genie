@@ -7,12 +7,12 @@ from datetime import UTC, datetime, timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import catalog, geo, rules
 from app.core.errors import AppError
-from app.db.models import Token, User
+from app.db.models import Cart, Token, User
 
 _hasher = PasswordHasher()
 _DUMMY_HASH = _hasher.hash(secrets.token_urlsafe(16))
@@ -107,6 +107,13 @@ async def update_profile(session: AsyncSession, user: User, changes: dict) -> Us
         if city != user.city:
             user.city = city
             user.lat, user.lng = await catalog.city_centre(session, city)
+    if "default_budget" in changes and changes["default_budget"] != user.default_budget:
+        # A new budget counts at once, also for a cart where the old limit was ignored.
+        await session.execute(
+            update(Cart)
+            .where(Cart.user_id == user.id, Cart.max_total.is_not(None))
+            .values(max_total=None, version=Cart.version + 1)
+        )
     for field in ("allergens", "address", "lat", "lng", "default_budget"):
         if field in changes:
             setattr(user, field, changes[field])

@@ -1,0 +1,249 @@
+/* The conversation, with the message box below it. */
+@layer components {
+  .chat {
+    @apply flex min-h-0 flex-1 flex-col;
+    &[hidden] {
+      display: none;
+    }
+
+    & .scroll {
+      @apply relative min-h-0 flex-1 overflow-y-auto overscroll-contain;
+      scroll-padding-block: 12px;
+      mask-image: linear-gradient(#0000, #000 12px); /* nothing is cut off mid-letter */
+      &:focus-visible {
+        outline-offset: -3px;
+        @media (pointer: coarse) {
+          outline: none; /* it gets the focus after every message */
+        }
+      }
+    }
+    & .compose {
+      @apply flex-none overflow-hidden pt-1.5 pb-3; /* with room for the ring around the box */
+    }
+    /* Where a scroll bar takes up room, the message box gives way as well. */
+    & .scroll,
+    & .compose {
+      scrollbar-gutter: stable both-edges;
+    }
+    & .box,
+    & .under {
+      width: min(100% - 2 * var(--side), 860px);
+      margin-inline: auto;
+    }
+
+    /* --- before anything is said: one question, the box, and a few dishes --- */
+    &.empty {
+      @apply overflow-y-auto;
+      scrollbar-gutter: stable both-edges;
+      & .scroll,
+      & .compose {
+        @apply flex-none overflow-visible mask-none pb-0;
+        scrollbar-gutter: auto;
+      }
+      & .box {
+        max-width: 740px;
+      }
+      & .picks {
+        margin-top: clamp(24px, 5vh, 56px);
+      }
+    }
+    & .question {
+      @apply mx-auto text-center font-[710] text-balance;
+      width: calc(100% - 2 * var(--side));
+      padding: clamp(20px, 5vh, 60px) 0 clamp(12px, 2.2vh, 22px);
+      font-size: clamp(34px, 5cqw, 62px);
+      line-height: 1.06;
+      font-stretch: 106%;
+      letter-spacing: -0.032em;
+    }
+    & .ideas {
+      @apply mx-auto mt-3.5 flex flex-wrap justify-center gap-2.5;
+      width: calc(100% - 2 * var(--side));
+    }
+    & .promise {
+      @apply py-6 text-center text-[15.500px] leading-5 text-smoke;
+    }
+
+    /* --- what was said --- */
+    & .lane {
+      @apply flex flex-col gap-7 pt-3 pb-6;
+    }
+    & .me {
+      @apply max-w-[min(680px,85%)] self-end rounded-[20px] rounded-br-[4px] bg-beet-tint px-[18px] pt-2.5 pb-2 text-[17px] font-[540] wrap-anywhere whitespace-pre-wrap;
+    }
+    & .said {
+      @apply font-[540] text-pretty wrap-anywhere whitespace-pre-line;
+      max-width: 720px;
+      font-size: clamp(19px, 1.9cqw, 23px);
+      line-height: 1.36;
+      letter-spacing: -0.01em;
+    }
+    & .answer {
+      @apply grid gap-3;
+      & > .dishes,
+      & > .one,
+      & > .places {
+        @apply my-2;
+      }
+      & .answers {
+        @apply mt-1 flex flex-wrap gap-2.5;
+        & .btn {
+          @apply min-w-[92px];
+        }
+      }
+      & .notice {
+        @apply max-w-[640px];
+      }
+    }
+    & .did + .answer {
+      @apply mt-2;
+    }
+    & .updates {
+      @apply grid gap-1.5 text-[17px];
+      & time {
+        @apply ml-1.5 text-[15px] whitespace-nowrap text-smoke;
+      }
+    }
+
+    /* --- what Genie did --- */
+    & .did {
+      @apply flex items-start gap-2;
+      & .logo {
+        @apply mt-2;
+      }
+      & > :last-child {
+        @apply min-w-0;
+      }
+    }
+    & .trace {
+      @apply flex min-h-11 w-fit items-center gap-1.5 text-[15px] leading-5 text-smoke;
+      & .icon {
+        @apply flex-none;
+      }
+    }
+    & [open] > .trace .icon:last-child {
+      transform: rotate(180deg);
+    }
+    & .steps {
+      @apply mb-2 ml-[7px] pl-4 text-[15px] leading-5 wrap-anywhere;
+      border-left: 2px solid var(--color-line);
+      & li {
+        @apply py-[5px];
+      }
+      & code {
+        @apply block text-[13px] leading-[18px] text-smoke;
+      }
+    }
+
+    /* --- the message box --- */
+    & .box {
+      --row: 46px; /* one line of text, and as high as every button */
+      @apply flex items-end gap-2 bg-white p-1.5 pl-[18px] text-[17px] leading-6;
+      border: 1.5px solid var(--color-edge);
+      border-radius: 30px; /* round with one line, and still a box with five */
+      &.live,
+      &:has(textarea:focus-visible) {
+        border-color: var(--color-beet);
+      }
+      &:has(textarea:focus-visible) {
+        outline: 4px solid rgb(142 16 71 / 0.14);
+      }
+      & > .btn {
+        @apply flex-none px-4;
+        min-height: var(--row);
+        & .wave {
+          height: auto; /* a small one, next to "Stop" */
+        }
+      }
+      & > .icon-btn {
+        width: var(--row);
+        height: var(--row);
+      }
+      /* Not on a phone: there a hover stays after the tap, as if the microphone were still on. */
+      @media (hover: hover) {
+        &:hover {
+          border-color: var(--color-beet);
+        }
+        & > .icon-btn:hover,
+        & > .lang:hover {
+          background: rgb(142 16 71 / 0.12);
+          color: var(--color-beet);
+        }
+      }
+      & [aria-disabled='true'] {
+        cursor: default;
+      }
+      & > .line {
+        @apply h-7 w-px flex-none;
+        margin-bottom: calc((var(--row) - 28px) / 2);
+        background: var(--color-line);
+      }
+    }
+    & .write {
+      @apply grid min-w-0 flex-1;
+      &::after {
+        content: attr(data-text) ' ';
+        visibility: hidden;
+      }
+      &::after,
+      & textarea {
+        @apply resize-none overflow-hidden wrap-anywhere whitespace-pre-wrap;
+        grid-area: 1 / 1;
+        padding-block: calc((var(--row) - 24px) / 2);
+        max-height: calc(var(--row) + 4 * 24px); /* five lines */
+      }
+      & textarea {
+        @apply overflow-y-auto outline-none;
+        &::placeholder {
+          @apply overflow-hidden text-ellipsis whitespace-nowrap;
+        }
+      }
+    }
+    & .send {
+      @apply grid flex-none place-items-center rounded-full bg-beet text-white;
+      width: var(--row);
+      height: var(--row);
+      &:hover {
+        @apply bg-beet-dark;
+      }
+      &:active {
+        @apply bg-beet-deep;
+      }
+    }
+    & .lang {
+      @apply relative flex flex-none items-center gap-[3px] rounded-full px-2.5 text-[15px] font-[560] text-smoke;
+      height: var(--row);
+      &:has(:focus-visible) {
+        outline: 3px solid var(--color-beet);
+      }
+      /* The browser's own list opens on top of the two letters. */
+      & select {
+        @apply absolute inset-0 opacity-0;
+      }
+    }
+    & .wave {
+      @apply flex flex-none items-center gap-[3px];
+      height: var(--row);
+      & i {
+        @apply w-[3.5px] rounded-[2px];
+        background: var(--color-beet);
+      }
+    }
+    & .under {
+      @apply pt-2;
+    }
+
+    @media (min-width: 900px) {
+      & .compose {
+        @apply pb-5;
+      }
+      & .box {
+        --row: 48px;
+        @apply gap-3 pl-[26px];
+      }
+      & .lane {
+        @apply gap-9;
+      }
+    }
+  }
+}

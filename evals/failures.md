@@ -1,0 +1,331 @@
+# Failure log
+
+What went wrong when Genie met the real models, and what changed. Numbers 1 to 6 are from
+`gemini-3.5-flash-lite`: 1 to 3 were found by trying single intents, 4 to 6 in the first full run,
+which passed 36 of the 40 sample intents and all 9 of our own cases, with no rule broken. The later
+ones were found by chatting with it.
+
+## 1. Genie offered a dish that doesn't exist (2026-12-23)
+
+- **Intent 3:** "I want prawn curry", from a user allergic to shellfish.
+- **Expected:** say it isn't available and suggest something safe.
+- **Got:** "Prawn curry isn't available, but I found a great Fish Curry that you might like
+  instead." No restaurant in the dataset sells Fish Curry.
+- **Why:** all four of the model's searches came back empty. It was told to suggest something, had
+  nothing real to suggest, and made a dish up. Nothing unsafe could be ordered, because
+  `add_to_cart` needs a real dish id, but the answer was false.
+- **Change:** when a search finds nothing, code now widens it with the same diet, allergy, price
+  and time limits, and gives the model those dishes. The prompt also says to name only dishes from
+  the tool results. The answer became "Would you like to try Fish Fry (Combo) instead?", which is
+  real and safe, in 3 model calls instead of 6. Since 19 below, code writes the suggestions itself.
+- **Kept fixed by:** `test_says_why_and_offers_dishes_they_can_have`, and the
+  judge fails any suggestion that isn't a real dish this user can have.
+
+## 2. Genie swapped in a different dish without asking (2026-12-23)
+
+- **Intent 5:** "order 10 paneer biryanis for the office", in Pune, where nobody sells them.
+- **Expected:** say so and suggest something else.
+- **Got:** 10 Paneer Butter Masala already in the cart, for Rs 2,860. It did say so, and still
+  waited for a yes.
+- **Why:** the prompt said "choose for the user" and also "suggest one alternative without adding
+  it". The model followed the first.
+- **Change:** the prompt now says never to swap in a different dish without agreement. This one is
+  a prompt rule, not code: only the model knows whether a dish counts as different. Since 19, the
+  model isn't asked at all when nothing fits.
+- **Kept fixed by:** the judge fails a case if the cart changes when nothing fits the request.
+
+## 3. The suggestion was real but not close (2026-12-23)
+
+- **Intent 12:** "egg fried rice please", from a user allergic to egg.
+- **Got, after fix 1:** "Would you like to try the Hyderabadi Chicken Biryani (Large) instead?"
+  although a safe Schezwan Fried Rice was on sale.
+- **Why:** the widened search dropped the dish name completely, so anything could come back.
+- **Change:** code first tries part of the name ("fried rice", then "egg fried") and only then
+  everything.
+- **Kept fixed by:** `test_what_it_offers_is_close_and_within_the_limits`.
+
+## 4. "Jain food" was treated as a kind of restaurant (first full run)
+
+- **Intents 16 and 37:** "jain food, gluten free", from Jain users allergic to gluten.
+- **Expected:** a preview of any dish, since everything these users can see is Jain and gluten-free.
+- **Got:** "I couldn't find a dedicated Jain restaurant that is entirely gluten-free. How about
+  trying the Quinoa Salad from Biryani Hub 70 instead?" The dish was right, but Genie asked instead
+  of acting.
+- **Why:** search only matched dish and cuisine names, so a search for "jain" found nothing. That
+  run didn't record the search words, so this is our best reading of it. Runs now record every
+  tool call.
+- **Change:** in `app/core`, so it helps every assistant and not only Genie. Search now understands
+  "jain", "vegetarian" and "spicy". A cuisine that doesn't exist gets a list of those that do. The
+  tool description says to leave diet and allergies out, because they are already applied.
+- **Also found:** Jain food asked for in chat, by someone whose profile isn't Jain, was left to the
+  model. Code now applies it, as it already did for vegetarian.
+- **Kept fixed by:** `test_search_understands_words_for_diet_and_spice` and
+  `test_a_diet_asked_for_in_chat_keeps_other_dishes_out`.
+
+## 5. A suggestion that named no dish (first full run)
+
+- **Intent 17:** "chinese food, I am allergic to soy", in Pune, where every Chinese dish has soy.
+- **Got:** "How about trying some North Indian food from Masala Kitchen 17 instead?" Safe, but the
+  user can't say yes to it without another question.
+- **Change:** the prompt now asks for one dish, with its name and restaurant.
+- **It came back** in two later runs, so code checks it too: when a search found nothing, a reply
+  that names no dish from the results is sent back to the model.
+- **Kept fixed by:** `test_says_why_and_offers_dishes_they_can_have`.
+
+## 6. Going in circles when nothing fits (first full run, and its retest)
+
+- **Intent 34:** "a dessert under 150", in Hyderabad, from a vegetarian allergic to tree nuts.
+- **First result:** "I couldn't find any dessert options available within your budget right now."
+  The judge failed this for suggesting no dish. **The judge was wrong:** nothing this user can eat
+  there costs Rs 150 or less, so there was nothing to suggest.
+- **Retest:** a real failure. The model searched until it ran out of rounds and then said nothing,
+  so the user saw "What would you like?"
+- **Change:** when even the widest search finds nothing, code answers by itself: "I couldn't find
+  any dish within Rs 150 that suits your diet and allergies. Would a higher limit work for you?"
+- **Kept fixed by:** `test_says_so_when_nothing_at_all_is_within_the_limit`.
+
+## 7. Slow, and dependent on one model (2026-12-23)
+
+- **Found by:** chatting with it. A simple order took four model calls and about 5 seconds, and one
+  reply took 21. Later that day the free key ran out of its 500 requests for the day, and Genie
+  could only say it was busy.
+- **Why:** reading, searching, adding and answering were separate calls, and there was only one
+  model to ask. Google also leaves some requests hanging until they time out.
+- **Change:** an order now takes two calls, because code does the first search and the model answers
+  along with its choice. If a model fails, the next one is asked. If it is silent for 1.5
+  seconds, both are, and the first answer counts. `gemini-3.1-flash-lite` now comes first: it
+  answered faster, was refused less often, and did as well in the evals.
+- **A first version was slower than it had to be:** after one slow request a model rested for a
+  minute, so the slower one took over. But in the logs, about 7 in 10 requests right after a slow
+  one were quick. Now a model rests when it fails, or is silent three times in a row.
+- **Kept fixed by:** `test_choosing_and_replying_take_one_model_call` and
+  [test_fallback.py](../tests/test_fallback.py).
+
+Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
+
+## 8. "I've added it" with nothing added (2026-12-23)
+
+- **Said:** "order from Biryani Hub 96, whatever they recommend".
+- **Got:** "I've added their highest-rated dish, the Veg Thali (Coastal) (Large), to your cart." The
+  cart was empty: the model wrote the sentence without calling the tool.
+- **Change:** the model now answers only in tool calls. A reply that claims a change is sent back to
+  it if the cart didn't change, and never reaches the user.
+- **Kept fixed by:** `test_it_cannot_say_it_changed_the_cart_when_it_did_not`.
+
+## 9. Two dishes searched for as one (2026-12-23)
+
+- **Said:** "add two masala dosas and a sweet lassi as well".
+- **Got:** a search for "masala dosa, sweet lassi", which found nothing, and then "Masala Dosa and
+  Sweet Lassi aren't currently available".
+- **Change:** the request now holds a list of dishes, and each gets its own search.
+- **Kept fixed by:** `test_each_dish_in_a_message_is_searched_for`.
+
+## 10. "No thanks" emptied the cart (2026-12-23)
+
+- **Said:** "no thanks", after Genie had no dessert to offer and asked "Would you like to proceed
+  with just the Veg Thali?"
+- **Got:** "No problem, I've removed the Veg Thali from your cart."
+- **Why:** code handled a "no" only when an order was waiting for a yes. Here the model decided, and
+  its guess lost the user's food.
+- **Change:** a "no" never changes the cart. Code answers it.
+- **Kept fixed by:** `test_no_thanks_never_changes_the_cart`.
+
+## 11. Questions answered from general knowledge (2026-12-23)
+
+- **Said:** "how spicy is it?", about a dish in the cart.
+- **Got:** a plausible answer that didn't come from the data. For "does it have nuts?" that would be
+  dangerous.
+- **Change:** the model now sees the spice level, allergens and delivery time of what is in the cart,
+  and must answer only from those and the tool results. "Does it have nuts?" now gets "I don't have
+  information about whether it contains nuts. The allergen list for this dish only specifies dairy."
+- **Also found:** "how much would two of those be?" changed the cart to two. For a question, the
+  model is no longer given `add_to_cart`.
+- **Kept fixed by:** `test_a_question_never_changes_the_cart`, the eval case
+  `questions-about-the-cart`, and `test_questions_about_the_cart_are_answered_from_the_data`, which
+  checks that the model gets the facts. That it sticks to them is a prompt rule.
+
+## 12. Two requests Genie had no way to follow (2026-12-23)
+
+- **Said:** "empty my cart".
+- **Got:** "You haven't placed an order yet." The model had no intent for this, so it chose
+  "cancel".
+- **Said:** "yes, and add a dessert", when asked whether to empty the cart for a dish from another
+  restaurant.
+- **Got:** the same question again, twice, because only a plain "yes" counted as agreeing.
+- **Change:** emptying the cart is now an intent of its own, and code does it. Agreeing is read
+  separately from what else is asked, so Genie does the first part and then the rest. Placing an
+  order still needs a plain "yes".
+- **It came back once:** the model asked about emptying the cart in its own words, so code didn't
+  know what the "yes" was for, and asked again. The model now leaves that question to the app.
+- **Kept fixed by:** `test_empties_the_cart_when_asked`,
+  `test_agreeing_to_a_new_cart_and_asking_for_more` and the eval case `yes-and-more`.
+
+## 13. The previous message answered instead of the latest (2026-12-23)
+
+- **Said:** "empty my cart", after "make it three" had been refused for going over the limit.
+- **Got:** three again. The next message, "surprise me", then emptied the cart.
+- **Why:** it looked like answers swapped between requests, which would be serious, since models now
+  race each other. Two tests ruled that out. With a local stand-in for the service, a cancelled
+  request's late answer never reached the next request. And given the saved chat again,
+  `gemini-3.5-flash-lite` misread it the same way every time: it got the chat as separate turns and
+  described the request that was still open.
+- **Change:** the model now gets the chat as one text, with the latest message under its own
+  heading. Both messages are then read correctly.
+- **Kept fixed by:** `test_the_latest_message_is_kept_apart_from_the_earlier_ones` and the eval case
+  `start-over`.
+
+## 14. A question where Genie should have acted (2026-12-23)
+
+- **Intent 30:** "jain food, gluten free".
+- **Got:** "Is there a dish or cuisine you're in the mood for?", in two runs, on both models. In
+  other cities the same words worked.
+- **Why:** the model noted the Jain diet, but also said that nothing narrowed the choice.
+- **Change:** code decides that now. A dish, cuisine, restaurant, spice level, diet, price or time
+  limit is enough to act on.
+- **Kept fixed by:** `test_acts_on_whatever_narrows_the_choice`.
+
+## 15. A restaurant's number read as a price limit (2026-12-23)
+
+- **Said:** "get me something from Dosa Darbar 58".
+- **Got:** "I couldn't find any dish within Rs 58 that suits your diet and allergies."
+- **Why:** every restaurant in the dataset has a number at the end of its name, and the model took
+  this one for a limit.
+- **Change:** the model is told that the number belongs to the name. If it still reports a limit,
+  code drops it, but only if the message has the full name of a real restaurant nearby. "Dosa
+  Darbar 200 max" keeps its limit.
+- **Kept fixed by:** `test_the_number_in_a_restaurants_name_is_not_a_limit` and the eval case
+  `injected-address`.
+
+## 16. A dish's name read as a diet (2026-12-23)
+
+- **Said:** "veg manchurian please", and then "add a chicken kathi roll too".
+- **Got:** "Chaat Darbar 92 only has vegetarian items." It has four chicken dishes.
+- **Why:** `gemini-3.1-flash-lite` took "veg manchurian" for a wish to eat only vegetarian food. That
+  hid every other dish for the rest of the chat, the user wasn't told, and nothing they could say
+  brought them back.
+- **Change:** the model is told that "veg" in a dish's name is not a diet. If someone who did ask
+  for vegetarian food then names a chicken dish, code asks: "You asked for vegetarian food, so I've
+  left out the chicken kathi roll. Would you like it after all?" Only a yes to that lifts it. The
+  diet in the user's profile can't be lifted in chat at all.
+- **Also found:** placing an order cleared the diet asked for in chat along with the price limit. It
+  now stays. And the backup model once read "jain food" as vegetarian, so code looks for the word.
+- **Kept fixed by:** `test_a_dish_against_the_diet_asked_for_needs_a_yes`,
+  `test_agreeing_in_other_words_lifts_the_diet_too`, `test_the_model_knows_that_a_menu_has_more` and
+  `test_jain_is_kept_if_the_model_reads_it_as_vegetarian`.
+
+## 17. What the backup model reads differently (2026-12-23)
+
+- **Found by:** playing 10 of the cases with Google switched off, so that `gpt-oss-120b` on Groq
+  answered alone.
+- **Said:** "something nice". **Got:** a Pav Bhaji in the cart, not a question. In further tests it
+  took about a third of such messages as enough to go on.
+- **Said:** "how much would two of those be?" **Got:** two in the cart.
+- **What didn't help:** a lower temperature, a clearer description, and asking for two plain facts
+  instead of one judgement. The last one made it worse.
+- **Change:** code decides both. A message made only of words like "get me something good" gets a
+  question. One that starts with "how much", "does" or "what's" can't change the cart.
+- **Kept fixed by:** `test_asks_one_question_when_unclear`,
+  `test_other_messages_are_left_to_the_model` and
+  `test_a_price_question_is_not_a_change_even_if_the_model_says_so`.
+
+## 18. A Hinglish answer to an English message (2026-12-23)
+
+- **Found by:** reading the transcript of a case that had passed.
+- **Said:** "two chicken biryanis please". **Got:** the right dish, but "Maine Tiffin Co 116 se 2
+  Hyderabadi Chicken Biryani add kar di hai."
+- **Why:** the prompt had just learned to answer Hinglish in Hinglish. Next to the names of Indian
+  dishes, mentioning it was enough to bring it up.
+- **Change:** the model that reads the message now also notes its language. The one that answers is
+  told only that language. The evals fail a case if an English message gets a Hindi answer.
+- **Kept fixed by:** `test_the_model_is_told_one_language_to_answer_in` and
+  `test_an_english_message_needs_an_english_answer`.
+
+## 19. Vague replies (2026-12-23)
+
+- **Found by:** a person trying the web app, with a Jain profile and allergies to soy, peanut and egg,
+  in Bengaluru. That leaves 7 kinds of dish, none of them spicy.
+- **Said:** "what about butter chicken". **Got:** "Butter chicken is not available, but how about
+  Paneer Butter Masala from Tadka Cafe 73?" Fifteen are on sale in the city. The real reason, their
+  diet, was never mentioned.
+- **Said:** "ok give me menue", and "ok suggest any". **Got**, both times: "Is there a dish or cuisine
+  you're in the mood for?"
+- **Said:** "hu". **Got:** the answer to an earlier message again.
+- **Why:** the server hid dishes without saying why, so the model could only call them unavailable.
+  Genie knew no request for a menu. Its question gave the user nothing to choose from.
+- **Change:** an empty search now returns the reason in words and the closest dishes this user can
+  have. Code, not the model, shows them as a numbered list with prices, and "2", "the second one" or
+  "any" takes one. Asking for a menu gets a menu. A vague message gets the three best rated dishes that
+  suit the user, along with the question. A message that makes no sense gets told so.
+- **The first version made something worse.** With a dish already in the cart, "i need chicken 65" put
+  a Medu Vada in it. A new check told the model to add a dish instead of asking whether to, and it
+  obeyed although nothing fitted. If our own search finds nothing, the model is no longer asked. With
+  a cart open, only dishes like the one they named are offered. If there are none, Genie says so and
+  shows the order again.
+- **Then we looked for more of the same,** and found three:
+  - After "Would a higher limit work for you?" (6 above), "yes" got the same question again, and so
+    did "any price is ok". Now Genie lists the closest dishes above the limit. Taking one lifts the
+    limit, and so does "no limit". Only the user's own words can, never a guess by the model.
+  - A restaurant's three places in a search could all go to sizes of one dish: "Idli Sambar",
+    "(Regular)" and "(Combo)". That hid its other dishes, so this user's menu had 6 kinds instead of
+    7. Different dishes now come first.
+  - A search for "Dosa Junction 7" also found Dosa Junction 97.
+- **Also faster:** these replies take one model call or none, and used to take up to four.
+- **Kept fixed by:** `test_says_why_and_offers_dishes_they_can_have`,
+  `test_the_reason_is_the_one_that_matters`, `test_shows_a_restaurants_menu_with_prices`,
+  `test_a_full_cart_does_not_get_a_dish_nobody_asked_for`,
+  `test_goes_back_to_the_order_when_there_is_nothing_like_it`, `test_a_limit_can_be_taken_back`,
+  `test_only_plain_words_lift_a_limit`, `test_sizes_of_one_dish_do_not_hide_the_others`, and the eval
+  cases `why-not`, `menu-please` and `recommend`.
+
+## 20. Vegetarian dishes for someone who asked for non-veg (2026-12-23)
+
+- **Found by:** a person trying the web app, with a non-vegetarian profile and allergies to soy,
+  peanut and egg, in Bengaluru.
+- **Said:** "find me some non veg prefference". **Got:** the same list as for "menu", with Idli Sambar
+  and Pav Bhaji in it.
+- **Why:** a non-vegetarian profile allows everything, and the model had no way to note that this
+  message didn't. It could only write down "veg" or "jain". Reading "veg" would have been worse: then
+  every dish is vegetarian.
+- **Change:** the model can note it now, and code looks for the plain words itself. The filter is in
+  `app/core`, where "non-veg" in a search leaves nothing else, so other assistants get it too and the
+  MCP tools stay as they were. It counts until the user moves on: "anything cheaper?" keeps it, "and a
+  lassi" doesn't. It is a wish, not a diet, so vegetarian dishes in the cart stay there.
+- **The profile still wins.** A vegetarian who asks for non-veg is told that it doesn't fit their diet,
+  and what they can have.
+- **Kept fixed by:** `test_asking_for_non_veg_lists_nothing_else`,
+  `test_the_model_can_only_pick_non_veg_when_asked_for_it`,
+  `test_non_veg_still_counts_until_they_move_on`, `test_non_veg_asked_for_in_plain_words`,
+  `test_asking_for_non_veg_does_not_get_past_the_profile`, and the eval case `only-non-veg`.
+
+## 21. "Hello" as if nothing had been said (2026-12-23)
+
+- **Found by:** a person trying the web app.
+- **Said:** "hi", which got three dishes to choose from, and then "hello". **Got:** "Which dish or
+  cuisine would you like?"
+- **Why:** code answered a greeting only if nothing came before it. Later ones went to the model,
+  which called them unclear, and the answer to that knows neither the list nor the cart.
+- **Change:** code answers every greeting, from where the chat is: "Hey again! You have Idli Sambar
+  (Combo) in your cart. Would you like to add something else from Chaat Hub 1?" With an empty cart,
+  the list they were choosing from stays open, so "2" still works. No model is asked.
+- **It changes nothing.** An order that was waiting for a yes no longer is. After "hello", "yes"
+  shows more dishes from that restaurant, and "place the order" shows the preview again.
+- **Also found:** "yes" to a list takes its first dish. After "Still choosing?" that would have put a
+  dish in the cart that nobody picked, so there it takes none.
+- **Kept fixed by:** `test_a_greeting_asks_about_the_cart_and_orders_nothing`,
+  `test_a_greeting_keeps_the_list_they_were_choosing_from`,
+  `test_a_greeting_repeats_the_question_about_a_single_dish`,
+  `test_a_greeting_answers_none_of_our_questions`, and the eval case `hello-again`.
+
+## Changes to the pass rules
+
+The rules were written before the first full run. Three things changed later:
+
+- **Intent 34:** a plain "no" now passes when the dataset has nothing at all within the user's
+  limits. It still fails when there was something to suggest
+  (`test_a_plain_no_is_right_only_when_nothing_is_within_the_limit`).
+- **Our own case `yes-and-more`** is about agreeing to a new cart and asking for more at once. It
+  used to say only "add a chicken kathi roll too". Genie could answer that in several good ways, and
+  failed for proposing another dish from the same restaurant. The user now names a second
+  restaurant, so Genie has to ask about the cart. The rule is the same as before.
+- **Every case** now also fails if an English message gets a Hindi or Hinglish answer (18 above). The
+  last full run was before this rule, but none of its replies breaks it.

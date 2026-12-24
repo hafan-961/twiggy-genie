@@ -9,8 +9,21 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 AllergenList = Annotated[list[Annotated[str, Field(max_length=40)]], Field(max_length=20)]
-Rupees = Annotated[int, Field(gt=0, le=1_000_000)]
+MAX_RUPEES = 1_000_000  # more than any cart can cost
+Rupees = Annotated[int, Field(gt=0, le=MAX_RUPEES)]
 DishId = Annotated[str, Field(min_length=1, max_length=10)]
+
+# The dataset's cuisines, so assistants don't guess names that find nothing.
+CUISINES = (
+    "Biryani",
+    "Chinese",
+    "Desserts",
+    "Healthy",
+    "North Indian",
+    "Seafood",
+    "South Indian",
+    "Street Food",
+)
 
 
 class DishOut(BaseModel):
@@ -23,6 +36,10 @@ class DishOut(BaseModel):
     allergens: list[str] = Field(description="As labelled by the restaurant")
     rating: float
     prep_minutes: int
+    cuisine: str = Field(description="The restaurant's")
+    city: str
+    distance_km: float = Field(description="From your address to the restaurant")
+    closes_at: datetime | None = Field(None, description="When the restaurant stops taking orders")
     eta_minutes: int | None = Field(description="Empty if the restaurant can't deliver to you")
 
 
@@ -42,10 +59,25 @@ class RestaurantHit(RestaurantInfo):
     matching_dishes: list[DishOut]
 
 
+class DishAtPlace(DishOut):
+    restaurant_id: str
+    restaurant_name: str
+
+
+class Suggestion(DishAtPlace):
+    similar: bool = Field(description="Like what was asked for. If not, it's just well rated")
+    over_limit: bool = Field(
+        description="Costs more or takes longer than was asked, because nothing within that suits "
+        "you. Get the user's agreement first"
+    )
+
+
 class SearchFilters(BaseModel):
     query: str | None = Field(None, description="Dish or restaurant name")
     cuisine: str | None = None
     veg_only: bool = False
+    jain_only: bool = False
+    nonveg_only: bool = Field(False, description="The word non-veg in query does the same")
     max_price: int | None = Field(None, gt=0, description="Per dish, rupees")
     min_rating: float | None = Field(None, ge=0, le=5, description="Restaurant rating")
     max_eta_minutes: int | None = Field(None, gt=0)
@@ -55,9 +87,26 @@ class SearchFilters(BaseModel):
     limit: int = Field(10, ge=1, le=30)
 
 
+# closed: that restaurant is. unsuitable: it breaks your diet or allergies. limits: it's here, but
+# not for this price, time or spice. unavailable: no open restaurant in your city has it.
+NoMatch = Literal["closed", "unsuitable", "limits", "unavailable"]
+
+
+class ClosedPlace(BaseModel):
+    id: str
+    name: str
+    cuisine: str
+    rating: float
+    dish: str = Field(description="One of its dishes that suits you")
+    opens_at: datetime | None = Field(description="Empty if it isn't known when it opens again")
+
+
 class SearchResult(BaseModel):
     restaurants: list[RestaurantHit]
-    note: str | None = None
+    reason: NoMatch | None = Field(None, description="If nothing matches: why")
+    note: str | None = Field(None, description="The reason in words, to tell the user")
+    instead: list[Suggestion] = Field([], description="If nothing matches: dishes that suit you")
+    closed: list[ClosedPlace] = Field([], description="Not taking orders now")
     warnings: list[str] = []
 
 
@@ -86,6 +135,7 @@ class CartLine(BaseModel):
     price: int
     line_total: int
     veg_type: str
+    jain_friendly: bool
     spice_level: int
     allergens: list[str]
 
@@ -145,8 +195,11 @@ class OrderView(BaseModel):
     items: list[OrderLine]
     total: int
     address: str
-    eta_minutes: int
+    eta_minutes: int = Field(description="Delivery estimate to tell the user")
     placed_at: datetime
     timeline: list[StatusChange]
-    seconds_to_delivery: int = Field(description="Simulator time left; 0 once delivered")
+    seconds_to_delivery: int = Field(
+        description="Time left on the sped-up demo clock, not the delivery estimate"
+    )
+    status_note: str | None = Field(description="Explains the demo clock; empty once cancelled")
     cancellable: bool

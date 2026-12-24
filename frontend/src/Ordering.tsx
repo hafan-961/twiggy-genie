@@ -1,0 +1,318 @@
+// The ordering screen: the chat or a page to browse, and next to it the bill, once there is one. On
+// a phone the bill is a bar at the bottom that opens.
+import { useEffect, useRef, useState } from 'react'
+import { ApiError, problemOf } from './api.ts'
+import Bill, { type BillProps } from './bill/Bill.tsx'
+import BillBar from './bill/BillBar.tsx'
+import MoreFrom from './bill/MoreFrom.tsx'
+import Chat from './chat/Chat.tsx'
+import type { Said, Shop } from './food/Buy.tsx'
+import { NOTHING_CHOSEN } from './food/choose.ts'
+import DishesPage from './food/DishesPage.tsx'
+import DishPage from './food/DishPage.tsx'
+import { RestaurantPage, RestaurantsPage } from './food/RestaurantsPage.tsx'
+import Header from './Header.tsx'
+import { Button, Dialog, Notice } from './parts.tsx'
+import { asLabelled } from './start/food.ts'
+import ProfilePanel, { type ProfileField } from './start/ProfilePanel.tsx'
+import type { CartChange, Dish, Problem, Profile } from './types.ts'
+import { NO_LIMIT, useCart } from './useCart.ts'
+import { forgetChat, useChat } from './useChat.ts'
+import { useDishes } from './useDishes.ts'
+import { useOrder } from './useOrder.ts'
+import { goToGenie, useRoute } from './useRoute.ts'
+import { useWide } from './useWide.ts'
+import { news, rupees } from './words.ts'
+
+type Props = {
+  profile: Profile
+  onSaved: (profile: Profile) => void
+  onLogOut: () => void
+}
+
+const focus = (what: string) =>
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(what)?.focus())
+
+/** A question or a problem on top of the page, so that it is seen wherever that has scrolled to. */
+type Popup = Problem & { yes?: { label: string; go: () => void }; no: string }
+
+export default function Ordering({ profile, onSaved, onLogOut }: Props) {
+  const wide = useWide()
+  const cart = useCart()
+  const following = useOrder()
+  const [billOpen, setBillOpen] = useState(false) // on a phone
+  const [editing, setEditing] = useState<ProfileField | null>(null)
+  const [popup, setPopup] = useState<Popup | null>(null)
+  const [browsing, setBrowsing] = useState(NOTHING_CHOSEN)
+  const [page, ...rest] = useRoute()
+
+  const chat = useChat({
+    user: profile.email,
+    onCart: cart.reload,
+    onOrder: following.follow,
+    onDone({ quiet, waiting, ordered, failed }) {
+      if (waiting) {
+        setBillOpen(true) // Genie needs a yes
+        setPanel('open')
+      }
+      if (!waiting && quiet && !ordered) {
+        setBillOpen(false) // the chat says why not
+        goToGenie()
+      }
+      if (failed) following.find() // the order may have been placed all the same
+    },
+  })
+
+  // The chat tells each new step of an order, and so does a screen reader.
+  const { order } = following
+  const { hear } = chat
+  const [update, setUpdate] = useState('')
+  const told = useRef('')
+  useEffect(() => {
+    if (!order) return
+    hear(order)
+    const step = `${order.order_id} ${order.status}`
+    if (told.current.startsWith(`${order.order_id} `) && told.current !== step) {
+      setUpdate(news(order.status, order.restaurant_name, order.order_id))
+    }
+    told.current = step
+  }, [order, hear])
+
+  // Another assistant may have changed something meanwhile.
+  const { reload } = cart
+  const { find } = following
+  useEffect(() => {
+    const look = () => {
+      if (document.visibilityState !== 'visible') return
+      reload()
+      find()
+    }
+    document.addEventListener('visibilitychange', look)
+    return () => document.removeEventListener('visibilitychange', look)
+  }, [reload, find])
+
+  const items = cart.view?.items ?? []
+  const avoid = [
+    ...new Set([
+      ...profile.allergens,
+      ...[...(cart.view?.limits.allergens ?? []), ...chat.avoid].map(asLabelled),
+    ]),
+  ]
+  const food = useDishes(avoid, [profile.diet, profile.city, profile.address].join())
+
+  // The bill next to the page opens by itself for the first dish, and closes when there is nothing
+  // left on it. Until then it stays as you put it.
+  const [panel, setPanel] = useState<'auto' | 'open' | 'closed'>('auto')
+  const inUse = items.length > 0 || following.id !== null || cart.problem !== ''
+  const [wasInUse, setWasInUse] = useState(inUse)
+  if (wasInUse !== inUse) {
+    setWasInUse(inUse)
+    setPanel('auto')
+  }
+  // The button that took the last dish off is gone with the bill.
+  useEffect(() => {
+    if (!inUse && document.activeElement === document.body) focus('.show-cart')
+  }, [inUse])
+  const showsBill = wide && (panel === 'auto' ? inUse : panel === 'open')
+
+  const ignored = cart.view?.limits.ignored
+
+  // The limit's refusal is a pop-up. It has a way on, so it is no error.
+  async function change(body: CartChange) {
+    chat.cartChanged()
+    try {
+      await cart.change(body)
+    } catch (error) {
+      if (!(error instanceof ApiError && error.code === 'LIMIT_EXCEEDED')) throw error
+      setPopup({
+        ...problemOf(error),
+        yes: {
+          label: 'Ignore limit this time',
+          // Anything else it now runs into is shown by the cart, as the server has it.
+          go: () => change({ ...body, max_total: NO_LIMIT }).catch(cart.reload),
+        },
+        no: 'Keep my limit',
+      })
+    }
+  }
+  const [adding, setAdding] = useState('')
+  async function add(dish: Dish, said?: Said, replace = false) {
+    setAdding(dish.id)
+    try {
+      await change({
+        dish_id: dish.id,
+        quantity: said?.quantity ?? 1,
+        replace_cart: replace,
+        exclude_allergens: said?.exclude_allergens ?? chat.avoid,
+        // A list from "under ₹200" must not bring back a limit they chose to ignore.
+        max_total: ignored ? undefined : said?.max_total,
+      })
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'DIFFERENT_RESTAURANT') {
+        setPopup({
+          title: 'One order, one restaurant',
+          text: `Your cart is from ${cart.view?.restaurant_name ?? 'another restaurant'}. Start again with ${dish.name} from ${dish.restaurant_name}?`,
+          yes: { label: 'Start a new cart', go: () => add(dish, said, true) },
+          no: 'Keep mine',
+        })
+      } else setPopup({ ...problemOf(error), no: 'Close' })
+    }
+    setAdding('')
+  }
+  const shop: Shop = {
+    items,
+    locked: chat.settling,
+    adding,
+    add,
+    change: (dish_id, quantity) =>
+      void change({ dish_id, quantity }).catch((error) =>
+        setPopup({ ...problemOf(error), no: 'Close' }),
+      ),
+  }
+
+  const saved = (changed: Profile) => {
+    onSaved(changed)
+    chat.cartChanged() // the order was checked against the old profile
+    return cart.reload()
+  }
+
+  const limit = cart.view?.limits.max_total
+  const overLimit = !!limit && !!cart.view && cart.view.total > limit
+  const bill: BillProps = {
+    cart: cart.view,
+    problem: cart.problem,
+    onReload: cart.reload,
+    onQuantity: (dish_id, quantity) => change({ dish_id, quantity }),
+    onRestoreLimit: () => {
+      chat.cartChanged()
+      cart.restoreLimit()
+    },
+    waiting: chat.waiting,
+    busy: chat.busy,
+    settling: chat.settling,
+    // The same words as in the chat, and so the same checks: preview_order, then a yes.
+    onReview: () => chat.send(overLimit || ignored ? 'checkout, no limit' : 'checkout', { quiet: true }),
+    onConfirm: () => chat.send('yes', { quiet: true }),
+    onCancel: () => chat.send('no', { quiet: true }),
+    following,
+    onEdit: setEditing,
+  }
+  // The button you used is gone after either, so go on from the other side.
+  function showBill() {
+    setPanel('open')
+    focus('.side h2')
+  }
+  function hideBill() {
+    setPanel('closed')
+    focus('.show-cart')
+  }
+
+  const said = chat.messages.length > 0
+  return (
+    <div className={`app ${showsBill ? 'with' : ''} ${chat.waiting ? 'paying' : ''}`}>
+      <div className="talk">
+        <Header
+          page={page}
+          profile={profile}
+          avoid={avoid}
+          chatting={said}
+          onStartOver={() => {
+            chat.startOver()
+            // "Under ₹150" was said in the old chat, so it goes with it. An ignored limit stays off.
+            if (cart.view?.limits.max_total) cart.restoreLimit()
+          }}
+          onProfile={() => setEditing('diet')}
+          onSaved={saved}
+          cart={
+            wide && !showsBill
+              ? {
+                  label: items.length
+                    ? `Cart, ${rupees(cart.view?.total ?? 0)}`
+                    : following.id === null
+                      ? 'Cart'
+                      : 'Your order',
+                  onShow: showBill,
+                }
+              : null
+          }
+        />
+        <Chat
+          chat={chat}
+          shop={shop}
+          food={food}
+          profile={profile}
+          hasOrdered={following.hasOrdered}
+          hidden={['dishes', 'dish', 'restaurants'].includes(page)}
+        />
+        {page === 'dishes' && !rest[0] && (
+          <DishesPage food={food} shop={shop} browsing={browsing} onBrowse={setBrowsing} />
+        )}
+        {page === 'dishes' && rest[0] && (
+          <DishPage key={rest.join()} food={food} shop={shop} kind={rest[0]} by={rest[1]} />
+        )}
+        {page === 'dish' && <DishPage key={rest[0]} food={food} shop={shop} id={rest[0]} />}
+        {page === 'restaurants' && !rest[0] && <RestaurantsPage avoid={avoid} />}
+        {page === 'restaurants' && rest[0] && (
+          <RestaurantPage key={rest[0]} id={rest[0]} food={food} shop={shop} />
+        )}
+      </div>
+      {showsBill && (
+        <aside className="side" aria-label="Your bill">
+          <Bill
+            {...bill}
+            onHide={hideBill}
+            below={cart.view && <MoreFrom cart={cart.view} known={food.dishes ?? []} shop={shop} />}
+          />
+        </aside>
+      )}
+      {!wide && (
+        <BillBar
+          {...bill}
+          open={billOpen}
+          onOpen={() => setBillOpen(true)}
+          onClose={() => setBillOpen(false)}
+        />
+      )}
+      <Dialog
+        open={popup !== null}
+        onClose={() => setPopup(null)}
+        label={popup?.title ?? ''}
+        className="limit"
+      >
+        {popup && (
+          <Notice title={popup.title} text={popup.text}>
+            {popup.yes && (
+              <Button
+                onClick={() => {
+                  setPopup(null)
+                  popup.yes?.go()
+                }}
+              >
+                {popup.yes.label}
+              </Button>
+            )}
+            <Button kind="quiet" onClick={() => setPopup(null)}>
+              {popup.no}
+            </Button>
+          </Notice>
+        )}
+      </Dialog>
+      <ProfilePanel
+        profile={profile}
+        field={editing}
+        onClose={() => setEditing(null)}
+        onSaved={saved}
+        onLogOut={() => {
+          forgetChat()
+          onLogOut()
+        }}
+      />
+      <p className="sr-only" role="status">
+        {chat.announcement}
+      </p>
+      <p className="sr-only" role="status">
+        {update}
+      </p>
+    </div>
+  )
+}

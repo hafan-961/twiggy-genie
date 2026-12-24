@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import re
 import secrets
+from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
@@ -24,9 +26,10 @@ from app.core.catalog import diner_for
 from app.core.errors import AppError
 from app.core.schemas import OrderLine, OrderView, Preview, StatusChange
 from app.db.models import Cart, Confirmation, Order, OrderItem, Restaurant, User
-from app.db.session import Sessions
+from app.db.session import Sessions, read_only
 
 CONFIRMATION_TTL = timedelta(minutes=10)
+RECENT_ORDERS = 50  # enough to know what someone usually has
 LABEL_NOTE = "Allergen information is the restaurant's own labelling."
 
 
@@ -190,6 +193,11 @@ async def _order_view(session: AsyncSession, order: Order, step_seconds: int) ->
     )
     reached = simulator.timeline(order.placed_at, order.cancelled_at, now, step_seconds)
     status = reached[-1][0]
+    note = (
+        f"Demo: the status is simulated and sped up, reaching DELIVERED "
+        f"{simulator.clock_seconds(step_seconds)} seconds after ordering. "
+        f"The delivery estimate is {order.eta_minutes} minutes."
+    )
     return OrderView(
         order_id=order.id,
         status=status,
@@ -208,6 +216,7 @@ async def _order_view(session: AsyncSession, order: Order, step_seconds: int) ->
         if status == simulator.CANCELLED
         else simulator.seconds_to_delivery(order.placed_at, now, step_seconds),
         cancellable=status in simulator.CANCELLABLE,
+        status_note=None if status == simulator.CANCELLED else note,
     )
 
 
@@ -224,23 +233,72 @@ async def _own_order(
         query = query.with_for_update()
     order = await session.scalar(query)
     if order is None:
-        raise AppError("NOT_FOUND", "No such order.")
+        never = "You haven't placed an order yet."
+        raise AppError("NOT_FOUND", never if order_id is None else "No such order.")
     return order
 
 
-async def track_order(
-    sessions: Sessions, user_id: int, order_id: int | None = None, *, step_seconds: int = 60
-) -> OrderView:
-    async with sessions() as session:
-        return await _order_view(
-            session, await _own_order(session, user_id, order_id), step_seconds
+async def _usual_order(session: AsyncSession, user_id: int, query: str | None) -> Order:
+    """From the restaurant they order from most, the dishes they have there most. The latest wins
+    a tie. `query` is a restaurant or a dish it must include."""
+    user = await session.get_one(User, user_id)
+    recent = await session.execute(
+        select(Order, Restaurant.name)
+        .join(Restaurant, Restaurant.id == Order.restaurant_id)
+        .where(
+            Order.user_id == user_id,
+            Order.cancelled_at.is_(None),
+            Restaurant.city == user.city,
         )
+        .order_by(Order.id.desc())
+        .limit(RECENT_ORDERS)
+    )
+    restaurants = {order: name for order, name in recent}
+    items: dict[int, list[OrderItem]] = defaultdict(list)
+    for item in await session.scalars(
+        select(OrderItem).where(OrderItem.order_id.in_([order.id for order in restaurants]))
+    ):
+        items[item.order_id].append(item)
+
+    # Without a last "s", so that "dosas" and "Meghana's" match as well.
+    words = [word.rstrip("s") for word in re.findall(r"\w+", (query or "").lower())]
+    orders = []
+    for order, restaurant in restaurants.items():
+        names = " ".join([restaurant, *(item.name for item in items[order.id])]).lower()
+        if all(word in names for word in words):
+            orders.append(order)
+    if not orders:
+        never = "You haven't placed an order yet."
+        raise AppError("NOT_FOUND", "You haven't ordered that before." if query else never)
+
+    visits = Counter(order.restaurant_id for order in orders)
+    dishes = {o.id: frozenset((i.dish_id, i.quantity) for i in items[o.id]) for o in orders}
+    times = Counter(dishes.values())
+    return max(orders, key=lambda o: (visits[o.restaurant_id], times[dishes[o.id]], o.id))
+
+
+async def track_order(
+    sessions: Sessions,
+    user_id: int,
+    order_id: int | None = None,
+    *,
+    usual: bool = False,
+    query: str | None = None,
+    step_seconds: int = 60,
+) -> OrderView:
+    """The order with this id, or their latest, or with `usual` the one they place most often."""
+    async with read_only(sessions) as session:
+        if usual:
+            order = await _usual_order(session, user_id, query)
+        else:
+            order = await _own_order(session, user_id, order_id)
+        return await _order_view(session, order, step_seconds)
 
 
 async def list_orders(
     sessions: Sessions, user_id: int, *, step_seconds: int = 60
 ) -> list[OrderView]:
-    async with sessions() as session:
+    async with read_only(sessions) as session:
         orders = await session.scalars(
             select(Order).where(Order.user_id == user_id).order_by(Order.id.desc()).limit(20)
         )

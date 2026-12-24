@@ -1,0 +1,212 @@
+/* The looks of parts.tsx, and of the few classes every screen shares. */
+@layer components {
+  .icon {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* --- buttons --- */
+  .btn {
+    @apply inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full px-5 pt-px text-center font-[650];
+    border: 1.5px solid var(--color-beet);
+    color: var(--color-beet);
+    &:hover {
+      background: rgb(142 16 71 / 0.08);
+    }
+    &:active {
+      background: rgb(142 16 71 / 0.16);
+    }
+    &.main {
+      @apply min-h-[52px] w-full text-lg text-white;
+      background: var(--color-beet);
+      &:hover {
+        background: var(--color-beet-dark);
+      }
+      &:active {
+        background: var(--color-beet-deep);
+      }
+    }
+    &.quiet {
+      @apply px-2.5 underline decoration-1 underline-offset-4;
+      border-color: transparent;
+    }
+  }
+  .btn:disabled,
+  .btn[aria-disabled] {
+    opacity: 0.62;
+    cursor: default;
+  }
+  /* A photo of the dish */
+  .picture {
+    @apply size-14 flex-none rounded-[10px] object-cover;
+    background: var(--color-beet-tint);
+  }
+  /* While the bill asks for a yes, that is the one next step. */
+  .paying .talk .btn.main {
+    @apply bg-white text-beet;
+    &:hover {
+      @apply bg-beet-tint;
+    }
+  }
+  .icon-btn {
+    @apply grid size-11 flex-none place-items-center rounded-full;
+    &:hover {
+      background: var(--color-beet-tint);
+    }
+  }
+  /* An idea to tap: it sends a message. */
+  .try {
+    @apply min-h-11 rounded-full bg-beet-tint px-[18px] pt-px font-[580] whitespace-nowrap;
+    &:hover {
+      background: rgb(142 16 71 / 0.14);
+    }
+  }
+
+  /* --- food --- */
+  .mark {
+    @apply grid size-4 flex-none place-items-center rounded-[2px] bg-white;
+    border: 1.6px solid currentColor;
+    &::before {
+      content: '';
+      background: currentColor;
+    }
+    &.veg {
+      color: var(--color-veg);
+      &::before {
+        @apply size-[7px] rounded-full;
+      }
+    }
+    &.nonveg {
+      color: var(--color-nonveg);
+      &::before {
+        @apply h-[7px] w-2;
+        clip-path: polygon(50% 0, 100% 100%, 0 100%);
+      }
+    }
+    &.egg {
+      color: var(--color-egg);
+      &::before {
+        @apply h-2 w-[6.5px];
+        border-radius: 50% / 62% 62% 38% 38%;
+      }
+    }
+    &.big {
+      @apply size-[22px] border-2;
+      &::before {
+        transform: scale(1.4);
+      }
+    }
+  }
+  .chip {
+    @apply inline-flex min-h-[34px] items-center gap-[5px] rounded-full px-2.5 pt-px text-[15px] font-[560] whitespace-nowrap;
+    background: var(--color-beet-tint);
+    /* One that nobody can check, so it must not look like the others. */
+    &.unsure {
+      @apply bg-white;
+      border: 1.5px dashed var(--color-ink);
+    }
+    & .icon {
+      @apply -mt-px flex-none;
+    }
+  }
+  .quantity {
+    @apply inline-flex h-12 flex-none items-center rounded-full bg-white;
+    border: 1.5px solid var(--color-beet);
+    color: var(--color-beet);
+    & button {
+      @apply grid h-full w-11 place-items-center rounded-full;
+      &:hover:not(:disabled) {
+        background: rgb(142 16 71 / 0.08);
+      }
+      &:focus-visible {
+        outline-offset: -3px; /* or it covers the number */
+      }
+      &:disabled {
+        opacity: 0.45;
+      }
+    }
+    & output {
+      @apply min-w-[22px] pt-px text-center text-lg font-bold;
+    }
+  }
+
+  /* --- messages, fields and what lies on top --- */
+  .notice {
+    @apply grid gap-3 rounded-[14px] bg-white px-[18px] py-4 text-ink;
+    border: 1.5px solid var(--color-edge);
+    & b {
+      @apply block text-[19px] leading-6 font-[660];
+    }
+    & .ways {
+      @apply flex flex-wrap gap-2;
+    }
+  }
+  .field {
+    @apply block h-[52px] w-full rounded-xl bg-white px-4 text-[17px];
+    border: 1.5px solid var(--color-edge);
+    &:hover {
+      border-color: var(--color-beet);
+    }
+  }
+  .dialog {
+    @apply m-0 max-h-none max-w-none overflow-visible bg-transparent p-0 text-ink;
+    &::backdrop {
+      background: rgb(42 15 28 / 0.6);
+    }
+  }
+  .dialog.limit {
+    margin: auto;
+    width: min(26rem, 100% - 2rem);
+  }
+
+  /* --- the logo, and its steam while Genie works --- */
+  .logo {
+    @apply flex-none overflow-visible;
+    & .steam {
+      fill: var(--color-beet);
+    }
+    & .handle {
+      fill: none;
+      stroke: var(--color-beet);
+      stroke-width: 2.6;
+      stroke-linecap: round;
+    }
+    & .tiers {
+      fill: var(--color-haldi);
+      stroke: var(--color-beet);
+      stroke-width: 2.4;
+      stroke-linejoin: round;
+    }
+    &.on-dark {
+      & .steam {
+        fill: var(--color-haldi);
+      }
+      & .handle {
+        stroke: var(--color-haldi);
+      }
+      & .tiers {
+        stroke: var(--color-beet-deep);
+      }
+    }
+    &.steaming .steam {
+      transform-origin: 24px 18px;
+      animation: steam 1.6s ease-in-out infinite;
+    }
+  }
+  @keyframes steam {
+    0% {
+      transform: translateY(3px) scaleY(0.6);
+      opacity: 0.2;
+    }
+    50% {
+      transform: none;
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(-5px) scaleY(1.1);
+      opacity: 0;
+    }
+  }
+}

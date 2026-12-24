@@ -13,6 +13,7 @@ from pydantic import Field
 from app.config import Settings
 from app.core import cart, catalog, orders
 from app.core.schemas import (
+    CUISINES,
     AllergenList,
     CartChange,
     CartView,
@@ -24,7 +25,7 @@ from app.core.schemas import (
     SearchFilters,
     SearchResult,
 )
-from app.db.session import Sessions
+from app.db.session import Sessions, read_only
 
 READ = ToolAnnotations(readOnlyHint=True)
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
@@ -45,9 +46,16 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
 
     @mcp.tool(annotations=READ)
     async def search_restaurants(
-        query: Annotated[str | None, Field(description="Dish or restaurant name")] = None,
-        cuisine: str | None = None,
+        query: Annotated[
+            str | None,
+            Field(description="Dish, restaurant or cuisine name. Leave diet and allergies out"),
+        ] = None,
+        cuisine: Annotated[
+            str | None,
+            Field(description=f"Only if the user asked for one: {', '.join(CUISINES)}"),
+        ] = None,
         veg_only: bool = False,
+        jain_only: bool = False,
         max_price: Annotated[int | None, Field(gt=0, description="Per dish, rupees")] = None,
         min_rating: Annotated[float | None, Field(ge=0, le=5)] = None,
         max_eta_minutes: Annotated[int | None, Field(gt=0)] = None,
@@ -59,11 +67,13 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
         limit: Annotated[int, Field(ge=1, le=30)] = 10,
     ) -> SearchResult:
         """Find open restaurants and dishes in your city. Results already respect your diet and
-        allergies; exclude_allergens adds more for this search."""
+        allergies; exclude_allergens adds more for this search. If nothing matches, note says why
+        and instead lists the closest dishes that suit you."""
         filters = SearchFilters(
             query=query,
             cuisine=cuisine,
             veg_only=veg_only,
+            jain_only=jain_only,
             max_price=max_price,
             min_rating=min_rating,
             max_eta_minutes=max_eta_minutes,
@@ -72,14 +82,14 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
             exclude_allergens=exclude_allergens or [],
             limit=limit,
         )
-        async with sessions() as session:
+        async with read_only(sessions) as session:
             person = await catalog.load_diner(session, current_user_id(), filters.exclude_allergens)
             return await catalog.search(session, person, filters, enforce_hours=hours)
 
     @mcp.tool(annotations=READ)
     async def get_menu(restaurant_id: str) -> MenuResult:
         """Show a restaurant's menu. Dishes that break your diet or allergies are left out."""
-        async with sessions() as session:
+        async with read_only(sessions) as session:
             person = await catalog.load_diner(session, current_user_id())
             return await catalog.get_menu(session, person, restaurant_id, enforce_hours=hours)
 
@@ -164,9 +174,19 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
     @mcp.tool(annotations=READ)
     async def track_order(
         order_id: Annotated[OrderId | None, Field(description="Default: your latest order")] = None,
+        usual: Annotated[
+            bool, Field(description="Show the order you place most often instead")
+        ] = False,
+        query: Annotated[
+            str | None,
+            Field(max_length=100, description="With usual: a restaurant or dish it must include"),
+        ] = None,
     ) -> OrderView:
-        """Show an order's status and timeline."""
-        return await orders.track_order(sessions, current_user_id(), order_id, step_seconds=step)
+        """Show an order's status, timeline and dishes. To repeat your usual (usual=true) or your
+        latest order, add its dishes to the cart."""
+        return await orders.track_order(
+            sessions, current_user_id(), order_id, usual=usual, query=query, step_seconds=step
+        )
 
     @mcp.tool(annotations=DESTRUCTIVE)
     async def cancel_order(order_id: OrderId) -> OrderView:

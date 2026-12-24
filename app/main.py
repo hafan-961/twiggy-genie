@@ -1,16 +1,21 @@
-"""The single service: REST API, /mcp, and later the web app.
+"""The single service: REST API, /mcp, the Genie chat and the web app.
 
 Run: uv run uvicorn app.main:app --port 8010
 """
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
-from app.api import account, shop
+from app.agent.fallback import build_model
+from app.agent.genie import Genie
+from app.agent.llm import Model
+from app.api import account, chat, shop
 from app.api.deps import new_rate_limit_store
 from app.config import Settings
 from app.core.errors import AppError
@@ -25,7 +30,11 @@ STATUS = {
     "INVALID_INPUT": 422,
     "UNKNOWN_CITY": 422,
     "RATE_LIMITED": 429,
+    "GENIE_UNAVAILABLE": 503,
 }
+
+# Built by `npm run build` in frontend/.
+WEB = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
 
 async def app_error_response(_: Request, error: AppError) -> JSONResponse:
@@ -34,25 +43,31 @@ async def app_error_response(_: Request, error: AppError) -> JSONResponse:
     )
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, model: Model | None = None) -> FastAPI:
     settings = settings or Settings()
     engine, sessions = create_engine_and_sessions(settings.database_url)
     mcp = build_mcp(settings, sessions)
     mcp_app = mcp.streamable_http_app()
+    model = model or build_model(settings)
+    genie = Genie(model, mcp_app, settings.database_url) if model else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         async with mcp.session_manager.run():
             yield
+            if genie:
+                await genie.close()
         await engine.dispose()
 
     app = FastAPI(title="Twiggy", lifespan=lifespan)
     app.state.settings = settings
     app.state.sessions = sessions
+    app.state.genie = genie
     app.state.rate_limits = new_rate_limit_store()
     app.add_exception_handler(AppError, app_error_response)
     app.include_router(account.router)
     app.include_router(shop.router)
+    app.include_router(chat.router)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -60,6 +75,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # A single route (not a mount) keeps the path exactly /mcp.
     app.router.routes.append(Route("/mcp", endpoint=mcp_app))
+    if WEB.is_dir():  # last, so it only catches what nothing else did
+        app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
     return app
 
 

@@ -1,0 +1,172 @@
+// Shapes the server sends (see app/core/schemas.py and app/agent/graph.py), and the chat's own.
+
+export type FoodValues = {
+  diet: string
+  city: string
+  allergens: string[]
+  address: string
+  default_budget: string | number
+}
+
+export type Profile = {
+  email: string
+  diet: string
+  city: string
+  allergens: string[]
+  address: string
+  default_budget: number | null
+}
+
+export type VegType = 'veg' | 'egg' | 'nonveg'
+
+export type Dish = {
+  id: string
+  name: string
+  price: number
+  veg_type: VegType
+  spice_level: number
+  jain_friendly: boolean
+  allergens: string[]
+  rating: number
+  prep_minutes: number
+  cuisine: string
+  city: string
+  distance_km: number
+  closes_at: string | null
+  eta_minutes: number | null
+  restaurant_id: string
+  restaurant_name: string
+}
+
+/** Dishes Genie offers. The last three go along when one is added, so that what was said in the
+ * chat counts there too. */
+export type DishList = {
+  heading: string
+  ending: string
+  dishes: Dish[]
+  quantity: number
+  exclude_allergens: string[]
+  max_total: number | null
+}
+
+/** Restaurants to choose from. `dish`: their best one, for the picture. */
+export type RestaurantList = {
+  heading: string
+  restaurants: {
+    id: string
+    name: string
+    cuisine: string
+    rating: number
+    dish: string
+    eta_minutes?: number // open ones
+    closes_at?: string | null
+    closed?: boolean
+    opens_at?: string | null // closed ones, if known
+  }[]
+}
+
+export type CartItem = {
+  dish_id: string
+  name: string
+  quantity: number
+  price: number
+  line_total: number
+  veg_type: VegType
+  allergens: string[]
+}
+
+export type CartView = {
+  restaurant_id: string | null
+  restaurant_name: string | null
+  items: CartItem[]
+  total: number
+  eta_minutes: number | null
+  warnings: string[]
+  requires: string[] // what needs a second yes
+  limits: {
+    city: string
+    address: string
+    diet: string
+    allergens: string[] // from the profile, and said in the chat
+    default_budget: number | null
+    max_total: number | null // said in the chat: "under ₹300"
+    ignored?: boolean // no limit for this order. Added here, from max_total
+  }
+}
+
+export type CartChange = {
+  dish_id: string
+  quantity: number // the new number, 0 to remove
+  replace_cart?: boolean
+  exclude_allergens?: string[]
+  max_total?: number | null
+}
+
+export type Status =
+  | 'PLACED'
+  | 'ACCEPTED'
+  | 'PREPARING'
+  | 'OUT_FOR_DELIVERY'
+  | 'DELIVERED'
+  | 'CANCELLED'
+
+export type StatusChange = { status: Status; at: string }
+
+export type Order = {
+  order_id: number
+  status: Status
+  restaurant_name: string
+  items: { dish_id: string; name: string; quantity: number; price: number }[]
+  total: number
+  address: string
+  eta_minutes: number
+  timeline: StatusChange[]
+  seconds_to_delivery: number // on the demo's sped-up clock
+  cancellable: boolean
+}
+
+export type ToolEvent = {
+  type: 'tool'
+  id: number
+  name: string
+  args: Record<string, unknown>
+  status: 'running' | 'done' | 'error'
+  summary?: string
+}
+
+export type ChatEvent =
+  | ToolEvent
+  | { type: 'start'; conversation_id: string }
+  | { type: 'token'; text: string }
+  | ({ type: 'dishes' } & DishList) // the next token is the same list as text
+  | ({ type: 'restaurants' } & RestaurantList) // and here too
+  | { type: 'cart' }
+  | { type: 'order'; order_id: number }
+  | { type: 'done'; awaiting_confirmation: boolean; yes_or_no: boolean }
+  | { type: 'error'; code: string; message: string }
+
+/** What went wrong, and why. */
+export type Problem = { title: string; text: string }
+
+/** One piece of a reply. The bill itself is never in the chat: that only points to it. */
+export type Part =
+  | { kind: 'text'; text: string }
+  | { kind: 'dishes'; list: DishList }
+  | { kind: 'restaurants'; list: RestaurantList }
+  | { kind: 'bill'; notes: string[] } // notes: anything unusual about the order
+
+export type GenieMessage = {
+  role: 'genie'
+  parts: Part[]
+  tools: ToolEvent[]
+  order?: number // the order this reply placed, tracked or cancelled
+  problem?: Problem & { again: string } // again: what to send to try once more
+}
+
+export type Message =
+  | { role: 'user'; text: string }
+  | GenieMessage
+  | { role: 'order'; id: number; restaurant: string; steps: StatusChange[] } // live updates
+
+/** What the bill waits for. An order over budget or ₹2,000 needs a second yes. */
+export type Waiting = null | 'yes' | 'second yes'

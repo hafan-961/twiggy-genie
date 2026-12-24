@@ -145,3 +145,140 @@ def test_closed_flag_always_blocks_and_hours_only_when_enforced():
 def test_other_city_is_blocked():
     error = rules.block_reason(diner(city="Delhi"), restaurant(city="Pune"), dish())
     assert error.code == "OTHER_CITY"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("no peanuts please", ["peanut"]),
+        ("a dinner without dairy under 350", ["dairy"]),
+        ("jain food, gluten free", ["gluten"]),
+        ("I am allergic to soy", ["soy"]),
+        ("I have a tree nut allergy", ["tree_nut"]),
+        ("no cashews or prawns", ["cashew", "prawn"]),
+        ("no problem, nut-free and lactose intolerant", ["lactose", "nut"]),
+        ("no onions, no rush. peanut chikki please", []),
+        ("mujhe moongfali aur doodh se allergy hai", ["doodh", "moongfali"]),
+        ("mujhe allergy hai peanuts se", ["peanut"]),
+        ("bina anda ke kuch do", ["anda"]),
+        ("kaju mat dalna, machli nahi khata", ["kaju", "machli"]),
+        ("मुझे मूंगफली से एलर्जी है", ["मूंगफली"]),
+        ("ek anda curry do, jaldi mat karo", []),
+    ],
+)
+def test_allergies_stated_in_a_message(text, expected):
+    assert rules.mentioned_allergens(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("something spicy under 300", 300),
+        ("below Rs. 1,500", 1500),
+        ("within ₹250", 250),
+        ("arrives within 30 minutes", None),
+        ("under 300 minutes", None),
+        ("kuch teekha 300 ke andar", 300),
+        ("250 rupaye tak kuch bhi", 250),
+        ("300 रुपये से कम", 300),
+        ("30 minute ke andar", None),
+        ("order 10 biryanis", None),
+    ],
+)
+def test_price_limit_stated_in_a_message(text, expected):
+    assert rules.stated_limit(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("find me some non veg prefference", True),
+        ("Non-Veg menu", True),
+        ("nonvegetarian food under 300, no peanuts", True),
+        ("kuch non veg khila do", True),
+        ("no, non veg", True),  # correcting us
+        ("something with meat", True),
+        ("मुझे नॉनवेज चाहिए", True),
+        # Turned around, or both. The model decides what these mean.
+        ("no non veg please", False),
+        ("I don't eat non-veg", False),
+        ("anything but non veg", False),
+        ("non veg nahi chahiye", False),
+        ("नॉन वेज मत दिखाओ", False),
+        ("veg and non veg both", False),
+        # Not about it at all.
+        ("veg momos", False),
+        ("chicken biryani", False),
+        ("a meatball", False),
+        ("non-vegan is fine", False),
+    ],
+)
+def test_non_veg_asked_for_in_plain_words(text, expected):
+    assert rules.wants_nonveg(text) is expected
+
+
+PRICE, TIME = "max_total", "max_eta_minutes"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("no limit", {PRICE, TIME}),
+        ("No  limits please", {PRICE, TIME}),
+        ("forget the limit", {PRICE, TIME}),
+        ("any price is ok", {PRICE}),
+        ("price doesn’t matter", {PRICE}),
+        ("money is not an issue, get me a dosa", {PRICE}),
+        ("remove my price limit", {PRICE}),
+        ("koi bhi price chalega", {PRICE}),
+        ("कोई लिमिट नहीं", {PRICE, TIME}),
+        ("no time limit", {TIME}),
+        ("no rush", {TIME}),
+        # Anything less clear leaves the limit alone.
+        ("what's the price?", set()),
+        ("price does matter", set()),
+        ("no, limit it to 300", set()),
+        ("i have no time", set()),
+        ("remove the dosa", set()),
+        ("any", set()),
+        ("something under 300", set()),
+    ],
+)
+def test_only_plain_words_lift_a_limit(text, expected):
+    assert rules.limits_taken_back(text) == expected
+
+
+@pytest.mark.parametrize(
+    "hours, clock, changes",
+    [
+        ("10:00-23:00", "09:00", "10:00"),
+        ("10:00-23:00", "22:30", "23:00"),
+        ("18:00-02:00", "23:30", "02:00"),
+        ("18:00-02:00", "12:00", "18:00"),
+    ],
+)
+def test_next_change_is_the_next_opening_or_closing(hours, clock, changes):
+    change = rules.next_change(hours, at(clock))
+    assert change > at(clock) and change.strftime("%H:%M") == changes
+
+
+@pytest.mark.parametrize(
+    "before, total, asked, budget, refused",
+    [
+        (400, 600, None, 500, True),
+        (400, 500, None, 500, False),
+        (400, 600, 1_000, 500, True),  # "under Rs 1000" doesn't raise the budget
+        (400, 600, 1_000_000, 500, False),  # they chose to have no limit
+        (100, 400, 300, 500, True),
+        (100, 400, 300, None, True),
+        (900, 600, None, 500, False),  # taking out is always fine
+        (0, 9_000, None, None, False),
+    ],
+)
+def test_order_limit(before, total, asked, budget, refused):
+    if not refused:
+        rules.check_order_limit(before, total, asked, budget)
+        return
+    with pytest.raises(AppError) as error:
+        rules.check_order_limit(before, total, asked, budget)
+    assert error.value.code == "LIMIT_EXCEEDED"
