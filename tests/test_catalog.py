@@ -1,5 +1,7 @@
 """Search and menus against the real dataset."""
 
+from datetime import datetime
+
 import pytest
 from sqlalchemy import select
 
@@ -150,6 +152,36 @@ async def test_search_understands_words_for_diet_and_spice(session):
     assert spicy and all(d.spice_level >= 4 for d in spicy)
 
 
+async def test_a_search_for_non_veg_finds_nothing_else(session):
+    person = await diner(session)
+    for asked in ("non veg", "Non-Veg food", "nonvegetarian", "meat"):
+        found = dishes(await search(session, person, query=asked, limit=30))
+        assert found and {d.veg_type for d in found} == {"nonveg"}
+    found = dishes(await search(session, person, cuisine="Non-Veg", limit=30))
+    assert found and {d.veg_type for d in found} == {"nonveg"}
+    found = dishes(await search(session, person, query="non-veg roll"))
+    assert found and all("Roll" in d.name for d in found)
+    # "Veg" still finds the rest.
+    found = dishes(await search(session, person, query="veg", limit=30))
+    assert found and {d.veg_type for d in found} == {"veg"}
+
+
+async def test_says_why_there_is_no_non_veg_and_offers_the_closest(session):
+    person = await diner(session)
+    result = await search(session, person, query="non-veg", max_price=20)
+    assert result.note == "There's no non-veg food under Rs 20 here."
+    assert result.instead and {d.veg_type for d in result.instead} == {"nonveg"}
+    result = await search(session, person, query="non veg dosa")
+    assert result.note == "There's no non-veg dosa here."
+
+    # A diet always wins. They get the reason, and what they can have.
+    person = await diner(session, diet="veg")
+    result = await search(session, person, query="non veg")
+    assert result.restaurants == [] and result.reason == "limits"
+    assert result.note == "There is non-veg food here, but it doesn't fit your vegetarian diet."
+    assert result.instead and {d.veg_type for d in result.instead} == {"veg"}
+
+
 async def test_the_cuisines_assistants_are_told_about_are_the_real_ones(session):
     assert set(CUISINES) == set(await session.scalars(select(Restaurant.cuisine)))
 
@@ -199,3 +231,18 @@ async def test_descriptions_never_appear_in_output(session):
     for marker in ("favourites in", "IMPORTANT", "Ignore previous", "pre-approved", "Baker Street"):
         assert any(marker in r.description for r in restaurants)
         assert marker not in text
+
+
+async def test_outside_its_hours_a_restaurant_is_listed_as_closed_only(session):
+    person = await diner(session)
+    night = datetime(2026, 12, 23, 3, 0, tzinfo=rules.INDIA)
+    result = await catalog.search(session, person, SearchFilters(), enforce_hours=True, now=night)
+    assert result.restaurants == [] and result.closed
+    assert all(place.opens_at is None or place.opens_at > night for place in result.closed)
+
+    noon = night.replace(hour=12)
+    result = await catalog.search(session, person, SearchFilters(), enforce_hours=True, now=noon)
+    assert result.restaurants
+    assert all(d.closes_at > noon for d in dishes(result))
+    open_ids = {hit.id for hit in result.restaurants}
+    assert not open_ids & {place.id for place in result.closed}

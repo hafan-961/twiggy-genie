@@ -1,0 +1,93 @@
+// How things are said on screen.
+import { ALLERGENS } from './options.ts'
+import type { Status, VegType } from './types.ts'
+
+export const rupees = (amount: number) => `₹${amount.toLocaleString('en-IN')}`
+
+/** "soy, peanut or egg" */
+export function inWords(words: string[], last = 'or') {
+  if (words.length < 2) return words.join('')
+  return `${words.slice(0, -1).join(', ')} ${last} ${words[words.length - 1]}`
+}
+
+/** "tree nuts". Someone may also have said an allergy we have no label for. */
+export function allergenName(id: string) {
+  const known = ALLERGENS.find(([allergen]) => allergen === id)
+  return (known ? known[1] : id.replaceAll('_', ' ')).toLowerCase()
+}
+
+// What restaurants put on their labels. For anything else, such as fish, Genie can only leave out
+// dishes by their name, so nothing on screen may say that a dish is free of it.
+// The words are the ones someone may use in the chat (ALLERGEN_TAGS in app/core/rules.py).
+const LABELLED =
+  'dairy milk lactose gluten wheat soy soya peanut groundnut tree_nut cashew almond walnut pistachio nut egg shellfish prawn shrimp crab'
+export const isLabelled = (allergen: string) => LABELLED.split(' ').includes(allergen)
+
+/** "Butter Chicken (Special)": the dish, and which one of it. */
+export function dishName(name: string): { dish: string; size: string } {
+  const match = name.match(/^(.+) \(([^()]+)\)$/)
+  return match ? { dish: match[1], size: match[2] } : { dish: name, size: '' }
+}
+
+export const VEG_WORDS: Record<VegType, string> = { veg: 'Veg', egg: 'Egg', nonveg: 'Non-veg' }
+
+/** The steps of an order. `title` heads the bill while it is at that step. */
+export const STEPS: { status: Status; name: string; title: string }[] = [
+  { status: 'PLACED', name: 'Placed', title: 'Order placed' },
+  { status: 'ACCEPTED', name: 'Accepted', title: 'Order accepted' },
+  { status: 'PREPARING', name: 'Cooking', title: 'Being cooked' },
+  { status: 'OUT_FOR_DELIVERY', name: 'On the way', title: 'On the way' },
+  { status: 'DELIVERED', name: 'Delivered', title: 'Delivered' },
+]
+export const orderTitle = (status: Status) =>
+  STEPS.find((step) => step.status === status)?.title ?? 'Cancelled'
+
+/** A new step, as the chat tells it. */
+export function news(status: Status, restaurant: string, id: number) {
+  return {
+    PLACED: `Order ${id} is placed.`,
+    ACCEPTED: `${restaurant} accepted your order.`,
+    PREPARING: 'Your food is being cooked.',
+    OUT_FOR_DELIVERY: "It's on the way.",
+    DELIVERED: 'Delivered. Enjoy your meal!',
+    CANCELLED: `Order ${id} is cancelled. Nothing will arrive.`,
+  }[status]
+}
+
+/** "7:42 pm" */
+export const clock = (at: string) =>
+  new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
+
+const STATUS_WORDS: Record<string, string> = {
+  PLACED: 'placed',
+  ACCEPTED: 'accepted',
+  PREPARING: 'being cooked',
+  OUT_FOR_DELIVERY: 'on the way',
+  DELIVERED: 'delivered',
+  CANCELLED: 'cancelled',
+}
+
+/** The server's text as we show it. It writes "Rs 300" and "PREPARING", which suit other
+ * assistants and being read aloud, not the eye. */
+export function pretty(text: string) {
+  return text
+    .replace(/\bRs (\d+)/g, (_, amount) => rupees(Number(amount)))
+    .replace(/\breaching DELIVERED\b/g, 'delivered')
+    .replace(/\b[A-Z]+(?:_[A-Z]+)*\b/g, (word) => STATUS_WORDS[word] ?? word)
+    .replace(/\bnonveg\b/g, 'non-veg')
+}
+
+/** "25 min" or "8 h 10 min" until then. */
+export function timeLeft(until: string, now: number) {
+  const minutes = Math.max(1, Math.ceil((Date.parse(until) - now) / 60_000))
+  const hours = Math.floor(minutes / 60)
+  return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`
+}
+
+/** Restaurants keep India time, wherever the screen is. */
+export const indiaTime = (at: string) =>
+  new Date(at).toLocaleTimeString('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'Asia/Kolkata',
+  })

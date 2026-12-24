@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     public_url: str = Field(
         default_factory=lambda: os.environ.get("RENDER_EXTERNAL_URL", "http://localhost:8010")
     )
-    enforce_hours: bool = False
+    enforce_hours: bool = False  # off while developing
     token_ttl_days: int = 30
     order_step_seconds: int = Field(60, gt=0)
     # Genie, the chat agent, needs at least one of these. Without any, everything else works.

@@ -36,6 +36,10 @@ class DishOut(BaseModel):
     allergens: list[str] = Field(description="As labelled by the restaurant")
     rating: float
     prep_minutes: int
+    cuisine: str = Field(description="The restaurant's")
+    city: str
+    distance_km: float = Field(description="From your address to the restaurant")
+    closes_at: datetime | None = Field(None, description="When the restaurant stops taking orders")
     eta_minutes: int | None = Field(description="Empty if the restaurant can't deliver to you")
 
 
@@ -70,6 +74,7 @@ class SearchFilters(BaseModel):
     cuisine: str | None = None
     veg_only: bool = False
     jain_only: bool = False
+    nonveg_only: bool = Field(False, description="The word non-veg in query does the same")
     max_price: int | None = Field(None, gt=0, description="Per dish, rupees")
     min_rating: float | None = Field(None, ge=0, le=5, description="Restaurant rating")
     max_eta_minutes: int | None = Field(None, gt=0)
@@ -84,11 +89,21 @@ class SearchFilters(BaseModel):
 NoMatch = Literal["closed", "unsuitable", "limits", "unavailable"]
 
 
+class ClosedPlace(BaseModel):
+    id: str
+    name: str
+    cuisine: str
+    rating: float
+    dish: str = Field(description="One of its dishes that suits you")
+    opens_at: datetime | None = Field(description="Empty if it isn't known when it opens again")
+
+
 class SearchResult(BaseModel):
     restaurants: list[RestaurantHit]
     reason: NoMatch | None = Field(None, description="If nothing matches: why")
     note: str | None = Field(None, description="The reason in words, to tell the user")
     instead: list[Suggestion] = Field([], description="If nothing matches: dishes that suit you")
+    closed: list[ClosedPlace] = Field([], description="Not taking orders now")
     warnings: list[str] = []
 
 

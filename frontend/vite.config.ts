@@ -9,6 +9,6 @@ export default defineConfig({
     apply: 'serve',
   },
   plugins: [react(), tailwindcss()],
-  // `npm run dev` serves the page; the API still runs on 8010.
-  server: { proxy: { '/api': 'http://localhost:8010' } },
+  // `npm run dev` serves the page; the API runs on 8010, or wherever API=http://... says.
+  server: { proxy: { '/api': process.env.API ?? 'http://localhost:8010' } },
 })

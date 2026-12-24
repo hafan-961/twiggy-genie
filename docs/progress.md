@@ -2,7 +2,7 @@
 
 Where the build stands. The plan is in [plan.md](plan.md). Update this file after each piece of work.
 
-Last updated: 2026-12-23.
+Last updated: 2026-12-24.
 
 ## Done
 
@@ -37,6 +37,10 @@ Last updated: 2026-12-23.
 - **Local check on 2026-12-23:** tests, Ruff, web build and lint; a fresh clone installs, builds and
   passes; a full journey in headless Chrome on the real model; all 8 MCP tools and their refusals
   over HTTP.
+- **"Non veg" means only non-veg** (the user got Idli Sambar for it; failures.md, 20): `wants_nonveg`
+  in rules.py reads it in code, in English, Hinglish and Hindi letters. Search, menus, lists and adding
+  a dish then keep to non-veg dishes until the user moves on. A non-veg profile can still order veg food.
+  The MCP tools are unchanged. The eval case `only-non-veg` passed on the real model.
 
 ## Not deployed yet
 
@@ -56,8 +60,40 @@ has changed since (failures.md 15 to 19, Hinglish, "my usual", more backup model
 only on the cases it touches. Google's free requests for that day were used up by about 4:40 pm. When
 they are back (1:30 pm India time), run `uv run python -m evals.run` and update the README's table.
 
+## Photos, restaurant list, bill lines, suggestions (2026-12-23 and 24, committed, not pushed)
+
+- Dishes show real photos (Wikimedia Commons, one per dish name, `frontend/public/dishes`, credits
+  in `CREDITS.md` there and linked from the profile). They replace the emoji.
+- "Show restaurants" lists places with rating, cuisine and time; tapping one or typing its number
+  shows its menu. No model call.
+- The cart and the confirmation show item total, delivery fee, taxes, discount and "to pay". The
+  three middle lines are ₹0: the user chose not to invent charges or a minimum order.
+- New suggested prompts, including "Track my order" once there is an order.
+- Dish cards show cuisine, veg or non-veg, Jain, spice, allergens, price, prep, delivery, rating, city
+  and distance. `DishOut` gained `cuisine`, `city` and `distance_km`, so MCP results have them too.
+- The `nonveg` diet is labelled "All (veg and non-veg)" in the web app. The API value is unchanged.
+- **Opening hours** can be shown and enforced (grey closed restaurants, countdown to closing), but
+  `ENFORCE_HOURS` is off while developing. Ask the user before deploying whether to turn it on.
+- **Order limit:** the web app's buttons refuse to take the cart over the budget, with "Ignore limit
+  this time" in a pop-up (`check_order_limit` in rules.py, `hold_to_limit` in cart.py, the
+  dialog in Ordering.tsx). Ignoring it lasts until
+  the cart is ordered or emptied, and hides the budget bar. MCP and chat adds are
+  not blocked, so judges' budget tests still reach the confirmation at `place_order`.
+- **Cart:** hangs from the top and lists dishes in the order added (migration `a89e05096e5d`, applied
+  to the local database, not to Neon). Each line has a delete button.
+- A list of dishes stays opened out after a reload, and always shows what is in the cart.
+- One test fails: `test_goes_back_to_the_order_when_there_is_nothing_like_it`. It fails without
+  this work too: `_instead` in graph.py no longer says "Your order so far". Decide which is right.
+
+## Web app redesign
+
+Built on top of the mock-ups the user saw on 2026-12-23, together with the work above. It is committed
+on `genie-and-evals`, not pushed and not deployed: ask the user before either.
+
 ## Next: day 5
 
+0. Before deploying: fix or update the failing test, and ask about `ENFORCE_HOURS`. `render.yaml`
+   runs the new migration on Neon.
 1. Try voice with a real microphone, in English, Hinglish and Hindi.
 2. The full eval run (see above).
 3. Deploy last: the user decided this on 2026-12-23. The bonus counts only if it works on the live

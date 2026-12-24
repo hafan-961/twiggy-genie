@@ -1,9 +1,12 @@
+import type { VegType } from './types.ts'
+
 export const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']
-export const DIETS: [string, string][] = [
-  ['veg', 'Vegetarian'],
-  ['jain', 'Jain'],
-  ['eggetarian', 'Eggetarian'],
-  ['nonveg', 'Non-vegetarian'],
+export const DIETS: { id: string; name: string; short: string; mark?: VegType }[] = [
+  { id: 'veg', name: 'Vegetarian', short: 'Veg', mark: 'veg' },
+  { id: 'jain', name: 'Jain', short: 'Jain', mark: 'veg' },
+  { id: 'eggetarian', name: 'Eggetarian', short: 'Eggetarian', mark: 'egg' },
+  // The server's "nonveg" has no restriction, so it is called what it does here.
+  { id: 'nonveg', name: 'All (veg and non-veg)', short: 'All food' },
 ]
 export const ALLERGENS: [string, string][] = [
   ['dairy', 'Dairy'],
@@ -15,3 +18,6 @@ export const ALLERGENS: [string, string][] = [
   ['shellfish', 'Shellfish'],
   ['fish', 'Fish'],
 ]
+/** An order above this gets a second question. The server enforces it (HIGH_VALUE_LIMIT). */
+export const BIG_ORDER = 2000
+export const MOST_OF_ONE_DISH = 50

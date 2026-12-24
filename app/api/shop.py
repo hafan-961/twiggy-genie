@@ -67,7 +67,11 @@ async def view_cart(user_id: UserId, sessions: Db, settings: Config) -> CartView
 async def change_cart(
     body: CartChange, user_id: UserId, sessions: Db, settings: Config
 ) -> CartView:
-    return await cart.change_cart(sessions, user_id, body, enforce_hours=settings.enforce_hours)
+    # The web app's own buttons stop at the limit. Assistants over MCP are asked to confirm
+    # when they order instead.
+    return await cart.change_cart(
+        sessions, user_id, body, enforce_hours=settings.enforce_hours, hold_to_limit=True
+    )
 
 
 @router.post("/orders/preview")

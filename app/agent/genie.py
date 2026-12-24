@@ -9,7 +9,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
 from app.agent.fallback import AllModelsBusy
-from app.agent.graph import Turn, build_graph
+from app.agent.graph import Turn, build_graph, wants_yes_or_no
 from app.agent.llm import Model
 from app.agent.tools import connect
 
@@ -93,6 +93,7 @@ class Genie:
                 {
                     "type": "done",
                     "awaiting_confirmation": bool(state.get("pending")),
+                    "yes_or_no": wants_yes_or_no(state),
                     "usage": state.get("usage", {}),
                 }
             )

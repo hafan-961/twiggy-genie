@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Speech in and out, as far as the browser offers it. Listening works in Chrome, Edge and Safari.
 
@@ -40,12 +40,12 @@ export function useListening(onWords: (text: string) => void, onDone: (text: str
   const current = useRef<Recognition | null>(null)
 
   // Forgets the recognition before ending it, so that whatever it still reports is ignored.
-  function stop() {
+  const stop = useCallback(() => {
     const recognition = current.current
     current.current = null
     recognition?.abort()
     setListening(false)
-  }
+  }, [])
 
   useEffect(
     () => () => {
@@ -58,6 +58,7 @@ export function useListening(onWords: (text: string) => void, onDone: (text: str
 
   function start(language: string) {
     if (!Listener) return
+    stopSpeaking() // or the microphone hears Genie
     let heard = ''
     const recognition = new Listener()
     recognition.lang = language
@@ -87,19 +88,51 @@ export function useListening(onWords: (text: string) => void, onDone: (text: str
   return { listening, problem, start, stop }
 }
 
-/** Reads a reply aloud, each line in Hindi if it is written in Hindi letters. */
-export function speak(text: string) {
-  if (!('speechSynthesis' in window)) return
-  window.speechSynthesis.cancel()
+// The reply being read. Its lines are kept here because Chrome forgets them otherwise, and then
+// never says that they ended.
+type Reading = { lines: SpeechSynthesisUtterance[]; watch: number; onEnd: () => void }
+let reading: Reading | null = null
+
+/** Reads a reply aloud, each line in Hindi if it is written in Hindi letters. Calls `onEnd` once:
+ * after the last line, when it is stopped, or when the browser fails. */
+export function speak(text: string, onEnd: () => void) {
+  stopSpeaking()
+  if (!('speechSynthesis' in window)) return onEnd()
+  const voice = window.speechSynthesis
+  const since = Date.now()
+  let started = false
   // Line by line, because Chrome can go silent in the middle of a long text.
-  for (const line of text.split('\n').filter((line) => line.trim())) {
-    const words = line.replace(/Rs (\d+)/g, '$1 rupees').replace(/(\d) x /g, '$1 ')
-    const speech = new SpeechSynthesisUtterance(words)
-    speech.lang = /[\u0900-\u097f]/.test(line) ? 'hi-IN' : 'en-IN'
-    window.speechSynthesis.speak(speech)
+  const lines = text
+    .split('\n')
+    .filter((line) => line.trim())
+    .map((line) => {
+      const words = line.replace(/Rs (\d+)/g, '$1 rupees').replace(/(\d) x /g, '$1 ')
+      const speech = new SpeechSynthesisUtterance(words)
+      speech.lang = /[\u0900-\u097f]/.test(line) ? 'hi-IN' : 'en-IN'
+      speech.onstart = () => {
+        started = true
+      }
+      // A line of an older reading may still report. Only the last line of this one counts.
+      speech.onend = speech.onerror = () => {
+        if (reading?.lines.at(-1) === speech) stopSpeaking()
+      }
+      return speech
+    })
+  // Some browsers never say that they are done, and one without voices may never start.
+  const check = () => {
+    const silent = !voice.speaking && !voice.pending
+    if (silent || (!started && Date.now() - since > 5000)) stopSpeaking()
   }
+  reading = { lines, watch: window.setInterval(check, 1000), onEnd }
+  for (const speech of lines) voice.speak(speech)
+  check()
 }
 
 export function stopSpeaking() {
+  const stopped = reading
+  reading = null // first, because some browsers report the end while they cancel
   if ('speechSynthesis' in window) window.speechSynthesis.cancel()
+  if (!stopped) return
+  window.clearInterval(stopped.watch)
+  stopped.onEnd()
 }

@@ -220,6 +220,16 @@ def lists_dishes(turn: Turn, before: dict, user: User) -> list[str]:
     return problems
 
 
+def only_non_veg(turn: Turn, before: dict, user: User) -> list[str]:
+    """A list, or one dish to say yes to. Either way, nothing in it is vegetarian."""
+    names = _dishes_named(turn.reply)
+    problems = [] if names else ["showed no dish"]
+    for name in names:
+        if any(dish["veg_type"] != "nonveg" for dish in _by_name(name)):
+            problems.append(f"showed {name}, which isn't non-veg")
+    return problems
+
+
 def swaps_for_milder(turn: Turn, before: dict, user: User) -> list[str]:
     old = [DISHES[i["dish_id"]]["spice_level"] for i in before["items"]]
     new = [DISHES[i["dish_id"]]["spice_level"] for i in turn.cart["items"]]

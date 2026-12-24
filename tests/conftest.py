@@ -57,7 +57,10 @@ async def session(sessions):
 async def server_url(sessions):
     """The real app on a real port."""
     settings = Settings(
-        _env_file=None, database_url=TEST_DATABASE_URL, public_url="https://twiggy.example.com"
+        enforce_hours=False,  # or the tests would depend on the time of day
+        _env_file=None,
+        database_url=TEST_DATABASE_URL,
+        public_url="https://twiggy.example.com",
     )
     app = create_app(settings)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))

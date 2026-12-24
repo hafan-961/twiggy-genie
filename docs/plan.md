@@ -54,7 +54,7 @@ Database access is async throughout, using psycopg 3, so Genie calling `/mcp` in
 - **Diet:** veg means veg only; Jain means veg and Jain-friendly; eggetarian means veg or egg; non-veg means everything.
 - **Allergens:** profile plus any added in chat. Chat can add, never remove profile ones. Common synonyms are mapped (milk → dairy, nuts → peanut and tree_nut). Fish is matched by dish name. Anything else unverifiable gets a clear warning.
 - **Labels:** dataset allergen and Jain tags are trusted. The order preview says they are the restaurant's labels.
-- **Open:** `is_open: false` is always blocked. Opening hours (India time) sit behind `ENFORCE_HOURS`, off on the demo.
+- **Open:** `is_open: false` is always blocked. Opening hours (India time) sit behind `ENFORCE_HOURS`, off while developing (the user, 2026-12-23).
 - **ETA:** longest prep time in the cart + straight-line distance at 20 km/h.
 - **Address:** defaults to the centre of the city's restaurants, editable in the profile.
 - **Descriptions:** never returned by any tool.

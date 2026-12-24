@@ -363,3 +363,11 @@ async def test_internal_errors_are_not_leaked(url, new_token, monkeypatch):
     monkeypatch.setattr("app.core.cart.view_cart", broken)
     error = await refused(url, await new_token(), "view_cart", "INTERNAL_ERROR")
     assert "SELECT" not in error
+
+
+async def test_the_cart_lists_dishes_in_the_order_they_were_added(url, new_token):
+    token = await new_token()
+    for dish_id in (UPMA, DOSA, CHICKEN):
+        await ok(url, token, "add_to_cart", dish_id=dish_id)
+    cart = await ok(url, token, "add_to_cart", dish_id=UPMA)  # one more keeps its place
+    assert [item["dish_id"] for item in cart["items"]] == [UPMA, DOSA, CHICKEN]

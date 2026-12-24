@@ -1,0 +1,98 @@
+/* Where things are: the chat, and the bill on its table next to it. */
+@layer components {
+  .app {
+    @apply flex h-dvh flex-col overflow-hidden;
+  }
+  .talk {
+    @apply flex min-h-0 min-w-0 flex-1 flex-col;
+  }
+  .side {
+    display: none;
+  }
+  .waiting {
+    @apply grid h-dvh place-content-center p-5;
+  }
+
+  .top {
+    @apply grid flex-none grid-cols-[minmax(0,1fr)_auto] items-center pl-3.5;
+    padding-top: env(safe-area-inset-top);
+  }
+  .brand {
+    @apply flex h-[58px] items-center gap-2 text-[22px] font-[730] whitespace-nowrap;
+    font-stretch: 107%;
+    letter-spacing: -0.012em;
+  }
+  /* As wide as there is room, whatever is in it: Header.tsx counts how many chips fit. */
+  .rules {
+    @apply col-span-2 row-start-2 mr-3.5 mb-1.5 flex min-w-0 gap-[5px];
+    /* Taller than the chip in it, so that it is easy to hit. */
+    & > button {
+      @apply flex min-h-11 min-w-11 flex-none items-center rounded-full;
+      &:hover .chip {
+        background: rgb(142 16 71 / 0.14);
+        &.on {
+          background: var(--color-beet-deep);
+        }
+      }
+      &:focus-visible:has(.chip) {
+        outline: none;
+        & .chip {
+          outline: 3px solid var(--color-beet);
+          outline-offset: 2px;
+        }
+      }
+    }
+    & > .count {
+      @apply pt-px pr-0.5 text-[15px] font-[620] text-beet underline decoration-1 underline-offset-4;
+      &:hover {
+        @apply decoration-2;
+      }
+    }
+  }
+  /* Next to the name once there is room for it. Until then on a line of its own, as on a phone. */
+  @media (min-width: 900px) {
+    .rules {
+      @apply mr-0 mb-2.5 gap-1.5;
+      & > .count {
+        @apply pr-1;
+      }
+      & .chip {
+        @apply gap-1.5 px-3;
+      }
+    }
+  }
+  @media (min-width: 900px) and (max-width: 1199px) {
+    .top:has(.rules) {
+      @apply grid h-auto gap-y-0;
+    }
+  }
+  @media (min-width: 1200px) {
+    .rules {
+      @apply m-0 ml-3 flex-1;
+    }
+  }
+  .right {
+    @apply flex items-center pr-1.5;
+  }
+
+  @media (min-width: 900px) {
+    .app {
+      @apply grid grid-cols-[minmax(0,1fr)_clamp(350px,28vw,410px)];
+    }
+    .app.alone {
+      @apply grid-cols-1;
+    }
+    .side {
+      @apply relative flex min-h-0 bg-beet-deep p-7;
+      & .hide {
+        @apply absolute top-3 right-3 z-10 text-white;
+      }
+    }
+    .top {
+      @apply flex h-[72px] gap-3 pr-6 pl-7;
+    }
+    .right {
+      @apply flex-none gap-1 pr-0;
+    }
+  }
+}

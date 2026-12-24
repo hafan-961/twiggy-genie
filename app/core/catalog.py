@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 from app.core import geo, rules
 from app.core.errors import AppError
 from app.core.schemas import (
+    ClosedPlace,
     DishOut,
     MenuResult,
     NoMatch,
@@ -30,6 +31,7 @@ from app.db.models import Cart, Dish, Restaurant, User
 
 DISHES_PER_HIT = 3
 SUGGESTIONS = 5
+CLOSED_SHOWN = 8
 SPICY = 4  # out of 5
 SWEET = (["sweet"], ["mithai"])  # as a whole search, these mean desserts
 # Words about the meal, not the dish: "jain food" is a search for "jain".
@@ -83,7 +85,43 @@ def _info(restaurant: Restaurant, taking_orders: bool) -> RestaurantInfo:
     )
 
 
-def _dish(dish: Dish, eta: int | None) -> DishOut:
+def _closes_at(restaurant: Restaurant, enforce_hours: bool, now: datetime) -> datetime | None:
+    return rules.next_change(restaurant.open_hours, now) if enforce_hours else None
+
+
+def _closed_places(
+    filters: SearchFilters,
+    diner: rules.Diner,
+    closed: list[Restaurant],
+    enforce_hours: bool,
+    now: datetime,
+) -> list[ClosedPlace]:
+    """Closed restaurants that have something for this diner, to show as closed."""
+    places = []
+    for restaurant in sorted(closed, key=lambda r: (-r.rating, r.id)):
+        if filters.cuisine and not _same_word(restaurant.cuisine, filters.cuisine):
+            continue
+        suits = (d for d in restaurant.dishes if not rules.food_block_reason(diner, d))
+        if not (dish := next(suits, None)):
+            continue
+        # A restaurant switched off altogether has no time to open at.
+        opens = enforce_hours and restaurant.is_open
+        places.append(
+            ClosedPlace(
+                id=restaurant.id,
+                name=restaurant.name,
+                cuisine=restaurant.cuisine,
+                rating=restaurant.rating,
+                dish=dish.name,
+                opens_at=rules.next_change(restaurant.open_hours, now) if opens else None,
+            )
+        )
+    return places[:CLOSED_SHOWN]
+
+
+def _dish(
+    dish: Dish, restaurant: Restaurant, km: float, eta: int | None, closes_at: datetime | None
+) -> DishOut:
     return DishOut(
         id=dish.id,
         name=dish.name,
@@ -94,6 +132,10 @@ def _dish(dish: Dish, eta: int | None) -> DishOut:
         allergens=dish.allergens,
         rating=dish.rating,
         prep_minutes=dish.prep_minutes,
+        cuisine=restaurant.cuisine,
+        city=restaurant.city,
+        distance_km=round(km, 1),
+        closes_at=closes_at,
         eta_minutes=eta,
     )
 
@@ -144,7 +186,9 @@ class _Option:
 
     dish: Dish
     restaurant: Restaurant
+    km: float
     eta: int
+    closes_at: datetime | None
 
 
 def _is_named(filters: SearchFilters, option: _Option) -> bool:
@@ -160,7 +204,20 @@ def _is_right_diet(filters: SearchFilters, option: _Option) -> bool:
     return not (
         (filters.veg_only and not rules.diet_allows("veg", dish.veg_type, dish.jain_friendly))
         or (filters.jain_only and not rules.diet_allows("jain", dish.veg_type, dish.jain_friendly))
+        # Whoever eats non-veg may eat the rest too, but this is what they asked to see.
+        or (filters.nonveg_only and dish.veg_type != "nonveg")
     )
+
+
+def _read_nonveg(filters: SearchFilters) -> SearchFilters:
+    """ "Non-veg biryani" is a biryani among the non-veg dishes. The MCP tool has no setting for
+    this, so its query has to do. Some assistants also take it for a cuisine."""
+    query, in_query = rules.split_nonveg(filters.query or "")
+    cuisine, in_cuisine = rules.split_nonveg(filters.cuisine or "")
+    if not (in_query or in_cuisine):
+        return filters
+    found = {"query": query or None, "cuisine": cuisine or None, "nonveg_only": True}
+    return filters.model_copy(update=found)
 
 
 def _excess(filters: SearchFilters, option: _Option) -> float:
@@ -191,7 +248,8 @@ def _by_restaurant(options: list[_Option]) -> list[RestaurantHit]:
     hits = []
     for group in grouped.values():
         dishes = sorted(
-            (_dish(o.dish, o.eta) for o in group), key=lambda d: (-d.rating, d.price, d.id)
+            (_dish(o.dish, o.restaurant, o.km, o.eta, o.closes_at) for o in group),
+            key=lambda d: (-d.rating, d.price, d.id),
         )
         # The data repeats dish names within a restaurant; show each name once.
         distinct = list({d.name: d for d in reversed(dishes)}.values())[::-1]
@@ -230,6 +288,7 @@ def _described(filters: SearchFilters, place: bool) -> str:
     words = [
         spice,
         "Jain" if filters.jain_only else "vegetarian" if filters.veg_only else "",
+        "non-veg" if filters.nonveg_only else "",
         f"food at {_what(filters)}" if place else _what(filters),
         f"under Rs {filters.max_price}" if filters.max_price else "",
         f"within {filters.max_eta_minutes} minutes" if filters.max_eta_minutes else "",
@@ -331,13 +390,15 @@ def _closest(
         )
 
     right_diet = [o for o in safe if _is_right_diet(filters, o)]
+    if filters.nonveg_only and not right_diet:  # they can't have any, so offer what they can
+        right_diet = safe
     within = [o for o in right_diet if _is_within_limits(filters, o)]
     best: dict[str, _Option] = {}
     for option in sorted(within or right_diet, key=distance):
         best.setdefault(rules.dish_kind(option.dish.name), option)
     return [
         Suggestion(
-            **_dish(o.dish, o.eta).model_dump(),
+            **_dish(o.dish, o.restaurant, o.km, o.eta, o.closes_at).model_dump(),
             restaurant_id=o.restaurant.id,
             restaurant_name=o.restaurant.name,
             similar=is_similar(o),
@@ -355,6 +416,7 @@ async def search(
     enforce_hours: bool = False,
     now: datetime | None = None,
 ) -> SearchResult:
+    filters = _read_nonveg(filters)
     if _query_words(filters) in SWEET:
         filters = filters.model_copy(update={"query": "dessert"})
     in_city = list(
@@ -365,28 +427,33 @@ async def search(
             .order_by(Restaurant.id)
         )
     )
+    now = now or datetime.now(rules.INDIA)
     closed, options = [], []
     for restaurant in in_city:
         if not rules.is_taking_orders(restaurant, enforce_hours=enforce_hours, now=now):
             closed.append(restaurant)
             continue
         km = geo.distance_km(diner.lat, diner.lng, restaurant.lat, restaurant.lng)
+        closes_at = _closes_at(restaurant, enforce_hours, now)
         options += [
-            _Option(dish, restaurant, geo.eta_minutes(dish.prep_minutes, km))
+            _Option(dish, restaurant, km, geo.eta_minutes(dish.prep_minutes, km), closes_at)
             for dish in restaurant.dishes
         ]
     safe = [o for o in options if not rules.food_block_reason(diner, o.dish)]
     checks = (_is_named, _is_right_diet, _is_within_limits, _is_to_taste)
     found = [o for o in safe if all(check(filters, o) for check in checks)]
     warnings = diner.allergens.warnings
+    shut = _closed_places(filters, diner, closed, enforce_hours, now)
     if found:
-        return SearchResult(restaurants=_by_restaurant(found)[: filters.limit], warnings=warnings)
+        hits = _by_restaurant(found)[: filters.limit]
+        return SearchResult(restaurants=hits, closed=shut, warnings=warnings)
     reason, note = _why_nothing(filters, diner, closed, options)
     return SearchResult(
         restaurants=[],
         reason=reason,
         note=note,
         instead=_closest(filters, safe, options),
+        closed=shut,
         warnings=warnings,
     )
 
@@ -412,11 +479,19 @@ async def get_menu(
     local = restaurant.city == diner.city
     km = geo.distance_km(diner.lat, diner.lng, restaurant.lat, restaurant.lng)
     safe = [d for d in restaurant.dishes if not rules.food_block_reason(diner, d)]
+    now = now or datetime.now(rules.INDIA)
+    closes_at = _closes_at(restaurant, enforce_hours, now) if taking_orders else None
     return MenuResult(
         restaurant=_info(restaurant, taking_orders),
         deliverable=taking_orders and local,
         dishes=[
-            _dish(d, geo.eta_minutes(d.prep_minutes, km) if taking_orders and local else None)
+            _dish(
+                d,
+                restaurant,
+                km,
+                geo.eta_minutes(d.prep_minutes, km) if taking_orders and local else None,
+                closes_at,
+            )
             for d in safe
         ],
         hidden_count=len(restaurant.dishes) - len(safe),

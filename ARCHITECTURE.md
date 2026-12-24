@@ -20,8 +20,8 @@ Claude, Cursor, MCP Inspector ────────────────�
 
 ## From a message to an order
 
-1. The browser posts a message to `/api/chat`, which streams events back: tool calls, text, cart
-   changes, a new order.
+1. The browser posts a message to `/api/chat`, which streams events back: tool calls, text, dishes
+   to show as cards, cart changes, a new order.
 2. The model turns the message into a structured request (dishes, quantity, limits, new allergies).
 3. Code decides whether to ask a question or act.
 4. To act, code searches for what was asked, through the MCP tools. The model then picks a dish and
@@ -29,8 +29,10 @@ Claude, Cursor, MCP Inspector ────────────────�
    limits from the chat to each call, and may refuse one.
 5. When the cart has changed, code calls `preview_order`, shows the result and stops.
 6. Only a plain "yes" in the next message makes code call `place_order`. Over ₹2,000 or over budget
-   it asks once more, naming the amount.
-7. The web app then follows `/api/orders/{id}/events` and shows each new status as it happens.
+   it asks once more, naming the amount. The buttons on the bill send the same words ("checkout",
+   "yes", "no") down the same path, so a tap skips nothing.
+7. The web app then follows `/api/orders/{id}/events` and shows each new status as it happens, on the
+   bill and in the chat.
 
 ## Data model
 
@@ -92,6 +94,17 @@ for the user, or `reply`. So code sees the words before the user does, and sends
 claims a change the cart doesn't show. The cost is that text appears a sentence or two at a time,
 not word by word.
 
+**Dishes are sent twice, as data and as text.** The web app draws the data as cards. The text is the
+numbered list that is read aloud after a spoken message. "Add" on a card goes straight to the REST
+cart, so it's instant and takes no model call, and it passes the same rules in `app/core`. What was
+said in the chat ("no peanuts", "under ₹300") goes along and counts there too. The cost is that Genie
+only notices the tap when it looks at the cart for the next message.
+
+**A guest is an ordinary account.** "Start ordering" signs the visitor up with a made-up address and a
+random password that nobody keeps. So guests get the same isolation, limits and MCP tokens, and there
+is no second kind of user to secure. The cost is that a guest can't log in again from another browser,
+and that unused accounts pile up.
+
 **An empty search says why.** Hiding what a user can't eat is safe, but it looks like a small menu.
 So when nothing matches, `search_restaurants` returns the reason ("There is butter chicken here, but
 it doesn't fit your Jain diet") and the closest dishes this user can have. If none of those is within
@@ -123,8 +136,9 @@ leaves one copy of the rules. A much larger catalogue would need the filters in 
 own. Nothing is labelled for fish or sesame, so for those we hide dishes by name and warn that we
 can't be sure.
 
-**Opening hours are not enforced by default.** Only `is_open: false` closes a restaurant, so the
-demo works at any hour. `ENFORCE_HOURS=true` turns them on.
+**Opening hours are off for now.** With `ENFORCE_HOURS=true`, a restaurant takes no orders outside
+them and the web app shows it greyed with its opening time. It is off while developing, because most
+restaurants keep 10:00 to 23:00.
 
 **`POST /api/eval/token` is open to anyone,** as the brief requires. It only creates a new, empty
 user, and it's rate-limited.

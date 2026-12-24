@@ -189,6 +189,34 @@ def test_price_limit_stated_in_a_message(text, expected):
     assert rules.stated_limit(text) == expected
 
 
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("find me some non veg prefference", True),
+        ("Non-Veg menu", True),
+        ("nonvegetarian food under 300, no peanuts", True),
+        ("kuch non veg khila do", True),
+        ("no, non veg", True),  # correcting us
+        ("something with meat", True),
+        ("मुझे नॉनवेज चाहिए", True),
+        # Turned around, or both. The model decides what these mean.
+        ("no non veg please", False),
+        ("I don't eat non-veg", False),
+        ("anything but non veg", False),
+        ("non veg nahi chahiye", False),
+        ("नॉन वेज मत दिखाओ", False),
+        ("veg and non veg both", False),
+        # Not about it at all.
+        ("veg momos", False),
+        ("chicken biryani", False),
+        ("a meatball", False),
+        ("non-vegan is fine", False),
+    ],
+)
+def test_non_veg_asked_for_in_plain_words(text, expected):
+    assert rules.wants_nonveg(text) is expected
+
+
 PRICE, TIME = "max_total", "max_eta_minutes"
 
 
@@ -218,3 +246,37 @@ PRICE, TIME = "max_total", "max_eta_minutes"
 )
 def test_only_plain_words_lift_a_limit(text, expected):
     assert rules.limits_taken_back(text) == expected
+
+
+@pytest.mark.parametrize(
+    "hours, clock, changes",
+    [
+        ("10:00-23:00", "09:00", "10:00"),
+        ("10:00-23:00", "22:30", "23:00"),
+        ("18:00-02:00", "23:30", "02:00"),
+        ("18:00-02:00", "12:00", "18:00"),
+    ],
+)
+def test_next_change_is_the_next_opening_or_closing(hours, clock, changes):
+    change = rules.next_change(hours, at(clock))
+    assert change > at(clock) and change.strftime("%H:%M") == changes
+
+
+@pytest.mark.parametrize(
+    "before, total, asked, budget, refused",
+    [
+        (400, 600, None, 500, True),
+        (400, 500, None, 500, False),
+        (400, 600, 1_000, 500, False),  # a limit given for this order counts instead
+        (100, 400, 300, 500, True),
+        (900, 600, None, 500, False),  # taking out is always fine
+        (0, 9_000, None, None, False),
+    ],
+)
+def test_order_limit(before, total, asked, budget, refused):
+    if not refused:
+        rules.check_order_limit(before, total, asked, budget)
+        return
+    with pytest.raises(AppError) as error:
+        rules.check_order_limit(before, total, asked, budget)
+    assert error.value.code == "LIMIT_EXCEEDED"

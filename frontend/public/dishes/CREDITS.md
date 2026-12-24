@@ -1,0 +1,50 @@
+# Dish photos
+
+From Wikimedia Commons, cropped to 4:3 and made smaller. Each keeps its own licence.
+
+- Aloo Paratha: [photo](https://commons.wikimedia.org/wiki/File:Aloo_Paratha_North_Indian.jpg) by No machine-readable author provided. Onef9day assumed (based on copyright claims, CC BY-SA 3.0
+- Bhel Puri: [photo](https://commons.wikimedia.org/wiki/File:BHEL_PURI_PUNE_050.jpg) by Manoj2095, CC BY-SA 4.0
+- Butter Chicken: [photo](https://commons.wikimedia.org/wiki/File:Chicken_makhani.jpg) by stu_spivack, CC BY-SA 2.0
+- Chettinad Chicken: [photo](https://commons.wikimedia.org/wiki/File:CHICKEN_CHETTINAD_-_Mini_Madras_2026-03-13.jpg) by Andy Li, CC0
+- Chicken Kathi Roll: [photo](https://commons.wikimedia.org/wiki/File:Chicken-kathi-roll-recipe.jpg) by Vivekpat30, CC BY-SA 4.0
+- Chilli Paneer: [photo](https://commons.wikimedia.org/wiki/File:Chilly_Paneer_01.jpg) by Marajozkee, CC BY-SA 4.0
+- Chocolate Brownie: [photo](https://commons.wikimedia.org/wiki/File:Brownie_IMG_001.jpg) by Phadke09, CC BY-SA 4.0
+- Chole Bhature: [photo](https://commons.wikimedia.org/wiki/File:Chole_Bhature_1.jpg) by Gaurav Dhwaj Khadka, CC BY-SA 4.0
+- Crab Masala: [photo](https://commons.wikimedia.org/wiki/File:Crab_Masala,_Inani_Beach_Cafe_(201551).jpg) by Moheen Reeyad, CC BY-SA 4.0
+- Dabeli: [photo](https://commons.wikimedia.org/wiki/File:Daabeli.JPG) by Kanikatwl, CC BY-SA 4.0
+- Dal Makhani: [photo](https://commons.wikimedia.org/wiki/File:Dal_Makhani_along_with_Naan.jpg) by Barry Pousman from New York, NY, CC BY 2.0
+- Egg Biryani: [photo](https://commons.wikimedia.org/wiki/File:Egg_biriyani_kerala_style.jpg) by Afsalmuttikkal, CC BY-SA 4.0
+- Egg Fried Rice: [photo](https://commons.wikimedia.org/wiki/File:Egg_Fried_Rice.jpg) by Gaurav Dhwaj Khadka, CC BY-SA 4.0
+- Fish Fry: [photo](https://commons.wikimedia.org/wiki/File:Fish_fry_(72986).jpg) by Gannu03, CC BY-SA 4.0
+- Fruit Custard: [photo](https://commons.wikimedia.org/wiki/File:Fruit_Custard_2.jpg) by Aliva Sahoo, CC BY-SA 4.0
+- Grilled Chicken Bowl: [photo](https://commons.wikimedia.org/wiki/File:Grilled_Chicken_Burrito_Bowl_6_(28365051003).jpg) by Sharon Chen from Austin, United States, CC BY 2.0
+- Gulab Jamun: [photo](https://commons.wikimedia.org/wiki/File:Two_Gulab_Jamun_in_a_plate_01.jpg) by Suyash.dwivedi, CC BY-SA 4.0
+- Hyderabadi Chicken Biryani: [photo](https://commons.wikimedia.org/wiki/File:Hyderabadi_Chicken_Biryani.jpg) by Garrett Ziegler from New York, United States, CC BY 2.0
+- Idli Sambar: [photo](https://commons.wikimedia.org/wiki/File:Idli_Sambar-Noida-UP-SP004.jpg) by Sutapa Pal, CC BY-SA 4.0
+- Jeera Rice: [photo](https://commons.wikimedia.org/wiki/File:Jeera_Rice_India.jpg) by Divya Kudua, CC BY 2.0
+- Kadai Paneer: [photo](https://commons.wikimedia.org/wiki/File:Kadai_Paneer_With_Gravy.jpg) by Monali.mishra, CC BY-SA 4.0
+- Kung Pao Chicken: [photo](https://commons.wikimedia.org/wiki/File:Kung_Pao_Chicken_at_Yujiayan_Restaurant_(20230510123120).jpg) by N509FZ, CC BY-SA 4.0
+- Lemon Rice: [photo](https://commons.wikimedia.org/wiki/File:Picture_of_Lemon_rice_dish.JPG) by Nithyasrm, CC BY-SA 4.0
+- Masala Dosa: [photo](https://commons.wikimedia.org/wiki/File:Masala_dosa_2.jpg) by Harpreet 712, CC BY-SA 4.0
+- Medu Vada: [photo](https://commons.wikimedia.org/wiki/File:Aesthetic_Medu_Vadai.jpg) by Thamizhpparithi Maari, CC BY-SA 4.0
+- Millet Khichdi: [photo](https://commons.wikimedia.org/wiki/File:Kodo_millet_khichdi.jpg) by Medhi jyoti, CC BY-SA 4.0
+- Mutton Biryani: [photo](https://commons.wikimedia.org/wiki/File:Mutton_biryani.JPG) by Bhaskaranaidu, CC BY-SA 4.0
+- Mysore Masala Dosa: [photo](https://commons.wikimedia.org/wiki/File:Mysore_masala_dosa_(2912728481).jpg) by Mike Linksvayer from Oakland, California, CC0
+- Paneer Biryani: [photo](https://commons.wikimedia.org/wiki/File:Panner_Vegetable_Hyderabad_Biryani.jpg) by Kasyap, CC BY-SA 4.0
+- Paneer Butter Masala: [photo](https://commons.wikimedia.org/wiki/File:Paneer_butter_masala_2.jpg) by Gannu03, CC BY-SA 4.0
+- Paneer Tikka Salad: [photo](https://commons.wikimedia.org/wiki/File:Paneer-Tikka.jpg) by Nicolaus711, CC BY-SA 4.0
+- Pani Puri: [photo](https://commons.wikimedia.org/wiki/File:Crispy_Pani_Puri.jpg) by Teena Sometimes, CC BY-SA 4.0
+- Pav Bhaji: [photo](https://commons.wikimedia.org/wiki/File:Pav_Bhaji_at_Home.JPG) by Nundhaa, CC BY-SA 4.0
+- Peanut Chikki: [photo](https://commons.wikimedia.org/wiki/File:Peanut_Chikki.JPG) by Zeel Patel, CC BY-SA 4.0
+- Prawn Curry: [photo](https://commons.wikimedia.org/wiki/File:Bangladeshi_Prawn_Curry.jpg) by Jubair1985, CC BY-SA 4.0
+- Quinoa Salad: [photo](https://commons.wikimedia.org/wiki/File:Quinoa_Salad_(5045982815).jpg) by Geoff Peters from Vancouver, BC, Canada, CC BY 2.0
+- Rasmalai: [photo](https://commons.wikimedia.org/wiki/File:Rasmalai_3.jpg) by Harpreet 712, CC BY-SA 4.0
+- Rava Upma: [photo](https://commons.wikimedia.org/wiki/File:UPMA..!!.jpg) by YKanchan07, CC BY-SA 4.0
+- Rogan Josh: [photo](https://commons.wikimedia.org/wiki/File:Rogan_Josh_Kashmiri.jpg) by Spice Eats, CC BY 3.0
+- Schezwan Fried Rice: [photo](https://commons.wikimedia.org/wiki/File:Kerala_vegetable_fried_rice_2.jpg) by Ganesh Mohan T, CC BY-SA 4.0
+- Sprouts Chaat: [photo](https://commons.wikimedia.org/wiki/File:Sprouts_Salad_with_Corn.JPG) by Kumawat10, CC BY-SA 4.0
+- Vada Pav: [photo](https://commons.wikimedia.org/wiki/File:Aran_Vada_Pav_Mumbai.jpg) by Jpatokal, CC BY-SA 4.0
+- Veg Dum Biryani: [photo](https://commons.wikimedia.org/wiki/File:Vegetable_Biryani_IMG_001.jpg) by Phadke09, CC BY-SA 4.0
+- Veg Hakka Noodles: [photo](https://commons.wikimedia.org/wiki/File:Tasty_hakka_noodles_image.jpg) by SGUae, CC BY 4.0
+- Veg Manchurian: [photo](https://commons.wikimedia.org/wiki/File:Gobi_manchurian.jpg) by scaredy_kat, CC BY 2.5
+- Veg Thali (Coastal): [photo](https://commons.wikimedia.org/wiki/File:Veg_Thali_Meals.jpg) by Vis M, CC BY-SA 4.0

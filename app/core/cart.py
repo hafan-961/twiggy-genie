@@ -33,7 +33,7 @@ async def cart_rows(session: AsyncSession, cart_id: int) -> list[Row]:
         .join(Dish, Dish.id == CartItem.dish_id)
         .join(Restaurant, Restaurant.id == Dish.restaurant_id)
         .where(CartItem.cart_id == cart_id)
-        .order_by(CartItem.dish_id)
+        .order_by(CartItem.added)
     )
     return [tuple(row) for row in result]
 
@@ -137,7 +137,12 @@ async def remember_limits(
 
 
 async def change_cart(
-    sessions: Sessions, user_id: int, change: CartChange, *, enforce_hours: bool = False
+    sessions: Sessions,
+    user_id: int,
+    change: CartChange,
+    *,
+    enforce_hours: bool = False,
+    hold_to_limit: bool = False,
 ) -> CartView:
     """Add, set, remove (set 0) or swap a dish. Refused changes leave the items alone."""
     if change.mode == "set" and change.quantity is None:
@@ -153,6 +158,7 @@ async def change_cart(
         }
         dish_id = change.dish_id.strip().upper()
         quantity = change.quantity
+        before = cart_total(await cart_rows(session, cart.id))
 
         if change.replace_dish_id:
             old = items.pop(change.replace_dish_id.strip().upper(), None)
@@ -195,6 +201,7 @@ async def change_cart(
                     )
                 for item in others:
                     await session.delete(items.pop(item.dish_id))
+                before = 0  # a new cart starts from nothing
             cart.restaurant_id = restaurant.id
             if current is None:
                 items[dish_id] = CartItem(cart_id=cart.id, dish_id=dish_id, quantity=quantity)
@@ -204,6 +211,10 @@ async def change_cart(
 
         if not items:
             cart.restaurant_id = None
+        if hold_to_limit:
+            await session.flush()
+            total = cart_total(await cart_rows(session, cart.id))
+            rules.check_order_limit(before, total, cart.max_total, user.default_budget)
         cart.version += 1
         await session.flush()
         return _build_view(user, cart, await cart_rows(session, cart.id), enforce_hours)

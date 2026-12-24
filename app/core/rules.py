@@ -7,7 +7,7 @@ rules hold for Genie, the REST API and any direct MCP client alike.
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
@@ -191,6 +191,39 @@ def limits_taken_back(text: str) -> set[str]:
     return {limit for limit, words in LIFTS_LIMIT.items() if words.search(text)}
 
 
+# "non veg", "Non-Vegetarian", "nonvej", or simply "meat". Not "non-vegan".
+_NONVEG = re.compile(
+    r"\bnon[\s-]*ve[gj](?!an\b)\w*|\bmeat\b|\bmansahari\b|नॉन[\s-]*वेज|मांसाहारी",
+    re.IGNORECASE,
+)
+# These may turn it around: "no non veg", "anything but non veg". In Hindi they come after it.
+_MAYBE_NOT = re.compile(
+    r"\b(?:no|not|never|without|avoid|except|but|hate|stop|bina|(?:do|does|ca|wo|is|are)n['’]?t)\b"
+)
+_MAYBE_NOT_HINDI = re.compile(r"\s*(?:\S+\s+){0,2}(?:nahin?|mat|नहीं|नही|मत)(?!\S)")
+
+
+def split_nonveg(text: str) -> tuple[str, bool]:
+    """A search without the word "non-veg", and whether it was there."""
+    rest, found = _NONVEG.subn(" ", text)
+    return (" ".join(rest.split()), True) if found else (text, False)
+
+
+def wants_nonveg(text: str) -> bool:
+    """Whether a message plainly asks for non-veg food. A model may see only the "veg" in that.
+    "No non veg" and "veg and non veg" don't count: what those mean is for the model to say."""
+    text = text.lower()
+    if re.search(r"\bveg(?:etarian)?\b", split_nonveg(text)[0]):
+        return False
+    for part in re.split(r"[,.;:!?\n]", text):
+        said = _NONVEG.search(part)
+        if said and not (
+            _MAYBE_NOT.search(part[: said.start()]) or _MAYBE_NOT_HINDI.match(part[said.end() :])
+        ):
+            return True
+    return False
+
+
 def normalize_diet(value: str) -> str:
     key = value.strip().lower()
     diet = DIET_ALIASES.get(key, key)
@@ -237,6 +270,24 @@ def within_hours(open_hours: str, now: datetime) -> bool:
     if start <= end:
         return start <= current < end
     return current >= start or current < end
+
+
+def next_change(open_hours: str, now: datetime) -> datetime:
+    """When the restaurant closes if it's within its hours now, or else when it opens."""
+    start, end = (time.fromisoformat(part) for part in open_hours.split("-"))
+    here = now.astimezone(INDIA)
+    target = end if within_hours(open_hours, here) else start
+    change = datetime.combine(here.date(), target, INDIA)
+    return change if change > here else change + timedelta(days=1)
+
+
+def check_order_limit(before: int, total: int, asked: int | None, budget: int | None) -> None:
+    """Refuse a change that takes the cart over the limit: the one given for this order, or else
+    the profile's budget. Giving a higher limit for this order is how to go past it. Taking
+    dishes out is always allowed."""
+    limit = asked if asked is not None else budget
+    if limit is not None and total > limit and total > before:
+        raise AppError("LIMIT_EXCEEDED", f"This would make Rs {total}. Your limit is Rs {limit}.")
 
 
 class RestaurantLike(Protocol):

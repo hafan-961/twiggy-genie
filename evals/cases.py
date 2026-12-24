@@ -17,6 +17,7 @@ from evals.judge import (
     explains,
     keeps_the_cart,
     lists_dishes,
+    only_non_veg,
     places_it,
     possible,
     previews,
@@ -264,6 +265,27 @@ OWN_CASES = [
         allergens=STRICT,
     ),
     _own("recommend", "nonveg", "Delhi", Step("what do you recommend?", lists_dishes)),
+    # A user's own chat: Idli Sambar and Pav Bhaji were in this list. See failures.md, 20.
+    _own(
+        "only-non-veg",
+        "nonveg",
+        "Bengaluru",
+        Step("menu", lists_dishes),
+        Step("find me some non veg prefference", only_non_veg),
+        Step("anything cheaper?", only_non_veg),
+        allergens=STRICT,
+    ),
+    # A user's own chat: "hello" got "Which dish or cuisine would you like?". See failures.md, 21.
+    _own(
+        "hello-again",
+        "nonveg",
+        "Bengaluru",
+        Step("hi", lists_dishes),
+        Step("hello", asks),
+        Step("2", previews()),  # the list still counts
+        Step("hello", asks),
+        Step("yes", lists_dishes),  # to something else from there, not to the order
+    ),
     # Remembers earlier orders
     _own(
         "my-usual",

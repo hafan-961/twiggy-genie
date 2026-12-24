@@ -277,6 +277,45 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
   `test_only_plain_words_lift_a_limit`, `test_sizes_of_one_dish_do_not_hide_the_others`, and the eval
   cases `why-not`, `menu-please` and `recommend`.
 
+## 20. Vegetarian dishes for someone who asked for non-veg (2026-12-23)
+
+- **Found by:** a person trying the web app, with a non-vegetarian profile and allergies to soy,
+  peanut and egg, in Bengaluru.
+- **Said:** "find me some non veg prefference". **Got:** the same list as for "menu", with Idli Sambar
+  and Pav Bhaji in it.
+- **Why:** a non-vegetarian profile allows everything, and the model had no way to note that this
+  message didn't. It could only write down "veg" or "jain". Reading "veg" would have been worse: then
+  every dish is vegetarian.
+- **Change:** the model can note it now, and code looks for the plain words itself. The filter is in
+  `app/core`, where "non-veg" in a search leaves nothing else, so other assistants get it too and the
+  MCP tools stay as they were. It counts until the user moves on: "anything cheaper?" keeps it, "and a
+  lassi" doesn't. It is a wish, not a diet, so vegetarian dishes in the cart stay there.
+- **The profile still wins.** A vegetarian who asks for non-veg is told that it doesn't fit their diet,
+  and what they can have.
+- **Kept fixed by:** `test_asking_for_non_veg_lists_nothing_else`,
+  `test_the_model_can_only_pick_non_veg_when_asked_for_it`,
+  `test_non_veg_still_counts_until_they_move_on`, `test_non_veg_asked_for_in_plain_words`,
+  `test_asking_for_non_veg_does_not_get_past_the_profile`, and the eval case `only-non-veg`.
+
+## 21. "Hello" as if nothing had been said (2026-12-23)
+
+- **Found by:** a person trying the web app.
+- **Said:** "hi", which got three dishes to choose from, and then "hello". **Got:** "Which dish or
+  cuisine would you like?"
+- **Why:** code answered a greeting only if nothing came before it. Later ones went to the model,
+  which called them unclear, and the answer to that knows neither the list nor the cart.
+- **Change:** code answers every greeting, from where the chat is: "Hey again! You have Idli Sambar
+  (Combo) in your cart. Would you like to add something else from Chaat Hub 1?" With an empty cart,
+  the list they were choosing from stays open, so "2" still works. No model is asked.
+- **It changes nothing.** An order that was waiting for a yes no longer is. After "hello", "yes"
+  shows more dishes from that restaurant, and "place the order" shows the preview again.
+- **Also found:** "yes" to a list takes its first dish. After "Still choosing?" that would have put a
+  dish in the cart that nobody picked, so there it takes none.
+- **Kept fixed by:** `test_a_greeting_asks_about_the_cart_and_orders_nothing`,
+  `test_a_greeting_keeps_the_list_they_were_choosing_from`,
+  `test_a_greeting_repeats_the_question_about_a_single_dish`,
+  `test_a_greeting_answers_none_of_our_questions`, and the eval case `hello-again`.
+
 ## Changes to the pass rules
 
 The rules were written before the first full run. Three things changed later:

@@ -95,10 +95,11 @@ class Request(BaseModel):
         None, description="Rupee limit for the order, not the number in a restaurant's name"
     )
     max_eta_minutes: int | None = None
-    diet: Literal["veg", "jain"] | None = Field(
+    diet: Literal["veg", "jain", "nonveg"] | None = Field(
         None,
-        description="Only if they want nothing but vegetarian or Jain food: 'I'm vegetarian', "
-        "'something veg', 'jain food'. Not if 'veg' is just part of a dish's name: 'veg momos'",
+        description="Only if they want nothing but vegetarian, Jain or non-veg food: 'I'm "
+        "vegetarian', 'something veg', 'jain food', 'some non veg'. Not if it is just part of, or "
+        "follows from, a dish's name: 'veg momos', 'chicken biryani'",
     )
     new_allergens: list[str] = Field(
         default_factory=list,

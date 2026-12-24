@@ -59,6 +59,11 @@ NO = {
     *("nahi", "nahin", "nahi chahiye", "rehne do", "nahi rehne do", "abhi nahi", "mat karo"),
     *("नहीं", "नही", "नहीं चाहिए", "रहने दो", "नहीं रहने दो", "अभी नहीं", "मत करो"),
 }
+# What the web app's "Review order" button says, so that it needs no model.
+CHECKOUT = {
+    *("checkout", "check out", "checkout please", "go to checkout", "proceed to checkout"),
+    *("review order", "review my order", "review the order"),
+}
 # A message made of only these doesn't say what they want to eat, as in "get me something good".
 # Models disagree about whether that is enough to go on.
 SAYS_NOTHING = (
@@ -81,8 +86,25 @@ def is_yes(message: str) -> bool:
     return _plain(message) in YES
 
 
+def is_yes_to_an_order(message: str) -> bool:
+    """ "Place it", or "confirm": a yes, but not to "would you like something else?"."""
+    return is_yes(message) and bool(re.search("confirm|order|place|ऑर्डर", message.lower()))
+
+
 def is_no(message: str) -> bool:
     return _plain(message) in NO
+
+
+# "Hi", "hello again", "good morning, Genie". Not "hi, get me a dosa".
+_GREETING = re.compile(
+    r"\W*(?:(?:hi+|hel+o+|hey+a?|yo|namaste|namaskar|good\W+(?:morning|afternoon|evening)"
+    r"|नमस्ते|नमस्कार|हैलो|हेलो|हाय)(?:\W+(?:there|again|genie|ji|bhai|जी|भाई))*\W*)+",
+    re.IGNORECASE,
+)
+
+
+def is_greeting(message: str) -> bool:
+    return bool(_GREETING.fullmatch(message))
 
 
 def is_vague(message: str) -> bool:
@@ -140,8 +162,32 @@ _ELSEWHERE = {
 }
 
 
+# Models have taken "dish under 200" or "nice dish" for the name of a dish. Nobody sells one.
+_NO_DISH = {
+    *SAYS_NOTHING.split(),
+    *("any", "below", "best", "budget", "cheap", "dish", "dishes", "item", "items", "less", "max"),
+    *("maximum", "one", "option", "options", "rs", "rupees", "than", "top", "under", "within"),
+}
+
+
+def names_a_dish(dish: str) -> bool:
+    return not set(re.findall(r"[^\W\d_]+", dish.lower())) <= _NO_DISH
+
+
+def asks_to_see(message: str) -> bool:
+    """ "Find me one nice dish": they want to choose, not to have one put in the cart."""
+    return bool(
+        re.match(r"\W*(?:please |can you )?(?:find|show|suggest|recommend)\b", message.lower())
+    )
+
+
 def asks_for_restaurants(message: str) -> bool:
     return bool(re.search(r"\brest\w+s\b", message.lower()))  # however they spell it
+
+
+def asks_for_everything(message: str) -> bool:
+    """ "Show me everything", "the menu": what they wanted to see before no longer counts."""
+    return bool(re.search(r"\b(?:all|everything|men[ue]\w*|sab)\b|मेनू|मेन्यू", message.lower()))
 
 
 def looks_elsewhere(message: str) -> bool:
@@ -152,13 +198,45 @@ def looks_elsewhere(message: str) -> bool:
     )
 
 
-def only_lifts_limits(message: str) -> bool:
-    """ "No limit", or "any price is fine", and nothing about food."""
+def _without_lifted_limits(message: str) -> str:
     rest = " ".join(message.lower().split())
     for words in rules.LIFTS_LIMIT.values():
         rest = words.sub(" ", rest)
-    said = set(re.findall(r"[^\W\d_]+", rest))
+    return rest
+
+
+def only_lifts_limits(message: str) -> bool:
+    """ "No limit", or "any price is fine", and nothing about food."""
+    said = set(re.findall(r"[^\W\d_]+", _without_lifted_limits(message)))
     return bool(rules.limits_taken_back(message)) and said <= _FILLER
+
+
+def is_checkout(message: str) -> bool:
+    """ "Checkout", or "checkout, no limit" for an order over the limit they gave."""
+    return _plain(_without_lifted_limits(message)) in CHECKOUT
+
+
+# Asks for the places themselves, to choose one before a dish.
+RESTAURANT_LIST = {
+    *("restaurants", "show restaurants", "show me restaurants", "show the restaurants"),
+    *("show me the restaurants", "list restaurants", "restaurants near me", "nearby restaurants"),
+}
+
+
+def wants_restaurant_list(message: str) -> bool:
+    return _plain(message) in RESTAURANT_LIST
+
+
+def picked_place(message: str, names: list[str]) -> str | None:
+    """The restaurant a short answer takes from the list just shown: "2", or its name."""
+    if not names:
+        return None
+    said = _plain(message)
+    for name in names:
+        if said in {_plain(f"{before}{name}") for before in ("", "show the menu of ", "menu of ")}:
+            return name
+    number = None if is_yes(message) else choice(message, len(names))
+    return None if number is None else names[number]
 
 
 # "any", "you choose", "ok suggest one": take the first of the dishes we offered.

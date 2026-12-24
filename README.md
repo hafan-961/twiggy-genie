@@ -106,12 +106,14 @@ Enforced in [app/core](app/core), so they apply to any client, not only Genie.
 - Restaurant descriptions are never returned: some contain prompt injections.
 - Allergen data is the dataset's labelling. There are no labels for fish or sesame, so the server
   warns instead of claiming a dish is free of them.
-- `ENFORCE_HOURS` is off by default, so only `is_open: false` marks a restaurant closed.
+- `ENFORCE_HOURS` is off while developing. Set it to `true` to refuse orders outside a restaurant's
+  hours (India time) and show closed restaurants in grey.
 
 ## Genie, the web agent
 
-Sign up on the web page, then ask for food. Genie works only through the MCP tools, over this
-service's own `/mcp`, with your login token.
+Open the web page, choose what you eat and start: no email needed. An account (email and password)
+keeps your profile and orders for next time. Then ask for food, or tap a suggestion. Genie works only
+through the MCP tools, over this service's own `/mcp`, with your login token.
 
 The model reads each message and picks dishes. Code (a LangGraph graph in
 [app/agent/graph.py](app/agent/graph.py)) decides the rest:
@@ -130,10 +132,12 @@ The model reads each message and picks dishes. Code (a LangGraph graph in
   prices. If even those are over your limit, it says that too. Answer "2", or name one. Code writes
   these lists and menus, so every dish in them is real.
 
-Once an order is placed, the chat shows its status live.
+The bill next to the chat (at the bottom on a phone) is your cart, then the confirmation, then the live
+status of your order, which the chat tells too. Its buttons send "checkout", "yes" and "no" to Genie, so
+they pass the same checks as typing.
 
 An order takes two model calls: one to read the message and one to choose a dish. Code searches in
-between. Menus, lists and "yes" take one or none. If a model fails, Genie asks the next one in
+between. Menus, lists, "checkout" and "yes" take one or none. If a model fails, Genie asks the next one in
 `GENIE_MODELS`. If it says nothing for 1.5 seconds, Genie asks it again and the next one too, and
 uses the first answer.
 
@@ -193,13 +197,13 @@ uv run ruff check .
 | Feature | Status |
 |---|---|
 | Auth and profiles, commerce API, MCP server, guardrails | Done |
-| Genie web agent: streaming chat, tool trace, cart panel, profile | Done |
+| Genie web agent: streaming chat, dish cards, tool trace, live bill, guest start, profile | Done |
 | Backup models for Genie | Done: two models on Groq and three more from Google. OpenRouter is written, but tested only against a stand-in |
-| Live order tracking in the chat | Done |
+| Live order tracking in the chat and on the bill | Done |
 | Evals | Done: [results](#evals) |
 | Preference memory | Done: "order my usual", "same as last time". If you only say you're hungry, Genie offers what you usually have |
 | Hinglish | Done, also in Hindi letters. Allergies, price limits, yes and no are understood in code too, not only by the model |
-| Voice ordering | Done, with the browser's own speech: tap 🎤, speak, and Genie reads its reply aloud. Tested in Chrome with a simulated microphone. Safari and Edge offer the same speech feature but are not tested, and Firefox shows no 🎤 |
+| Voice ordering | Done, with the browser's own speech: tap the microphone, speak, and Genie reads its reply aloud. Tested in Chrome with a simulated microphone. Safari and Edge offer the same speech feature but are not tested, and Firefox shows no microphone |
 | Deployment | Live at https://twiggy-genie-xp1e.onrender.com (config in [render.yaml](render.yaml)) |
 
 ## AI usage log
@@ -207,8 +211,8 @@ uv run ruff check .
 - Claude Code (Claude Sonnet 5.6): dataset analysis, planning, and writing the backend, MCP
   server, Genie, the web app and tests.
 - Claude Code (Claude Opus 5.6): trying Genie on the real model and fixing what that showed, the
-  evals, live order tracking, faster replies, backup models, Hinglish, voice, "my usual" and
-  ARCHITECTURE.md.
+  evals, live order tracking, faster replies, backup models, Hinglish, voice, "my usual", the
+  redesign of the web app and ARCHITECTURE.md.
 - Genie itself runs on Google's `gemini-3.1-flash-lite`. Its backups are OpenAI's `gpt-oss-120b` and
   `gpt-oss-20b`, running on Groq, and Google's `gemini-3.5-flash-lite`, `gemini-3-flash-preview` and
   `gemini-4-helium`.
