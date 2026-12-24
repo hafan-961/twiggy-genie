@@ -46,8 +46,9 @@ Last updated: 2026-12-24.
 
 - Live at https://twiggy-genie-xp1e.onrender.com is still the day 2 code. `twiggy-genie.onrender.com`
   is not ours. The user wants to deploy only the finished product.
-- Days 3 to 5 are on the branch `genie-and-evals`. `main` was left alone because pushing to it may
-  make Render redeploy by itself. Merge the branch when it is time to deploy.
+- `genie-and-evals` is merged into `main` on GitHub since 2026-12-25, without deploying. Render may
+  deploy each push to `main` by itself, so until the final deploy the message of the last commit
+  pushed there needs `[skip render]`. To deploy: "Manual Deploy" in the Render dashboard.
 - Before deploying, check in the Render dashboard: `GEMINI_API_KEY` and `GROQ_API_KEY` are set, and
   the build and start commands match [render.yaml](../render.yaml) (the `npm` step, and
   `--timeout-graceful-shutdown`).
@@ -119,7 +120,7 @@ The user approved the plan and the mock-up, then asked for it to be built.
 ## Next: day 5
 
 - **Commit every day:** the brief wants commits across the 5 days. So far: 22, 23, 24 and 25 December.
-  `main` only has those of the 22nd until the branch is merged.
+  Merge into `main` each time too, because GitHub shows `main` first.
 
 0. Before deploying: fix or update the failing test, and ask about `ENFORCE_HOURS`. `render.yaml`
    runs the new migration on Neon.
