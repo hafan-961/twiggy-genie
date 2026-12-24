@@ -60,7 +60,7 @@ has changed since (failures.md 15 to 19, Hinglish, "my usual", more backup model
 only on the cases it touches. Google's free requests for that day were used up by about 4:40 pm. When
 they are back (1:30 pm India time), run `uv run python -m evals.run` and update the README's table.
 
-## Photos, restaurant list, bill lines, suggestions (2026-12-23 and 24, committed, not pushed)
+## Photos, restaurant list, bill lines, suggestions (2026-12-23 and 24, committed)
 
 - Dishes show real photos (Wikimedia Commons, one per dish name, `frontend/public/dishes`, credits
   in `CREDITS.md` there and linked from the profile). They replace the emoji.
@@ -74,11 +74,11 @@ they are back (1:30 pm India time), run `uv run python -m evals.run` and update 
 - The `nonveg` diet is labelled "All (veg and non-veg)" in the web app. The API value is unchanged.
 - **Opening hours** can be shown and enforced (grey closed restaurants, countdown to closing), but
   `ENFORCE_HOURS` is off while developing. Ask the user before deploying whether to turn it on.
-- **Order limit:** the web app's buttons refuse to take the cart over the budget, with "Ignore limit
-  this time" in a pop-up (`check_order_limit` in rules.py, `hold_to_limit` in cart.py, the
-  dialog in Ordering.tsx). Ignoring it lasts until
-  the cart is ordered or emptied, and hides the budget bar. MCP and chat adds are
-  not blocked, so judges' budget tests still reach the confirmation at `place_order`.
+- **Order limit:** the web app's buttons refuse to take the cart over the limit, with "Ignore limit
+  this time" in a pop-up. The limit is the budget, or a lower one said for this order (`check_order_limit`
+  in rules.py). Ignoring lasts until the cart is ordered or emptied, a new budget is saved, or the
+  cart's "Turn it back on" is tapped (`DELETE /api/cart/limit`). MCP and chat adds are not blocked, so
+  judges' budget tests still reach the confirmation at `place_order`.
 - **Cart:** hangs from the top and lists dishes in the order added (migration `a89e05096e5d`, applied
   to the local database, not to Neon). Each line has a delete button.
 - A list of dishes stays opened out after a reload, and always shows what is in the cart.
@@ -88,9 +88,38 @@ they are back (1:30 pm India time), run `uv run python -m evals.run` and update 
 ## Web app redesign
 
 Built on top of the mock-ups the user saw on 2026-12-23, together with the work above. It is committed
-on `genie-and-evals`, not pushed and not deployed: ask the user before either.
+and pushed on `genie-and-evals`, not deployed: ask the user before deploying.
+
+## Desktop layout: "one question, three dishes" (2026-12-24, committed on 2026-12-25)
+
+The user approved the plan and the mock-up, then asked for it to be built.
+
+- **Start:** one question, the message box, a few ideas and three real dishes (fastest, lowest price,
+  top rated). Few, large choices: the user rejected a start page with 16 dishes as cluttered.
+- **New pages:** all dishes ("I feel like anything, at any price, with no rush"), one dish compared
+  between places, one dish, restaurants, one restaurant. The address is after the `#`
+  ([useRoute.ts](../frontend/src/useRoute.ts)), so there is no new library.
+- **No holes:** [rows.ts](../frontend/src/food/rows.ts) stretches the cards so that every row is full,
+  for any number of dishes.
+- **Cart:** closed until something is in it. Below it, more from the same restaurant. "Nothing is
+  ordered until you say yes" stays in sight on the start page, in the cart and in the review.
+- **Server:** `GET /api/dishes` (`dishes` in catalog.py) lists what someone can have now, with the same
+  diet, allergen and closed rules as search. It only reads. The 8 MCP tools are unchanged.
+- **Photos:** a new set for all 46 dishes (5.7 MB together), none served in steel. 31 come from Wikimedia
+  Commons (light and colour corrected) and 15 from Foodiesfeed (CC0). 11 of those 15 are AI-made, and
+  `CREDITS.md` says which.
+- **Fixed on the way:** "New chat" also drops a limit said in the old chat, and "Veg Thali (Coastal)"
+  has its photo.
+- **Checked** in Chrome with the local database and the real model: 375, 768, 1024, 1440 and 1920 px
+  without sideways scrolling, keyboard, reduced motion, and axe (no errors). Tests: 493 passed, and the
+  one known failure below.
+- **Open:** "show me 5 different desserts" is read as a quantity of 5, so each dish offers "+ 5"
+  (`quantity` in llm.py). Genie did this before too.
 
 ## Next: day 5
+
+- **Commit every day:** the brief wants commits across the 5 days. So far: 22, 23, 24 and 25 December.
+  `main` only has those of the 22nd until the branch is merged.
 
 0. Before deploying: fix or update the failing test, and ask about `ENFORCE_HOURS`. `render.yaml`
    runs the new migration on Neon.
