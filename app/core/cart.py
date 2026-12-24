@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import geo, rules
 from app.core.catalog import diner_for
 from app.core.errors import AppError
-from app.core.schemas import CartChange, CartLine, CartView, Limits
+from app.core.schemas import MAX_RUPEES, CartChange, CartLine, CartView, Limits
 from app.db.models import Cart, CartItem, Dish, Restaurant, User
 from app.db.session import Sessions, read_only
 
@@ -136,6 +136,15 @@ async def remember_limits(
             cart.version += 1
 
 
+async def restore_limit(sessions: Sessions, user_id: int) -> None:
+    """Drop what was said about money for this order, so that the budget counts again."""
+    async with sessions() as session, session.begin():
+        cart = await lock_cart(session, user_id)
+        if cart.max_total is not None:
+            cart.max_total = None
+            cart.version += 1
+
+
 async def change_cart(
     sessions: Sessions,
     user_id: int,
@@ -211,6 +220,8 @@ async def change_cart(
 
         if not items:
             cart.restaurant_id = None
+            if cart.max_total == MAX_RUPEES:
+                cart.max_total = None  # "no limit" was for the order that has just been emptied
         if hold_to_limit:
             await session.flush()
             total = cart_total(await cart_rows(session, cart.id))

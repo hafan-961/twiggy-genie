@@ -267,8 +267,10 @@ def test_next_change_is_the_next_opening_or_closing(hours, clock, changes):
     [
         (400, 600, None, 500, True),
         (400, 500, None, 500, False),
-        (400, 600, 1_000, 500, False),  # a limit given for this order counts instead
+        (400, 600, 1_000, 500, True),  # "under Rs 1000" doesn't raise the budget
+        (400, 600, 1_000_000, 500, False),  # they chose to have no limit
         (100, 400, 300, 500, True),
+        (100, 400, 300, None, True),
         (900, 600, None, 500, False),  # taking out is always fine
         (0, 9_000, None, None, False),
     ],

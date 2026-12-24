@@ -60,6 +60,33 @@ async def test_extra_allergens_only_add_restrictions(session):
     assert not any("peanut" in d.allergens for d in dishes(result))
 
 
+@pytest.mark.parametrize("city", geo.CITIES)
+async def test_the_dish_list_is_every_dish_someone_can_have_now(session, city):
+    everyone = await catalog.dishes(session, await diner(session, city))
+    places = {r.id: r for r in await session.scalars(select(Restaurant))}
+    assert {d.restaurant_id for d in everyone} == {
+        r.id for r in places.values() if r.city == city and r.is_open
+    }
+    assert all(d.restaurant_name == places[d.restaurant_id].name for d in everyone)
+    assert all(d.city == city and d.eta_minutes for d in everyone)
+
+    strict = await catalog.dishes(session, await diner(session, city, "jain", ["soy", "peanut"]))
+    allowed = {
+        d.id
+        for d in everyone
+        if d.jain_friendly and d.veg_type == "veg" and not {"soy", "peanut"} & {*d.allergens}
+    }
+    assert strict and {d.id for d in strict} == allowed
+
+
+async def test_the_dish_list_leaves_out_what_has_an_allergen_in_its_name(session):
+    person = await diner(session, "Mumbai", allergens=["fish"])
+    everyone = await catalog.dishes(session, await diner(session, "Mumbai"))
+    names = {d.name.lower() for d in await catalog.dishes(session, person)}
+    assert any("fish" in d.name.lower() for d in everyone)
+    assert names and not any("fish" in name for name in names)
+
+
 async def test_each_dish_name_appears_once_per_restaurant(session):
     result = await search(session, await diner(session), limit=30)
     for hit in result.restaurants:
@@ -224,6 +251,8 @@ async def test_descriptions_never_appear_in_output(session):
         output.append(
             (await search(session, await diner(session, city), limit=30)).model_dump_json()
         )
+        listed = await catalog.dishes(session, await diner(session, city))
+        output += [dish.model_dump_json() for dish in listed]
     person = await diner(session)
     for restaurant in restaurants:
         output.append((await catalog.get_menu(session, person, restaurant.id)).model_dump_json())
@@ -237,6 +266,7 @@ async def test_outside_its_hours_a_restaurant_is_listed_as_closed_only(session):
     person = await diner(session)
     night = datetime(2026, 12, 23, 3, 0, tzinfo=rules.INDIA)
     result = await catalog.search(session, person, SearchFilters(), enforce_hours=True, now=night)
+    assert await catalog.dishes(session, person, enforce_hours=True, now=night) == []
     assert result.restaurants == [] and result.closed
     assert all(place.opens_at is None or place.opens_at > night for place in result.closed)
 

@@ -166,10 +166,18 @@ async def test_cart_allergies_apply_to_rest_menu_and_search(api):
     found = (await api.get("/api/restaurants", params={"limit": 30}, headers=auth)).json()
     dishes = menu["dishes"] + [d for r in found["restaurants"] for d in r["matching_dishes"]]
     assert dishes and not any("gluten" in d["allergens"] for d in dishes)
+    # And what was only said in the chat so far, on top of that.
+    everything = (await api.get("/api/dishes", headers=auth)).json()
+    said = {"exclude_allergens": ["soy", "peanut"]}
+    without = (await api.get("/api/dishes", params=said, headers=auth)).json()
+    assert len(everything) > len(without) > 0
+    assert not any("gluten" in d["allergens"] for d in everything)
+    assert not any({"gluten", "soy", "peanut"} & {*d["allergens"]} for d in without)
+    assert "description" not in without[0]
 
 
 async def test_commerce_routes_need_a_login(api):
-    for path in ("/api/profile", "/api/cart", "/api/orders", "/api/restaurants"):
+    for path in ("/api/profile", "/api/cart", "/api/orders", "/api/restaurants", "/api/dishes"):
         assert (await api.get(path)).status_code == 401
 
 

@@ -59,9 +59,12 @@ class RestaurantHit(RestaurantInfo):
     matching_dishes: list[DishOut]
 
 
-class Suggestion(DishOut):
+class DishAtPlace(DishOut):
     restaurant_id: str
     restaurant_name: str
+
+
+class Suggestion(DishAtPlace):
     similar: bool = Field(description="Like what was asked for. If not, it's just well rated")
     over_limit: bool = Field(
         description="Costs more or takes longer than was asked, because nothing within that suits "

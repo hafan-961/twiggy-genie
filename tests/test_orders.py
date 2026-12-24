@@ -7,6 +7,7 @@ Bengaluru.
 import asyncio
 from datetime import UTC, datetime, timedelta
 
+import httpx
 from sqlalchemy import func, select, update
 
 from app.db.models import Confirmation, Order, Restaurant, User
@@ -155,6 +156,22 @@ async def test_changing_the_profile_voids_the_id(url, new_token, sessions, serve
         )
         (await session.get_one(User, cart_owner)).diet = "veg"
     await refused(url, token, "place_order", "DIET_BLOCKED", confirmation_id=confirmation)
+
+
+async def test_a_new_budget_turns_an_ignored_limit_back_on(new_token, server_url):
+    headers = {"Authorization": f"Bearer {await new_token(default_budget=100)}"}
+    async with httpx.AsyncClient(base_url=server_url, headers=headers) as api:
+        add = {"dish_id": CHICKEN, "quantity": 1, "mode": "set"}
+        ignored = await api.post("/api/cart/items", json={**add, "max_total": 1_000_000})
+        assert ignored.status_code == 200
+        await api.patch("/api/profile", json={"default_budget": 100})  # saved unchanged
+        assert (await api.get("/api/cart")).json()["limits"]["max_total"] == 1_000_000
+        await api.patch("/api/profile", json={"default_budget": 50})
+        more = await api.post("/api/cart/items", json={**add, "quantity": 2})
+        assert more.json()["code"] == "LIMIT_EXCEEDED"
+
+        await api.post("/api/cart/items", json={**add, "quantity": 2, "max_total": 1_000_000})
+        assert (await api.delete("/api/cart/limit")).json()["limits"]["max_total"] is None
 
 
 async def test_a_restaurant_closing_after_preview_blocks_the_order(url, new_token, sessions):

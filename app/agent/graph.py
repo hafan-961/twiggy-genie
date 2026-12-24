@@ -244,6 +244,10 @@ async def route(state: State, runtime: Run) -> dict:
     allergens = sorted({*state.get("allergens", []), *stated})
 
     limits = dict(state.get("limits", {}))
+    # "No limit" from earlier is over once the server holds none: the cart was emptied or the
+    # limit turned back on. Sending it again would switch the limit off again.
+    if limits.get("max_total", 0) is None and cart["limits"]["max_total"] is None:
+        del limits["max_total"]
     for limit in rules.limits_taken_back(message):
         limits[limit] = None
         if str(getattr(request, limit)) not in message:  # the model may repeat the old one

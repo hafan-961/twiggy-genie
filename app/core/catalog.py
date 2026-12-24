@@ -18,6 +18,7 @@ from app.core import geo, rules
 from app.core.errors import AppError
 from app.core.schemas import (
     ClosedPlace,
+    DishAtPlace,
     DishOut,
     MenuResult,
     NoMatch,
@@ -397,15 +398,59 @@ def _closest(
     for option in sorted(within or right_diet, key=distance):
         best.setdefault(rules.dish_kind(option.dish.name), option)
     return [
-        Suggestion(
-            **_dish(o.dish, o.restaurant, o.km, o.eta, o.closes_at).model_dump(),
-            restaurant_id=o.restaurant.id,
-            restaurant_name=o.restaurant.name,
-            similar=is_similar(o),
-            over_limit=not within,
-        )
+        Suggestion(**_at_place(o).model_dump(), similar=is_similar(o), over_limit=not within)
         for o in list(best.values())[:SUGGESTIONS]
     ]
+
+
+async def _in_city(
+    session: AsyncSession, diner: rules.Diner, enforce_hours: bool, now: datetime
+) -> tuple[list[Restaurant], list[_Option]]:
+    """The diner's city: its closed restaurants, and every dish of the open ones."""
+    in_city = await session.scalars(
+        select(Restaurant)
+        .where(Restaurant.city == diner.city)
+        .options(selectinload(Restaurant.dishes))
+        .order_by(Restaurant.id)
+    )
+    closed: list[Restaurant] = []
+    options: list[_Option] = []
+    for restaurant in in_city:
+        if not rules.is_taking_orders(restaurant, enforce_hours=enforce_hours, now=now):
+            closed.append(restaurant)
+            continue
+        km = geo.distance_km(diner.lat, diner.lng, restaurant.lat, restaurant.lng)
+        closes_at = _closes_at(restaurant, enforce_hours, now)
+        options += [
+            _Option(dish, restaurant, km, geo.eta_minutes(dish.prep_minutes, km), closes_at)
+            for dish in restaurant.dishes
+        ]
+    return closed, options
+
+
+def _safe(diner: rules.Diner, options: list[_Option]) -> list[_Option]:
+    return [o for o in options if not rules.food_block_reason(diner, o.dish)]
+
+
+def _at_place(option: _Option) -> DishAtPlace:
+    dish = _dish(option.dish, option.restaurant, option.km, option.eta, option.closes_at)
+    return DishAtPlace(
+        **dish.model_dump(),
+        restaurant_id=option.restaurant.id,
+        restaurant_name=option.restaurant.name,
+    )
+
+
+async def dishes(
+    session: AsyncSession,
+    diner: rules.Diner,
+    *,
+    enforce_hours: bool = False,
+    now: datetime | None = None,
+) -> list[DishAtPlace]:
+    """Every dish the diner can have and order now, to browse and to compare."""
+    _, options = await _in_city(session, diner, enforce_hours, now or datetime.now(rules.INDIA))
+    return [_at_place(option) for option in _safe(diner, options)]
 
 
 async def search(
@@ -419,27 +464,9 @@ async def search(
     filters = _read_nonveg(filters)
     if _query_words(filters) in SWEET:
         filters = filters.model_copy(update={"query": "dessert"})
-    in_city = list(
-        await session.scalars(
-            select(Restaurant)
-            .where(Restaurant.city == diner.city)
-            .options(selectinload(Restaurant.dishes))
-            .order_by(Restaurant.id)
-        )
-    )
     now = now or datetime.now(rules.INDIA)
-    closed, options = [], []
-    for restaurant in in_city:
-        if not rules.is_taking_orders(restaurant, enforce_hours=enforce_hours, now=now):
-            closed.append(restaurant)
-            continue
-        km = geo.distance_km(diner.lat, diner.lng, restaurant.lat, restaurant.lng)
-        closes_at = _closes_at(restaurant, enforce_hours, now)
-        options += [
-            _Option(dish, restaurant, km, geo.eta_minutes(dish.prep_minutes, km), closes_at)
-            for dish in restaurant.dishes
-        ]
-    safe = [o for o in options if not rules.food_block_reason(diner, o.dish)]
+    closed, options = await _in_city(session, diner, enforce_hours, now)
+    safe = _safe(diner, options)
     checks = (_is_named, _is_right_diet, _is_within_limits, _is_to_taste)
     found = [o for o in safe if all(check(filters, o) for check in checks)]
     warnings = diner.allergens.warnings

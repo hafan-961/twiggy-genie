@@ -12,6 +12,7 @@ from typing import Protocol
 from zoneinfo import ZoneInfo
 
 from app.core.errors import AppError
+from app.core.schemas import MAX_RUPEES
 
 INDIA = ZoneInfo("Asia/Kolkata")
 
@@ -282,10 +283,11 @@ def next_change(open_hours: str, now: datetime) -> datetime:
 
 
 def check_order_limit(before: int, total: int, asked: int | None, budget: int | None) -> None:
-    """Refuse a change that takes the cart over the limit: the one given for this order, or else
-    the profile's budget. Giving a higher limit for this order is how to go past it. Taking
+    """Refuse a change that takes the cart over the limit: the profile's budget, or a lower one
+    given for this order. MAX_RUPEES for this order means they chose to have no limit. Taking
     dishes out is always allowed."""
-    limit = asked if asked is not None else budget
+    given = [limit for limit in (asked, budget) if limit is not None]
+    limit = None if asked == MAX_RUPEES or not given else min(given)
     if limit is not None and total > limit and total > before:
         raise AppError("LIMIT_EXCEEDED", f"This would make Rs {total}. Your limit is Rs {limit}.")
 

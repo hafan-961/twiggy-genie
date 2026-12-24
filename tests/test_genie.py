@@ -1724,6 +1724,20 @@ async def test_checkout_without_the_limit_said_earlier(new_chat):
     assert f"Total Rs {d['price']}" in reply
 
 
+async def test_no_limit_does_not_come_back_for_a_new_cart(new_chat):
+    chat, d = await new_chat(), dish(min_price=200, max_price=400)
+    add = {"dish_id": d["id"], "quantity": 1, "mode": "set"}
+    await chat.send("menu under 100", {"intent": "menu", "max_total": 100})
+    await chat.post("/api/cart/items", json={**add, "max_total": 1_000_000})
+    await chat.send("checkout, no limit")
+    emptied = await chat.post("/api/cart/items", json={**add, "quantity": 0})
+    assert emptied.json()["limits"]["max_total"] is None
+    await chat.post("/api/cart/items", json=add)
+    reply, events = await chat.send("checkout")
+    assert events[-1]["awaiting_confirmation"] is True
+    assert (await chat.get("/api/cart"))["limits"]["max_total"] is None  # not switched off again
+
+
 @pytest.mark.parametrize(
     "message, plain",
     [

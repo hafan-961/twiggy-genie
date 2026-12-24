@@ -11,8 +11,10 @@ from app.api.deps import Config, Db, RateLimit, UserId
 from app.api.sse import event_stream
 from app.core import cart, catalog, orders, simulator
 from app.core.schemas import (
+    AllergenList,
     CartChange,
     CartView,
+    DishAtPlace,
     MenuResult,
     OrderView,
     Preview,
@@ -47,6 +49,18 @@ async def search_restaurants(
         return await catalog.search(session, diner, filters, enforce_hours=settings.enforce_hours)
 
 
+@router.get("/dishes")
+async def list_dishes(
+    user_id: UserId,
+    sessions: Db,
+    settings: Config,
+    exclude_allergens: Annotated[AllergenList, Query(default_factory=list)],
+) -> list[DishAtPlace]:
+    async with read_only(sessions) as session:
+        diner = await catalog.load_diner(session, user_id, exclude_allergens)
+        return await catalog.dishes(session, diner, enforce_hours=settings.enforce_hours)
+
+
 @router.get("/restaurants/{restaurant_id}/menu")
 async def get_menu(
     restaurant_id: str, user_id: UserId, sessions: Db, settings: Config
@@ -72,6 +86,12 @@ async def change_cart(
     return await cart.change_cart(
         sessions, user_id, body, enforce_hours=settings.enforce_hours, hold_to_limit=True
     )
+
+
+@router.delete("/cart/limit")
+async def restore_limit(user_id: UserId, sessions: Db, settings: Config) -> CartView:
+    await cart.restore_limit(sessions, user_id)
+    return await cart.view_cart(sessions, user_id, enforce_hours=settings.enforce_hours)
 
 
 @router.post("/orders/preview")
