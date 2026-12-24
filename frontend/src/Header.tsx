@@ -2,45 +2,65 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { DIETS } from './options.ts'
 import { Button, Icon, IconButton, Logo } from './parts.tsx'
+import { link } from './useRoute.ts'
 import { onlyByName } from './start/food.ts'
 import StopAvoiding from './start/StopAvoiding.tsx'
 import type { Profile } from './types.ts'
 import { useWide } from './useWide.ts'
-import { allergenName, inWords, isLabelled, rupees } from './words.ts'
+import { allergenName, inWords, isLabelled } from './words.ts'
 
 type Props = {
+  /** The first part of the address. Empty: the chat. */
+  page?: string
   profile: Profile
   avoid: string[] // from the profile, and said in the chat
-  canStartOver: boolean
+  /** Something has been said. */
+  chatting: boolean
   onStartOver: () => void
   onProfile: () => void
   onSaved: (profile: Profile) => Promise<void>
-  /** Set while the bill next to the chat is closed: this brings it back. */
-  cart: { dishes: number; total: number; onShow: () => void } | null
+  /** Set while the bill next to the page is closed: this opens it. */
+  cart: { label: string; onShow: () => void } | null
 }
 
-export default function Header({ canStartOver, onStartOver, cart, ...rest }: Props) {
+export default function Header({ page = '', chatting, onStartOver, cart, ...rest }: Props) {
   const wide = useWide()
+  const back = chatting ? 'Back to chat' : 'Ask Genie'
   return (
     <header className="top">
-      <h1 className="brand">
-        <Logo size={wide ? 38 : 34} />
-        Twiggy Genie
-      </h1>
+      <a className="brand" href={link.genie} aria-label="Twiggy Genie, start">
+        <Logo size={34} />
+        <span>Twiggy Genie</span>
+      </a>
+      <nav aria-label="Browse">
+        <a href={link.dishes} aria-current={page.startsWith('dish') ? 'page' : undefined}>
+          Dishes
+        </a>
+        <a href={link.restaurants} aria-current={page === 'restaurants' ? 'page' : undefined}>
+          Restaurants
+        </a>
+      </nav>
       <Rules {...rest} />
       <div className="right">
-        {canStartOver &&
+        {page ? (
+          <a className={wide ? 'link' : 'icon-btn'} href={link.genie} title={wide ? undefined : back}>
+            {wide ? back : <Icon name="chat" />}
+            {!wide && <span className="sr-only">{back}</span>}
+          </a>
+        ) : (
+          chatting &&
           (wide ? (
             <Button kind="quiet" onClick={onStartOver}>
               New chat
             </Button>
           ) : (
             <IconButton label="New chat" icon="pen" onClick={onStartOver} />
-          ))}
+          ))
+        )}
         <IconButton label="Your profile" icon="person" onClick={rest.onProfile} />
         {cart && (
-          <Button autoFocus onClick={cart.onShow}>
-            {cart.dishes ? `Cart (${cart.dishes}), ${rupees(cart.total)}` : 'Cart'}
+          <Button className="show-cart" onClick={cart.onShow}>
+            {cart.label}
           </Button>
         )}
       </div>
@@ -55,9 +75,9 @@ function Rules({
   avoid,
   onProfile,
   onSaved,
-}: Omit<Props, 'canStartOver' | 'onStartOver' | 'cart'>) {
+}: Pick<Props, 'profile' | 'avoid' | 'onProfile' | 'onSaved'>) {
   const row = useRef<HTMLDivElement>(null)
-  const count = useRef<HTMLButtonElement>(null)
+  const first = useRef<HTMLButtonElement>(null)
   const [stopping, setStopping] = useState<string | null>(null) // the allergy they tapped
 
   const diet = (DIETS.find(({ id }) => id === profile.diet) ?? DIETS[0]).short
@@ -87,24 +107,17 @@ function Rules({
   }, [all, chips])
 
   const hidden = rules.slice(fit.room).map((id) => `no ${allergenName(id)}`)
-  const active = rules.length + 1
+  // With nothing to leave out there is little to say, so on a narrow page this gives way.
+  const free = profile.diet === 'nonveg' && rules.length === 0
   return (
-    <div className="rules" role="group" aria-label="Your food rules" ref={row}>
+    <div
+      className={`rules ${free ? 'free' : ''}`}
+      role="group"
+      aria-label="Your food rules"
+      ref={row}
+    >
       <button
-        ref={count}
-        type="button"
-        className="count"
-        title="Change your food rules"
-        aria-label={
-          active === 1
-            ? '1 food rule is active. Change it'
-            : `${active} food rules are active. Change them`
-        }
-        onClick={onProfile}
-      >
-        {active} active
-      </button>
-      <button
+        ref={first}
         type="button"
         title="Change what you eat"
         aria-label={`You eat ${diet.toLowerCase()}. Change it`}
@@ -139,7 +152,7 @@ function Rules({
         onClose={() => {
           setStopping(null)
           // The browser goes back to the chip they tapped. If that is gone, there is no focus.
-          if (document.activeElement === document.body) count.current?.focus()
+          if (document.activeElement === document.body) first.current?.focus()
         }}
       />
     </div>

@@ -35,6 +35,8 @@ export type CartControl = {
   reload: () => Promise<void>
   /** Throws an ApiError if the server refuses. */
   change: (change: CartChange) => Promise<void>
+  /** Turns an ignored limit back on. */
+  restoreLimit: () => Promise<void>
 }
 
 export function useCart(): CartControl {
@@ -78,9 +80,14 @@ export function useCart(): CartControl {
     [ask, reload],
   )
 
+  const restoreLimit = useCallback(
+    () => ask(() => api<CartView>('/cart/limit', { method: 'DELETE' })).catch(reload),
+    [ask, reload],
+  )
+
   useEffect(() => {
     reload()
   }, [reload])
 
-  return { view, problem, reload, change }
+  return { view, problem, reload, change, restoreLimit }
 }

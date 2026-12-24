@@ -1,0 +1,436 @@
+/* Dishes and restaurants, in the chat and on the pages. A photo needs no box around it. */
+@layer components {
+  .photo {
+    @apply relative overflow-hidden rounded-[18px] bg-beet-tint;
+    /* A white plate on a white page would have no edge. */
+    &::after {
+      content: '';
+      @apply pointer-events-none absolute inset-0;
+      border-radius: inherit;
+      box-shadow: inset 0 0 0 1px rgb(42 15 28 / 0.12);
+    }
+    & .picture {
+      @apply block h-auto w-full rounded-none;
+      aspect-ratio: 3 / 2;
+    }
+  }
+
+  /* --- one of several --- */
+  .dishes {
+    @apply grid grid-cols-12 gap-x-6 gap-y-[30px];
+    & + .more {
+      @apply mt-7 flex justify-center;
+    }
+  }
+  .dish {
+    @apply relative flex min-w-0 flex-col;
+    grid-column: var(--narrow);
+    & .photo {
+      @apply -order-1;
+    }
+    & .picture {
+      transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    @variant hover {
+      & .picture {
+        transform: scale(1.025);
+      }
+    }
+    & :is(h2, h3) {
+      @apply mt-3 flex items-baseline gap-2 text-xl leading-[25px] font-[700];
+      letter-spacing: -0.012em;
+      & .mark {
+        @apply -mt-[3px] self-center;
+      }
+      /* The whole card is the link. The button on the photo lies on top of it. */
+      & a {
+        @apply min-w-0 flex-1 outline-none wrap-anywhere;
+        &::after {
+          content: '';
+          @apply absolute inset-0 z-[1] rounded-[18px];
+        }
+        &:focus-visible::after {
+          outline: 3px solid var(--color-beet);
+          outline-offset: 5px;
+        }
+      }
+    }
+    & p {
+      @apply mt-0.5 text-[15.500px] leading-[21px] text-smoke;
+      & strong {
+        @apply font-[640] text-ink;
+      }
+    }
+    & .mind {
+      @apply text-[15px];
+    }
+    & .why {
+      @apply absolute top-3 left-3 z-[1] mt-0 rounded-full bg-white px-[13px] pt-[5px] pb-[3px] text-[15px] leading-5 font-[660] text-ink;
+    }
+    & .buy {
+      @apply absolute right-3 bottom-3 z-[2];
+    }
+  }
+  @container talk (min-width: 1000px) {
+    .dish {
+      grid-column: var(--wide);
+    }
+  }
+  .dishes.small .dish :is(h2, h3) {
+    @apply mt-2.5 text-lg leading-[23px];
+  }
+  /* In a narrow place a dish is a row: the words, and the photo next to them. */
+  @container talk (max-width: 699px) {
+    .dishes {
+      @apply gap-y-5;
+    }
+    .dish {
+      grid-column: var(--phone);
+    }
+    .dishes.small {
+      @apply gap-x-3.5;
+    }
+    .dishes:not(.small) .dish {
+      @apply grid grid-cols-[minmax(0,1fr)_128px] items-center gap-x-3.5;
+      & .photo {
+        @apply order-none;
+      }
+      & .picture {
+        @apply aspect-square;
+      }
+      & .why {
+        @apply static mb-0.5 bg-transparent p-0 text-beet;
+      }
+      & :is(h2, h3) {
+        @apply mt-0 flex-wrap text-lg leading-[23px];
+        & .price {
+          @apply basis-full;
+        }
+      }
+      & .buy {
+        @apply right-2 bottom-2;
+      }
+      & .quantity {
+        @apply w-28;
+      }
+    }
+  }
+
+  /* With more room than on a phone the photo comes first, or it would be far from the words. */
+  @container talk (min-width: 480px) and (max-width: 699px) {
+    .dishes:not(.small) .dish {
+      @apply grid-cols-[180px_minmax(0,1fr)] gap-x-5;
+      & .photo {
+        @apply -order-1;
+      }
+      & .picture {
+        aspect-ratio: 3 / 2;
+      }
+    }
+  }
+
+  /* --- add, and how many --- */
+  .round {
+    @apply flex h-[46px] min-w-[46px] items-center justify-center gap-0.5 rounded-full bg-white font-[680] text-beet;
+    box-shadow: 0 1px 5px rgb(42 15 28 / 0.25);
+    @variant hover {
+      @apply bg-beet text-white;
+    }
+    &[aria-disabled] {
+      @apply bg-white text-beet opacity-70;
+    }
+  }
+  /* "+ 2": the number needs room next to the plus. */
+  .round.several {
+    @apply pr-4 pl-3 text-lg;
+  }
+  .buy {
+    & .quantity {
+      @apply w-[122px] justify-between border-transparent bg-haldi text-ink;
+      height: 46px;
+      /* The second tap of a double tap on Add is not for "one more". */
+      animation: not-yet 0.35s step-end;
+    }
+    &.plus .quantity {
+      box-shadow: 0 1px 5px rgb(42 15 28 / 0.25);
+    }
+    &.main {
+      & .btn {
+        @apply w-auto px-7;
+      }
+      & .quantity {
+        @apply w-36;
+        height: 52px;
+      }
+    }
+    &.plain,
+    &.first {
+      & .btn,
+      & .quantity {
+        @apply w-[104px] px-0 text-base;
+        height: 44px;
+        min-height: 44px;
+      }
+      & .quantity button {
+        @apply w-9;
+      }
+    }
+  }
+  @keyframes not-yet {
+    from {
+      pointer-events: none;
+    }
+  }
+
+  /* --- a single dish, or one compared --- */
+  .one {
+    @apply grid items-center;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: clamp(20px, 4cqw, 52px);
+    & > .photo .picture {
+      aspect-ratio: 4 / 3;
+      max-height: min(54vh, 540px);
+    }
+    & h1,
+    & h2 {
+      @apply font-[740];
+      font-size: clamp(28px, 3.4cqw, 42px);
+      line-height: 1.08;
+      font-stretch: 104%;
+      letter-spacing: -0.026em;
+    }
+    & .price {
+      @apply mt-2.5 text-[27px] leading-8 font-[720];
+      & small {
+        @apply text-lg font-[500] text-smoke;
+      }
+    }
+    & .about {
+      @apply mt-3.5 text-[17px] leading-[26px] text-smoke;
+      & strong {
+        @apply font-[640] text-ink;
+      }
+      & a {
+        @apply text-ink underline decoration-1 underline-offset-4;
+      }
+    }
+    & .eating {
+      @apply mt-3;
+    }
+    & .acts {
+      @apply mt-[22px] flex flex-wrap items-center gap-x-5 gap-y-2;
+    }
+  }
+  .page .one {
+    @apply mt-3;
+  }
+  @container talk (max-width: 759px) {
+    .one {
+      @apply grid-cols-1;
+      & > .photo .picture {
+        max-height: 34vh;
+      }
+    }
+  }
+  .eating {
+    @apply text-[16.500px] leading-6;
+    & p:first-child {
+      @apply flex flex-wrap items-center gap-x-4 gap-y-1;
+    }
+    & .kind {
+      @apply inline-flex items-center gap-1.5;
+    }
+    & .mark {
+      @apply -mt-px;
+    }
+    & .jain {
+      @apply font-[620] text-veg;
+    }
+    & p + p {
+      @apply mt-1 text-smoke;
+      &.has {
+        @apply font-[640] text-nonveg;
+      }
+    }
+  }
+  .heat {
+    @apply inline-flex items-center gap-[3px];
+    & svg {
+      @apply mr-1 fill-current;
+      color: #b42318;
+    }
+    &.none svg {
+      color: var(--color-edge);
+    }
+    & i {
+      @apply h-[7px] w-3.5 rounded-full;
+      background: rgb(42 15 28 / 0.14);
+      &.on {
+        background: #b42318;
+      }
+      &:last-of-type {
+        @apply mr-1.5;
+      }
+    }
+  }
+
+  .compare {
+    @apply items-start;
+    & .by {
+      @apply mt-4 flex gap-6;
+      border-bottom: 1.5px solid var(--color-line);
+      & button {
+        @apply min-h-11 pt-0.5 font-[560] text-smoke;
+        margin-bottom: -1.5px;
+        border-bottom: 3px solid transparent;
+        &:hover {
+          @apply text-ink;
+        }
+        &[aria-pressed='true'] {
+          @apply font-[680] text-ink;
+          border-color: var(--color-beet);
+        }
+      }
+    }
+    & li {
+      @apply grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-[18px] gap-y-1 py-3.5;
+      border-bottom: 1px solid var(--color-line);
+      & p {
+        @apply text-[15px] leading-5 text-smoke;
+        & a {
+          @apply block text-[17.500px] leading-[23px] font-[660] text-ink;
+          &:hover {
+            @apply underline decoration-1 underline-offset-4;
+          }
+        }
+      }
+      & > b {
+        @apply text-[21px] font-[720] whitespace-nowrap;
+      }
+    }
+    & ul + .btn {
+      @apply mt-1.5 -ml-2.5;
+    }
+  }
+  @container talk (max-width: 480px) {
+    .compare {
+      & .by {
+        @apply gap-[18px];
+      }
+      & li {
+        @apply grid-cols-[minmax(0,1fr)_auto];
+        & > b {
+          @apply col-start-1 row-start-2 text-lg;
+        }
+        & > .buy {
+          @apply row-span-2 row-start-1;
+        }
+      }
+    }
+  }
+
+  .closing {
+    @apply text-[15px] leading-5 font-[660];
+    color: var(--color-stamp) !important;
+  }
+  /* Not taking orders: grey all over. */
+  .dish.shut,
+  .one.shut .photo,
+  .compare li.shut,
+  .places li.shut {
+    filter: grayscale(1);
+    opacity: 0.62;
+  }
+
+  /* --- the start --- */
+  .over-dishes {
+    @apply mb-3 flex items-baseline justify-between gap-4;
+    & h2 {
+      @apply text-xl font-[700];
+      letter-spacing: -0.01em;
+    }
+  }
+  .link {
+    @apply inline-flex min-h-11 items-center font-[640] text-beet underline underline-offset-4;
+    text-decoration-thickness: 1.5px;
+    &:hover {
+      @apply text-beet-deep;
+    }
+  }
+  .ghost .photo {
+    aspect-ratio: 3 / 2;
+  }
+  .ghost .words i {
+    @apply mt-3.5 block h-5 w-3/5 rounded bg-beet-tint;
+    & + i {
+      @apply mt-2 h-3.5 w-2/5;
+    }
+  }
+  .ghost {
+    --wide: span 4;
+    --narrow: span 4;
+    --phone: span 12;
+  }
+
+  /* --- all dishes --- */
+  .wish {
+    @apply flex flex-wrap items-baseline gap-x-3 gap-y-1;
+    & .pick {
+      @apply relative cursor-pointer text-beet;
+      border-bottom: 2.5px solid currentColor;
+      &:hover {
+        @apply text-beet-deep;
+      }
+      &:has(:focus-visible) {
+        outline: 3px solid var(--color-beet);
+        outline-offset: 4px;
+      }
+      & .icon {
+        @apply mb-0.5 ml-1.5 inline;
+      }
+      /* The browser's own list opens on top of the words. */
+      & select {
+        @apply absolute inset-0 w-full cursor-pointer text-base tracking-normal opacity-0;
+      }
+    }
+  }
+  .course {
+    @apply mt-8;
+  }
+  .page > .wide > .ways {
+    @apply mt-5 flex flex-wrap gap-3;
+  }
+
+  /* --- restaurants --- */
+  .places {
+    @apply grid gap-x-8;
+    @container talk (min-width: 700px) {
+      @apply grid-cols-2;
+    }
+    @container talk (min-width: 1000px) {
+      &:not(.pairs) {
+        @apply grid-cols-3;
+      }
+    }
+    & li > * {
+      @apply grid w-full grid-cols-[88px_minmax(0,1fr)] items-center gap-4 py-3 text-left;
+      min-height: 92px;
+      border-bottom: 1px solid var(--color-line);
+    }
+    & .picture {
+      @apply h-[66px] w-[88px] rounded-xl;
+    }
+    & b {
+      @apply block text-[17.500px] leading-[22px] font-[660];
+    }
+    & li:not(.shut) > :hover b {
+      @apply underline decoration-1 underline-offset-4;
+    }
+    & small {
+      @apply mt-0.5 block text-[15px] leading-5 text-smoke;
+    }
+    & .hours {
+      @apply font-[640] text-ink;
+    }
+  }
+}

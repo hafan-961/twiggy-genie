@@ -2,8 +2,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { BIG_ORDER } from '../options.ts'
 import { Button, Icon } from '../parts.tsx'
+import Picture from '../Picture.tsx'
 import type { CartView } from '../types.ts'
-import { pretty, rupees } from '../words.ts'
+import { dishName, pretty, rupees } from '../words.ts'
 import { allergies } from './allergies.ts'
 import type { BillProps } from './Bill.tsx'
 import Charges from './Charges.tsx'
@@ -65,10 +66,10 @@ export default function Confirm({ cart, again, busy, onConfirm, onCancel, onEdit
       <ul className="lines" tabIndex={items.length > 1 ? 0 : undefined} aria-label="Your dishes">
         {items.map(({ dish_id, name, quantity, line_total }) => (
           <li key={dish_id}>
-            <span className="name">
-              {quantity} × {name}
-            </span>
-            <span className="amount">{rupees(line_total)}</span>
+            <Picture dish={dishName(name).dish} />
+            <p className="name">
+              {quantity} × {name} <span className="amount">{rupees(line_total)}</span>
+            </p>
           </li>
         ))}
       </ul>

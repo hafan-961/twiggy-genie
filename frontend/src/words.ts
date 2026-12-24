@@ -10,6 +10,8 @@ export function inWords(words: string[], last = 'or') {
   return `${words.slice(0, -1).join(', ')} ${last} ${words[words.length - 1]}`
 }
 
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
 /** "tree nuts". Someone may also have said an allergy we have no label for. */
 export function allergenName(id: string) {
   const known = ALLERGENS.find(([allergen]) => allergen === id)
@@ -23,11 +25,24 @@ const LABELLED =
   'dairy milk lactose gluten wheat soy soya peanut groundnut tree_nut cashew almond walnut pistachio nut egg shellfish prawn shrimp crab'
 export const isLabelled = (allergen: string) => LABELLED.split(' ').includes(allergen)
 
-/** "Butter Chicken (Special)": the dish, and which one of it. */
+/** "1 dish", "3 dishes" */
+export const count = (number: number, one: string, more: string) =>
+  `${number} ${number === 1 ? one : more}`
+
+/** "Butter Chicken (Special)": the dish, and which one of it. A "Veg Thali (Coastal)" is a dish of
+ * its own. */
 export function dishName(name: string): { dish: string; size: string } {
-  const match = name.match(/^(.+) \(([^()]+)\)$/)
+  const match = name.match(/^(.+) \((Combo|Large|Regular|Special)\)$/)
   return match ? { dish: match[1], size: match[2] } : { dish: name, size: '' }
 }
+
+/** "Veg Thali (Coastal)" is "veg-thali-coastal" in an address, and its photo is at
+ * /dishes/veg-thali-coastal.webp */
+export const slug = (dish: string) =>
+  dish
+    .toLowerCase()
+    .replace(/[^a-z]+/g, '-')
+    .replace(/^-|-$/g, '')
 
 export const VEG_WORDS: Record<VegType, string> = { veg: 'Veg', egg: 'Egg', nonveg: 'Non-veg' }
 

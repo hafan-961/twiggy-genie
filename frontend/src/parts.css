@@ -9,7 +9,7 @@
 
   /* --- buttons --- */
   .btn {
-    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-[10px] px-5 pt-px text-center font-[660];
+    @apply inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full px-5 pt-px text-center font-[650];
     border: 1.5px solid var(--color-beet);
     color: var(--color-beet);
     &:hover {
@@ -19,7 +19,7 @@
       background: rgb(142 16 71 / 0.16);
     }
     &.main {
-      @apply min-h-14 w-full rounded-xl text-[19px] text-white;
+      @apply min-h-[52px] w-full text-lg text-white;
       background: var(--color-beet);
       &:hover {
         background: var(--color-beet-dark);
@@ -43,10 +43,11 @@
     @apply size-14 flex-none rounded-[10px] object-cover;
     background: var(--color-beet-tint);
   }
-  .lines .name:has(.picture) {
-    @apply relative min-h-10 basis-[150px] pl-[46px];
-    & .picture {
-      @apply absolute top-1/2 left-0 size-10 -translate-y-1/2;
+  /* While the bill asks for a yes, that is the one next step. */
+  .paying .talk .btn.main {
+    @apply bg-white text-beet;
+    &:hover {
+      @apply bg-beet-tint;
     }
   }
   .icon-btn {
@@ -57,11 +58,9 @@
   }
   /* An idea to tap: it sends a message. */
   .try {
-    @apply min-h-12 rounded-full bg-white px-[18px] pt-px font-[560] whitespace-nowrap;
-    border: 1.5px solid var(--color-edge);
+    @apply min-h-11 rounded-full bg-beet-tint px-[18px] pt-px font-[580] whitespace-nowrap;
     &:hover {
-      background: var(--color-beet-tint);
-      border-color: var(--color-beet);
+      background: rgb(142 16 71 / 0.14);
     }
   }
 
@@ -103,11 +102,6 @@
   .chip {
     @apply inline-flex min-h-[34px] items-center gap-[5px] rounded-full px-2.5 pt-px text-[15px] font-[560] whitespace-nowrap;
     background: var(--color-beet-tint);
-    /* A rule that counts. */
-    &.on {
-      @apply text-white;
-      background: var(--color-ink);
-    }
     /* One that nobody can check, so it must not look like the others. */
     &.unsure {
       @apply bg-white;
@@ -118,11 +112,11 @@
     }
   }
   .quantity {
-    @apply inline-flex h-12 flex-none items-center rounded-[10px] bg-white;
+    @apply inline-flex h-12 flex-none items-center rounded-full bg-white;
     border: 1.5px solid var(--color-beet);
     color: var(--color-beet);
     & button {
-      @apply grid h-full w-11 place-items-center rounded-[8px];
+      @apply grid h-full w-11 place-items-center rounded-full;
       &:hover:not(:disabled) {
         background: rgb(142 16 71 / 0.08);
       }

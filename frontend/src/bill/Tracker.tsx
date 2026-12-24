@@ -124,6 +124,26 @@ export default function Tracker({ following, hasCart }: Props) {
         })}
       </ol>
       <div className="sum">
+        {order && (
+          <ul className="got" aria-label="What you ordered">
+            {order.items.map(({ dish_id, name, quantity, price }) => (
+              <li key={dish_id}>
+                <span>
+                  {quantity} × {name}
+                </span>
+                <b>{rupees(price * quantity)}</b>
+              </li>
+            ))}
+          </ul>
+        )}
+        {order && !cancelled && (
+          <dl className="facts">
+            <div>
+              <dt>To</dt>
+              <dd>{order.address}</dd>
+            </div>
+          </dl>
+        )}
         {over ? (
           <>
             <p className="wish">{cancelled ? 'Nothing will arrive.' : 'Enjoy your meal!'}</p>

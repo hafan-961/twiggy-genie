@@ -2,27 +2,21 @@
 @layer components {
   .bills {
     @apply flex min-h-0 min-w-0 flex-1 flex-col justify-start gap-3;
-    /* The cart hangs from the top, and dishes are added below. Without the line of text above it,
-       it starts below the close button. */
-    & > .hide + :not(.reassure) {
-      @apply mt-7;
-    }
-    /* A narrower edge of the table, so that most names fit on one line. */
-    @media (min-width: 900px) {
-      @apply -mx-2;
-    }
-  }
-  /* At the top of the table, level with the header. On a phone there is no table. */
-  .reassure {
-    @apply -mt-[3px] mb-2 hidden px-5 leading-[22px] text-haldi;
-    @media (min-width: 900px) {
-      display: block;
+    /* The top of the table, level with the header. On a phone there is no table. */
+    & .over {
+      @apply -mb-1.5 flex h-[58px] flex-none items-center gap-2 pt-2 pl-[18px] leading-5 text-haldi;
+      & .icon-btn {
+        @apply -mr-1.5 ml-auto text-white;
+        &:hover {
+          background: rgb(255 255 255 / 0.14);
+        }
+      }
     }
   }
   .bill,
   .bill-bar,
   .other {
-    --side: 20px;
+    --side: 18px;
     /* Half circles torn out of the top edge, and out of the bottom one. */
     --torn-top: radial-gradient(circle at 7px 0, #0000 3.6px, #000 4px) 0 0 / 14px 51% round no-repeat;
     --torn-bottom: radial-gradient(circle at 7px 100%, #0000 3.6px, #000 4px) 0 100% / 14px 50% round no-repeat;
@@ -33,16 +27,19 @@
   /* As tall as what is on it. When that is too much, only the list gives way. */
   .bill {
     @apply flex min-h-0 flex-initial flex-col overflow-y-auto overscroll-contain;
-    padding: 24px var(--side);
+    padding: 22px var(--side);
     scroll-padding-block: 12px;
     mask: var(--torn-top), var(--torn-bottom);
     & h2 {
-      @apply text-[28px] leading-8 font-[730];
+      @apply text-[25px] leading-[30px] font-[730];
       font-stretch: 104%;
       letter-spacing: -0.018em;
     }
     & .sub {
       @apply text-haldi-smoke;
+      & + .sum {
+        @apply mt-3.5;
+      }
     }
     & .note {
       @apply flex gap-2 text-[15px] leading-5 text-pretty text-haldi-smoke;
@@ -83,31 +80,45 @@
       animation-timeline: scroll(self);
       animation-range: calc(100% - 40px) 100%;
     }
+    /* The photo, and next to it two lines: the name and its price, the size and how many. */
     & .lines li {
-      @apply flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1.5 text-[17px] leading-[21px] font-[640];
-      padding: 7px var(--side);
-      font-stretch: 93%;
+      @apply grid grid-cols-[58px_minmax(0,1fr)] items-center gap-x-3;
+      padding: 11px var(--side);
     }
     & .lines li + li {
       border-top: 1px solid var(--color-haldi-rule);
+    }
+    & .lines .picture {
+      @apply size-[58px];
+      &:has(+ .name + .many) {
+        @apply row-span-2;
+      }
     }
     & .new {
       animation: write 0.3s ease-out;
     }
     & .name {
-      @apply min-w-0 flex-[1_1_86px];
+      @apply flex items-baseline justify-between gap-2.5 text-[16.500px] leading-[21px] font-[660];
       overflow-wrap: anywhere;
-      & small {
-        @apply block text-sm leading-[18px] font-[450] text-haldi-smoke;
-        font-stretch: 100%;
+    }
+    & .amount {
+      @apply flex-none;
+    }
+    /* To check before you say yes, so as many as possible in sight. */
+    & .lines li:not(:has(.many)) {
+      @apply grid-cols-[40px_minmax(0,1fr)] py-1.5;
+      & .picture {
+        @apply h-9 w-10 rounded-lg;
       }
     }
-    /* Stays next to the name, or goes below it as a whole. */
     & .many {
-      @apply flex items-center gap-1.5;
+      @apply flex items-center;
+      & small {
+        @apply mr-auto text-[15px] leading-[18px] text-haldi-smoke;
+      }
     }
     & .delete {
-      @apply grid h-11 w-8 cursor-pointer place-items-center rounded-[10px] text-beet;
+      @apply grid h-10 w-9 cursor-pointer place-items-center rounded-full text-beet;
       &:hover {
         background: rgb(130 30 70 / 0.1);
       }
@@ -115,19 +126,32 @@
         @apply cursor-default opacity-40;
       }
     }
-    & .amount {
-      @apply min-w-[52px] text-right;
-    }
     & .quantity {
-      @apply bg-transparent;
+      @apply h-10 bg-transparent text-ink;
       border-color: var(--color-haldi-edge);
+      & button {
+        @apply w-9;
+      }
+      & output {
+        @apply text-base;
+      }
+    }
+    /* Fingers need more room. */
+    @media (pointer: coarse) {
+      & .delete,
+      & .quantity {
+        @apply h-11;
+      }
+      & .quantity button {
+        @apply w-10;
+      }
     }
     & .why {
       @apply text-[15px] leading-5 font-[560];
       font-stretch: 100%;
     }
     & li .why {
-      @apply flex w-full flex-wrap items-center justify-between gap-2;
+      @apply col-span-2 mt-1 flex w-full flex-wrap items-center justify-between gap-2;
       & p {
         @apply w-full;
       }
@@ -158,9 +182,9 @@
       }
     }
     & .total {
-      @apply flex items-baseline justify-between text-lg leading-8 font-[660];
+      @apply flex items-baseline justify-between text-lg leading-[30px] font-[660];
       & b {
-        @apply text-[30px] font-[750];
+        @apply text-[27px] font-[750];
         font-stretch: 90%;
         letter-spacing: -0.012em;
       }
@@ -169,8 +193,8 @@
       @apply grid gap-1.5 text-[15px] leading-5;
     }
     & .bar {
-      @apply flex h-2 overflow-hidden rounded-full bg-haldi-pale;
-      box-shadow: inset 0 0 0 1px var(--color-haldi-edge);
+      @apply flex h-1.5 overflow-hidden rounded-full;
+      background: rgb(223 180 74 / 0.5);
       & i {
         background: var(--color-beet);
       }
@@ -187,7 +211,20 @@
       @apply -my-[7px] -ml-2.5 justify-self-start;
     }
 
-    /* --- to say yes to --- */
+    & .got {
+      @apply grid gap-1;
+      & li {
+        @apply flex justify-between gap-3;
+      }
+      & b {
+        @apply font-[640];
+      }
+    }
+
+    /* --- to say yes to, and what Genie goes by --- */
+    & .sum h3 {
+      @apply font-[680];
+    }
     & .facts {
       @apply grid gap-1.5;
       & div {
@@ -232,9 +269,9 @@
       animation: stamp 0.22s ease-in;
     }
     & .way {
-      @apply mt-[22px] mb-4 flex-none;
+      @apply mt-[18px] mb-3 flex-none;
       & li {
-        @apply relative grid min-h-[62px] grid-cols-[24px_minmax(0,1fr)_auto] gap-3.5 text-[19px] leading-[25px];
+        @apply relative grid min-h-[48px] grid-cols-[24px_minmax(0,1fr)_auto] gap-3.5 text-lg leading-[25px];
       }
       & li:last-child {
         @apply min-h-0;
@@ -258,7 +295,7 @@
         background: var(--color-beet);
       }
       & .now {
-        @apply text-[25px] font-[720];
+        @apply text-[22px] font-[720];
       }
       & .now::before {
         @apply m-0 size-6;
@@ -275,7 +312,7 @@
       @media (max-height: 640px) {
         @apply mt-3.5 mb-3;
         & li:not(:last-child) {
-          @apply min-h-[42px];
+          @apply min-h-[40px];
         }
       }
     }
@@ -308,6 +345,40 @@
     }
   }
 
+  /* What else the restaurant makes, on the table below the cart. */
+  .more-from {
+    @apply flex-none px-[18px] pt-1 text-white;
+    & h2 {
+      @apply text-[17px] font-[680] text-haldi;
+    }
+    & li {
+      @apply grid grid-cols-[50px_minmax(0,1fr)_auto] items-center gap-3 py-[9px];
+      & + li {
+        border-top: 1px solid rgb(255 255 255 / 0.15);
+      }
+    }
+    & .picture {
+      @apply h-[46px] w-[50px];
+    }
+    & p {
+      @apply text-[15px] leading-5;
+      color: #ecd3de;
+      & b {
+        @apply block text-base leading-5 font-[620] text-white;
+      }
+    }
+    & .buy .btn,
+    & .buy .quantity {
+      @apply w-[76px];
+    }
+    & .btn {
+      @apply border-haldi text-haldi;
+      &:hover {
+        background: rgb(255 255 255 / 0.11);
+      }
+    }
+  }
+
   /* --- on a phone --- */
   .bill-bar {
     @apply flex flex-none items-center justify-between gap-3 px-4 pt-4;
@@ -326,13 +397,6 @@
     }
     & > .btn.main {
       @apply w-auto min-w-[150px] flex-none text-lg;
-    }
-    &.slim {
-      @apply pt-[15px] text-[15px] leading-5 text-haldi-smoke;
-      padding-bottom: max(13px, env(safe-area-inset-bottom));
-      & .what {
-        @apply text-base leading-5 font-[620] text-ink;
-      }
     }
   }
   .sheet {

@@ -5,7 +5,6 @@ import { useWide } from '../useWide.ts'
 import { canListen, LANGUAGES, useListening } from '../voice.ts'
 
 const MOST = 1000 // letters in one message. The server reads no more.
-const tiny = window.matchMedia('(max-width: 359px)')
 
 type Props = {
   box: RefObject<HTMLTextAreaElement | null>
@@ -54,9 +53,7 @@ export default function Composer({ box, busy, empty, speaking, onHush, onSend }:
     voice.start(language)
   }
 
-  // As much as fits on one line
-  const phone = tiny.matches ? 'Ask for a dish' : 'Ask for a dish or a mood'
-  const ask = wide ? 'Ask for a dish, a mood or a budget' : phone
+  const ask = empty ? 'Dish, mood or budget' : 'Ask for something else'
   const reading = wide ? 'Genie is reading aloud' : 'Reading…'
   return (
     <div className="compose">

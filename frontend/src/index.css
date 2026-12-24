@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import './parts.css';
 @import './layout.css';
+@import './food/food.css';
 @import './chat/chat.css';
 @import './bill/bill.css';
 @import './start/start.css';

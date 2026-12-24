@@ -1,4 +1,4 @@
-// The bill on a phone: a bar that is always there, and opens.
+// The bill on a phone: a bar that opens. It is there once there is something on it.
 import { useEffect, useRef, useState } from 'react'
 import { Button, Dialog, Icon, IconButton } from '../parts.tsx'
 import { isOver } from '../useOrder.ts'
@@ -25,10 +25,10 @@ export default function BillBar({ open, onOpen, onClose, ...bill }: Props) {
 
   const count = cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0
   const { id, order } = following
-  const { max_total, default_budget } = cart?.limits ?? {}
+  const { max_total } = cart?.limits ?? {}
   // What the bar says, and its one button. It stays the same button, so it keeps the focus.
   let big = ''
-  let small = 'Your cart is empty'
+  let small = ''
   let next: { label: string; go: () => void } | null = null
   if (cart && count > 0) {
     big = rupees(cart.total)
@@ -44,13 +44,14 @@ export default function BillBar({ open, onOpen, onClose, ...bill }: Props) {
     big = orderTitle(order?.status ?? 'PLACED')
     small = `Order ${id}`
     next = { label: order && isOver(order) ? 'View order' : 'Track order', go: onOpen }
-  } else if (!cart) {
-    small = problem ? "Your cart didn't load" : 'Getting your cart…'
-    if (problem) next = { label: 'Try again', go: bill.onReload }
+  } else if (problem) {
+    small = "Your cart didn't load"
+    next = { label: 'Try again', go: bill.onReload }
   }
+  if (!next && !open) return null
 
   return (
-    <section className={`bill-bar ${next ? '' : 'slim'}`} aria-label="Your bill">
+    <section className="bill-bar" aria-label="Your bill">
       {big ? (
         <button type="button" className="what" title="Open your bill" onClick={onOpen}>
           <b>
@@ -71,7 +72,6 @@ export default function BillBar({ open, onOpen, onClose, ...bill }: Props) {
           {next.label}
         </Button>
       )}
-      {!next && default_budget && <p>{rupees(default_budget)} budget</p>}
       <Dialog open={open} onClose={onClose} label="Your bill" className="sheet">
         {/* Only while it is open, so that it starts afresh each time. */}
         {open && (

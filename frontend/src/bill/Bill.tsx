@@ -1,5 +1,5 @@
 // The bill: the cart, the order to say yes to, or the order on its way.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { IconButton } from '../parts.tsx'
 import type { ProfileField } from '../start/ProfilePanel.tsx'
 import type { CartView, Waiting } from '../types.ts'
@@ -16,6 +16,7 @@ export type BillProps = {
   onReload: () => void
   /** 0 removes the dish. Throws an ApiError if the server refuses. */
   onQuantity: (dishId: string, quantity: number) => Promise<void>
+  onRestoreLimit: () => void
   waiting: Waiting
   /** Genie is answering something, so the bill can't ask as well. */
   busy: boolean
@@ -27,12 +28,14 @@ export type BillProps = {
   following: OrderControl
   /** Opens the profile at this field. */
   onEdit: (field: ProfileField) => void
-  /** Closes the bill next to the chat. The sheet on a phone has its own cross. */
+  /** Closes the bill next to the page. The sheet on a phone has its own cross. */
   onHide?: () => void
+  /** What lies on the table below the cart. */
+  below?: ReactNode
 }
 
 export default function Bill(props: BillProps) {
-  const { cart, waiting, following, onHide } = props
+  const { cart, waiting, following, onHide, below } = props
   const { id, order } = following
   const filled = Boolean(cart?.items.length)
 
@@ -53,7 +56,8 @@ export default function Bill(props: BillProps) {
   })
 
   let bill = null // the cart, unless there is something to say yes to or to follow
-  if (cart && filled && waiting) {
+  const asking = cart && filled && waiting
+  if (asking) {
     bill = <Confirm {...props} key={waiting} cart={cart} again={waiting === 'second yes'} />
   } else if (id !== null && (!filled || tracking)) {
     bill = <Tracker key={id} following={following} hasCart={filled} />
@@ -70,11 +74,11 @@ export default function Bill(props: BillProps) {
       }}
     >
       {onHide && (
-        <div className="hide">
+        <div className="over">
+          {(asking || !bill) && <p>Nothing is ordered until you say yes.</p>}
           <IconButton label="Close your cart" icon="cross" onClick={onHide} />
         </div>
       )}
-      {!bill && <p className="reassure">Nothing is ordered until you say yes.</p>}
       {both && (
         <button type="button" className="other" onClick={() => setTracking(!tracking)}>
           {tracking
@@ -84,6 +88,7 @@ export default function Bill(props: BillProps) {
         </button>
       )}
       {bill ?? <CartPad {...props} />}
+      {!bill && below}
     </div>
   )
 }

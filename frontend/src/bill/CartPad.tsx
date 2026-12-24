@@ -2,9 +2,12 @@
 import { useState } from 'react'
 import { problemOf } from '../api.ts'
 import { Button, Icon, Quantity } from '../parts.tsx'
+import { DIETS } from '../options.ts'
 import Picture from '../Picture.tsx'
+import { asLabelled } from '../start/food.ts'
+import type { ProfileField } from '../start/ProfilePanel.tsx'
 import type { CartItem, CartView } from '../types.ts'
-import { dishName, pretty, rupees } from '../words.ts'
+import { allergenName, capital, dishName, inWords, pretty, rupees } from '../words.ts'
 import { allergies } from './allergies.ts'
 import type { BillProps } from './Bill.tsx'
 import BudgetBar from './BudgetBar.tsx'
@@ -46,12 +49,12 @@ function Lines({ cart, settling, refused, onChange }: LinesProps) {
             className={isNew ? 'new' : ''}
             ref={isNew ? bringIntoView : undefined}
           >
+            <Picture dish={dish} />
             <p className="name">
-              <Picture dish={dish} />
-              {dish}
-              {about && <small>{about}</small>}
+              {dish} <span className="amount">{rupees(line_total)}</span>
             </p>
             <div className="many">
+              <small>{about}</small>
               <button
                 type="button"
                 className="delete"
@@ -68,7 +71,6 @@ function Lines({ cart, settling, refused, onChange }: LinesProps) {
                 disabled={settling}
                 onChange={(value) => onChange(dish_id, value)}
               />
-              <span className="amount">{rupees(line_total)}</span>
             </div>
             {why && (
               <div className="why">
@@ -92,9 +94,48 @@ function Lines({ cart, settling, refused, onChange }: LinesProps) {
   )
 }
 
+/** Nothing in it, so say what Genie goes by. */
+function Empty({ cart: { limits }, onEdit }: { cart: CartView; onEdit: BillProps['onEdit'] }) {
+  const { diet, allergens, default_budget, address, city } = limits
+  const avoided = [...new Set(allergens.map(asLabelled))].map(allergenName)
+  const facts: { what: string; is: string; field: ProfileField }[] = [
+    { what: 'Food', is: DIETS.find(({ id }) => id === diet)?.short ?? diet, field: 'diet' },
+    { what: 'Allergies', is: capital(inWords(avoided, 'and')) || 'None set', field: 'diet' },
+    { what: 'Budget', is: default_budget ? rupees(default_budget) : 'None set', field: 'budget' },
+    { what: 'Deliver to', is: address || city, field: 'address' },
+  ]
+  return (
+    <section className="bill">
+      <h2 tabIndex={-1}>Your cart is empty</h2>
+      <p className="sub">Tap + on a dish to add it.</p>
+      <div className="sum">
+        <h3>Genie keeps to</h3>
+        <dl className="facts">
+          {facts.map(({ what, is, field }) => (
+            <div key={what}>
+              <dt>{what}</dt>
+              <dd className="place">
+                <span>{is}</span>
+                <button
+                  type="button"
+                  aria-label={`Change: ${what.toLowerCase()}`}
+                  onClick={() => onEdit(field)}
+                >
+                  Change
+                </button>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
+  )
+}
+
 type Props = Pick<
   BillProps,
   'cart' | 'problem' | 'busy' | 'settling' | 'onReload' | 'onQuantity' | 'onReview' | 'onEdit'
+  | 'onRestoreLimit'
 >
 
 const NOTHING = { unlabelled: '', isnt: '', warnings: [] } // to say about an empty cart
@@ -120,7 +161,9 @@ export default function CartPad({ cart, problem, busy, settling, ...on }: Props)
     setChecking(false)
   }
 
-  let about = 'Empty for now. Tap Add on a dish.'
+  if (cart && !filled) return <Empty cart={cart} onEdit={on.onEdit} />
+
+  let about = ''
   if (!cart) about = problem ? "It didn't load." : 'Getting your cart…'
   else if (filled) {
     about = `From ${cart.restaurant_name}`
@@ -163,7 +206,11 @@ export default function CartPad({ cart, problem, busy, settling, ...on }: Props)
       {cart && filled && (
         <div className="sum">
           <Charges total={cart.total} />
-          <BudgetBar cart={cart} onSet={() => on.onEdit('budget')} />
+          <BudgetBar
+            cart={cart}
+            onSet={() => on.onEdit('budget')}
+            onRestore={on.onRestoreLimit}
+          />
           <Button
             kind="main"
             busy={checking && 'Checking…'}

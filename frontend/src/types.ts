@@ -36,7 +36,6 @@ export type Dish = {
   eta_minutes: number | null
   restaurant_id: string
   restaurant_name: string
-  over_limit: boolean
 }
 
 /** Dishes Genie offers. The last three go along when one is added, so that what was said in the
@@ -77,6 +76,7 @@ export type CartItem = {
 }
 
 export type CartView = {
+  restaurant_id: string | null
   restaurant_name: string | null
   items: CartItem[]
   total: number

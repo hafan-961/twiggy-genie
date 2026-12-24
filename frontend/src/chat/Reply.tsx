@@ -1,15 +1,16 @@
 // One answer from Genie: what it did, what it says, and what you can do with that.
+import { Ghosts } from '../food/Page.tsx'
+import PlaceList from '../food/PlaceList.tsx'
 import { Button, Logo, Notice } from '../parts.tsx'
-import type { GenieMessage } from '../types.ts'
-import { useWide } from '../useWide.ts'
+import type { Dish, GenieMessage } from '../types.ts'
 import { pretty } from '../words.ts'
 import type { ChatProps } from './Chat.tsx'
 import DishCards from './DishCards.tsx'
-import RestaurantCards from './RestaurantCards.tsx'
 import ToolTrace from './ToolTrace.tsx'
 
-type Props = Pick<ChatProps, 'chat' | 'items' | 'restaurant' | 'onAdd' | 'onQuantity'> & {
+type Props = Pick<ChatProps, 'chat' | 'shop' | 'food'> & {
   message: GenieMessage
+  added: Dish[] // to the cart, with this reply
   last: boolean // nothing has been said since
   onSay: (text: string) => void
   onRetry: () => void
@@ -22,8 +23,7 @@ const SAYINGS = [
   { say: 'Checkout', label: 'Review order' },
 ]
 
-export default function Reply({ message, last, chat, onSay, onRetry, ...cart }: Props) {
-  const wide = useWide()
+export default function Reply({ message, added, last, chat, shop, food, onSay, onRetry }: Props) {
   const { parts, tools, problem } = message
   const working = last && chat.busy
   const silent = parts.length === 0 && !problem
@@ -32,13 +32,18 @@ export default function Reply({ message, last, chat, onSay, onRetry, ...cart }: 
   const offers = parts.some((part) => part.kind === 'dishes' || part.kind === 'restaurants')
   const yesOrNo = last && chat.yesOrNo && !chat.busy && !offers
   const sayings = last && !chat.busy && !yesOrNo ? sayingsIn(parts) : []
+  const picked = !working && added.length > 0 && (
+    <DishCards dishes={added} shop={shop} known={food.dishes ?? []} />
+  )
   return (
     <div className="genie">
-      <Logo size={wide ? 40 : 34} steaming={working} />
-      <div>
+      <div className="did">
+        <Logo size={26} steaming={working} />
         <span className="sr-only">Genie:</span>
         <ToolTrace tools={tools} working={working && silent} />
-        {working && silent && looking && <GhostCards />}
+      </div>
+      <div className="answer">
+        {working && silent && looking && <Ghosts />}
         {parts.map((part, index) => {
           if (part.kind === 'text') {
             return (
@@ -49,7 +54,8 @@ export default function Reply({ message, last, chat, onSay, onRetry, ...cart }: 
           }
           if (part.kind === 'bill') {
             return (
-              <div key={index}>
+              <div key={index} className="answer">
+                {picked}
                 <p className="said">Your bill is ready. Confirm it there, or just say yes.</p>
                 {part.notes.map((note) => (
                   <p key={note} className="said">
@@ -61,21 +67,26 @@ export default function Reply({ message, last, chat, onSay, onRetry, ...cart }: 
           }
           if (part.kind === 'restaurants') {
             return (
-              <div key={index}>
+              <div key={index} className="answer">
                 <p className="said">{pretty(part.list.heading)}</p>
-                <RestaurantCards list={part.list} busy={chat.busy} onSay={onSay} />
+                <PlaceList
+                  places={part.list.restaurants}
+                  busy={chat.busy}
+                  onPick={({ name }) => onSay(`Show the menu of ${name}`)}
+                />
               </div>
             )
           }
           const { heading, ending } = part.list
           return (
-            <div key={index}>
+            <div key={index} className="answer">
               <p className="said">{pretty(heading)}</p>
-              <DishCards list={part.list} locked={chat.settling} {...cart} />
+              <DishCards dishes={part.list.dishes} said={part.list} shop={shop} known={food.dishes ?? []} />
               {ending && <p className="said">{pretty(ending)}</p>}
             </div>
           )
         })}
+        {!parts.some((part) => part.kind === 'bill') && picked}
         {yesOrNo && (
           <div className="answers">
             <Button onClick={() => onSay('Yes')}>Yes</Button>
@@ -111,21 +122,4 @@ function sayingsIn(parts: GenieMessage['parts']) {
     .join('\n')
     .toLowerCase()
   return SAYINGS.filter(({ say }) => text.includes(`"${say.toLowerCase()}"`))
-}
-
-/** Where the dishes will be, while Genie looks for them. */
-function GhostCards() {
-  return (
-    <div className="offer" aria-hidden="true">
-      <div className="dishes">
-        {[1, 2, 3].map((card) => (
-          <div key={card} className="ghost">
-            <i />
-            <i />
-            <i />
-          </div>
-        ))}
-      </div>
-    </div>
-  )
 }

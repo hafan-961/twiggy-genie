@@ -77,7 +77,7 @@ export default function ToolTrace({ tools, working }: { tools: ToolEvent[]; work
     const now = others[others.length - 1]
     return <p className="trace">{now ? wordsFor(now).doing : 'Thinking'}…</p>
   }
-  if (tools.length === 0) return null
+  if (tools.length === 0) return <p className="trace">Genie</p>
   const line = inOneLine(others.length ? others : tools)
   return (
     <details
