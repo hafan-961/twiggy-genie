@@ -32,6 +32,7 @@ login_limit = RateLimit(20)
 class Pending(BaseModel):
     provider: ProviderId
     email: str | None
+    name: str
     has_account: bool  # this email does, so its password can connect the two
 
 
@@ -68,7 +69,9 @@ async def options(sessions: Db, settings: Config, token: PendingToken = None) ->
         async with read_only(sessions) as session:
             if found := await auth.pending_login(session, token):
                 who, known = found
-                pending = Pending(provider=who.provider, email=who.email, has_account=known)
+                pending = Pending(
+                    provider=who.provider, email=who.email, name=who.name, has_account=known
+                )
     return Options(providers=[p for p in PROVIDERS if settings.login_keys(p)], pending=pending)
 
 
@@ -140,6 +143,7 @@ async def _come_back(
     response = _back()
     async with sessions() as session, session.begin():
         if user_id := await auth.user_id_for_social_login(session, provider, person.subject):
+            await auth.learn_name(session, user_id, person.name)
             await log_in(session, user_id, response, settings)
         else:
             token = await auth.begin_signup(session, provider, person)

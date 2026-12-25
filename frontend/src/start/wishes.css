@@ -2,8 +2,7 @@
    and where everything goes. */
 @layer components {
   .wishes {
-    @apply relative overflow-hidden text-white select-none;
-    background: var(--back, #85053f);
+    @apply relative text-white select-none;
     & > * {
       @apply pointer-events-none absolute;
     }
@@ -86,8 +85,11 @@
     }
   }
   @media (max-width: 799px) {
-    .wishes .pause {
-      @apply bottom-7 left-0.5; /* clear of the login that lies over the edge */
+    .wishes {
+      @apply overflow-hidden;
+      & .pause {
+        @apply bottom-7 left-0.5; /* clear of the bill that lies over the edge */
+      }
     }
   }
 }

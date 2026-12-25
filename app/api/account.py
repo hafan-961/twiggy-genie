@@ -3,12 +3,13 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import COOKIE, Config, Db, RateLimit, UserId, request_token, set_cookie
 from app.config import Settings
 from app.core import auth
+from app.core.names import check_name
 from app.core.schemas import AllergenList, Rupees
 from app.db.models import User
 from app.db.session import read_only
@@ -16,6 +17,7 @@ from app.db.session import read_only
 router = APIRouter(prefix="/api")
 
 Email = Annotated[str, Field(pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$", max_length=254)]
+Name = Annotated[str, Field(max_length=200), AfterValidator(check_name)]
 City = Annotated[str, Field(max_length=40)]
 Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
@@ -28,6 +30,7 @@ class Credentials(BaseModel):
 class NewProfile(BaseModel):
     """What a new user is asked. Only what they avoid may be left out."""
 
+    name: Name
     diet: str
     city: City
     allergens: AllergenList = []
@@ -42,6 +45,7 @@ class Signup(Credentials, NewProfile):
 class ProfileChanges(BaseModel):
     """Only what is given changes. Nothing can be taken away with null."""
 
+    name: Name | None = None
     diet: str | None = None
     city: City | None = None
     allergens: AllergenList | None = None
@@ -53,6 +57,7 @@ class ProfileChanges(BaseModel):
 
 class Profile(BaseModel):
     id: int
+    name: str
     email: str | None
     providers: list[str]  # "google", "facebook" or "x", if they log in with it
     diet: str

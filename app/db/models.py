@@ -30,6 +30,8 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     # Empty for eval users, and if Facebook or X didn't give one.
     email: Mapped[str | None] = mapped_column(unique=True)
+    # What Genie calls them. Empty for eval users, and from before we asked.
+    name: Mapped[str] = mapped_column(server_default="")
     password_hash: Mapped[str | None]  # empty if they log in with Google, Facebook or X
     diet: Mapped[str]
     allergens: Mapped[list[str]] = mapped_column(server_default=sql("'{}'"))
@@ -70,6 +72,7 @@ class PendingLogin(Base):
     provider: Mapped[str]
     subject: Mapped[str]
     email: Mapped[str | None]
+    name: Mapped[str] = mapped_column(server_default="")  # to fill in for them
     expires_at: Mapped[datetime]
 
 

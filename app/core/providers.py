@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 import httpx
 
 from app.core.errors import AppError
+from app.core.names import tidy_name
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ log = logging.getLogger(__name__)
 class Person:
     subject: str  # the provider's own id for them
     email: str | None
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -42,17 +44,19 @@ PROVIDERS = {
         authorize_url="https://accounts.google.com/o/oauth2/v2/auth",
         token_url="https://oauth2.googleapis.com/token",
         me_url="https://openidconnect.googleapis.com/v1/userinfo",
-        scope="openid email",
-        read=lambda me: Person(me["sub"], me.get("email") if me.get("email_verified") else None),
+        scope="openid email profile",
+        read=lambda me: Person(
+            me["sub"], me.get("email") if me.get("email_verified") else None, me.get("name")
+        ),
     ),
     "facebook": Provider(
         name="Facebook",
         authorize_url="https://www.facebook.com/v27.0/dialog/oauth",
         token_url="https://graph.facebook.com/v27.0/oauth/access_token",
-        me_url="https://graph.facebook.com/v27.0/me?fields=id,email",
+        me_url="https://graph.facebook.com/v27.0/me?fields=id,name,email",
         scope="public_profile,email",
         # No email if they signed up with a phone number, or didn't want to share it.
-        read=lambda me: Person(me["id"], me.get("email")),
+        read=lambda me: Person(me["id"], me.get("email"), me.get("name")),
         pkce=False,  # still in testing at Facebook; the secret and `state` protect this flow
     ),
     "x": Provider(
@@ -62,7 +66,9 @@ PROVIDERS = {
         me_url="https://api.x.com/2/users/me?user.fields=confirmed_email",
         # X wants tweet.read before it says who someone is. Nothing is read from their account.
         scope="users.read tweet.read users.email",
-        read=lambda me: Person(me["data"]["id"], me["data"].get("confirmed_email")),
+        read=lambda me: Person(
+            me["data"]["id"], me["data"].get("confirmed_email"), me["data"].get("name")
+        ),
         keys_in_header=True,
     ),
 }
@@ -127,4 +133,5 @@ async def who_is(
         raise AppError("LOGIN_FAILED", f"{site.name} couldn't log you in. Try again.") from error
     if not person.subject:
         raise AppError("LOGIN_FAILED", f"{site.name} couldn't log you in. Try again.")
-    return Person(str(person.subject), (person.email or "").strip().lower() or None)
+    email = (person.email or "").strip().lower() or None
+    return Person(str(person.subject), email, tidy_name(person.name or ""))

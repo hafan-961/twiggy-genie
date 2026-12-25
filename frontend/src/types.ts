@@ -1,6 +1,8 @@
 // Shapes the server sends (see app/core/schemas.py and app/agent/graph.py), and the chat's own.
 
-export type FoodValues = {
+/** What everyone is asked once, as it stands in the form. */
+export type NewProfile = {
+  name: string
   diet: string
   city: string
   allergens: string[]
@@ -12,6 +14,7 @@ export type Provider = 'google' | 'facebook' | 'x'
 
 export type Profile = {
   id: number
+  name: string // empty for an account from before it was asked
   email: string | null // Facebook and X don't always give one
   providers: Provider[] // what they log in with, besides a password
   diet: string
@@ -25,7 +28,7 @@ export type Profile = {
  * has no account that goes with it yet. */
 export type LoginOptions = {
   providers: Provider[]
-  pending: { provider: Provider; email: string | null; has_account: boolean } | null
+  pending: { provider: Provider; email: string | null; name: string; has_account: boolean } | null
 }
 
 export type VegType = 'veg' | 'egg' | 'nonveg'

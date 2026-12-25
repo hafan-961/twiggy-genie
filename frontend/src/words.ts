@@ -10,6 +10,12 @@ export function inWords(words: string[], last = 'or') {
   return `${words.slice(0, -1).join(', ')} ${last} ${words[words.length - 1]}`
 }
 
+/** What Genie calls them: "Asha" for "Asha Rao", and for "K. Asha" too. As in app/core/names.py. */
+export function firstName(name: string) {
+  const words = name.trim().split(/\s+/)
+  return words.find((word) => [...word.replace(/^\.+|\.+$/g, '')].length > 1) ?? name.trim()
+}
+
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** "tree nuts". Someone may also have said an allergy we have no label for. */

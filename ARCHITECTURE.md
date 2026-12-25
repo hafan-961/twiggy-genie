@@ -38,7 +38,7 @@ Claude, Cursor, MCP Inspector ────────────────�
 
 | Table | Holds | Notes |
 |---|---|---|
-| `users` | Login, diet, allergens, city, address, default budget | Passwords are hashed with Argon2. Users from `/api/eval/token` have no email, and some from Facebook and X neither |
+| `users` | Login, name, diet, allergens, city, address, default budget | The name is letters only. Code puts it in Genie's replies, so it is never part of the instructions to the model. Passwords are hashed with Argon2. Users from `/api/eval/token` have no email, and some from Facebook and X neither |
 | `social_logins` | Who logs in with Google, Facebook or X | The provider's own id for a person, not their email: that can change hands. No access tokens are kept |
 | `pending_logins` | Someone new from there, for 30 minutes | They become a user once they have said what they eat. Until then they can't order |
 | `tokens` | Login and MCP tokens | Only a SHA-256 hash is stored, with an expiry |

@@ -32,7 +32,8 @@ export type Play = {
   end: () => void
 }
 
-/** Plays in `section`, and gives `page` the colours for the login beside it. */
+/** Plays in `section`. `page` gets the colours, and the edge of the table (--edge), which both go on
+ * behind the login beside it. */
 export function play(section: HTMLElement, page: HTMLElement): Play {
   const find = <T extends HTMLElement>(selector: string) => section.querySelector(selector) as T
   const [sun, board, dish, say, found, rub, status] = [
@@ -117,7 +118,8 @@ export function play(section: HTMLElement, page: HTMLElement): Play {
     const h = Math.min(free, width * 1.5)
     const top = (free - h) * 0.5
     const scale = Math.min(h * (wide ? 0.53 : 0.6), width * (wide ? 0.5 : 0.52)) / 500
-    const edge = top + h * (wide ? 0.845 : 0.84) // of the table
+    // Of the table. A whole number, so that its line goes on behind the bill without a step.
+    const edge = Math.round(top + h * (wide ? 0.845 : 0.84))
     const ground = top + h * (wide ? 0.95 : 0.96)
     const size = Math.min(width * 0.4, wide ? height * 0.45 : h * 0.44)
     place = {
@@ -135,6 +137,7 @@ export function play(section: HTMLElement, page: HTMLElement): Play {
     const round = size * 1.62
     const side = wide ? Math.max(24, width * 0.044) : 18
     Object.assign(board.style, px({ top: edge }))
+    page.style.setProperty('--edge', `${edge}px`)
     Object.assign(
       sun.style,
       px({
@@ -209,10 +212,10 @@ export function play(section: HTMLElement, page: HTMLElement): Play {
     const set = (on: HTMLElement, name: string, lightness: number, strength: number) =>
       on.style.setProperty(name, colour(lightness, strength, hue))
     const l = 0.4 + light
-    set(section, '--back', l, 0.158 + light * 0.28)
-    set(section, '--sun', l + 0.062, 0.172 + light * 0.25)
-    set(section, '--table', 0.25 + light * 0.35, 0.1 + light * 0.2)
-    set(section, '--rim', l + 0.2, 0.17)
+    set(page, '--back', l, 0.158 + light * 0.28)
+    set(page, '--sun', l + 0.062, 0.172 + light * 0.25)
+    set(page, '--table', 0.25 + light * 0.35, 0.1 + light * 0.2)
+    set(page, '--rim', l + 0.2, 0.17)
     for (const [part, [lightness, strength]] of Object.entries(ENAMEL)) {
       set(section, `--enamel-${part}`, lightness, strength)
     }
@@ -224,7 +227,7 @@ export function play(section: HTMLElement, page: HTMLElement): Play {
   }
   /** The bar of the browser on a phone. */
   const dyeBar = () => {
-    if (bar) bar.content = section.style.getPropertyValue('--back')
+    if (bar) bar.content = page.style.getPropertyValue('--back')
   }
 
   // --- what happens ---
@@ -252,15 +255,15 @@ export function play(section: HTMLElement, page: HTMLElement): Play {
     dish.replaceChildren(pictureOf(wish))
     dish.style.width = `${place.size * wish.width}px`
     dish.style.visibility = 'visible'
-    foundName.textContent = `${wish.dish}, ₹${wish.price}`
-    foundFrom.textContent = `${wish.restaurant}, ${wish.city}`
+    foundName.textContent = wish.dish
+    foundFrom.textContent = wish.restaurant
     found.style.opacity = '0'
     placeFound()
     if (pressed) tell(wish)
   }
   /** Only for whoever pressed: a page that keeps talking is in the way of logging in. */
   function tell(wish: Wish) {
-    status.textContent = `“${wish.say}” ${wish.dish}, ₹${wish.price}, ${wish.restaurant}, ${wish.city}`
+    status.textContent = `“${wish.say}” ${wish.dish}, ${wish.restaurant}`
     pressed = false
   }
   /** Enough waiting: the wish is said at once and the tiffin opens, or the next wish begins. */

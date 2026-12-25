@@ -49,6 +49,7 @@ async def create_user(
     *,
     diet: str,
     city: str,
+    name: str = "",
     allergens: list[str] | None = None,
     address: str = "",
     default_budget: int | None = None,
@@ -56,6 +57,7 @@ async def create_user(
     city = geo.canonical_city(city)
     lat, lng = await catalog.city_centre(session, city)
     user = User(
+        name=name,
         diet=rules.normalize_diet(diet),
         allergens=allergens or [],
         city=city,
@@ -120,6 +122,11 @@ async def user_id_for_social_login(
     )
 
 
+async def learn_name(session: AsyncSession, user_id: int, name: str) -> None:
+    """For who signed up before we asked for one. A name they gave themselves stays."""
+    await session.execute(update(User).where(User.id == user_id, User.name == "").values(name=name))
+
+
 async def providers_of(session: AsyncSession, user_id: int) -> list[str]:
     found = await session.scalars(
         select(SocialLogin.provider).where(SocialLogin.user_id == user_id)
@@ -149,6 +156,7 @@ async def begin_signup(session: AsyncSession, provider: str, person: Person) -> 
             provider=provider,
             subject=person.subject,
             email=person.email,
+            name=person.name,
             expires_at=now + timedelta(minutes=PENDING_MINUTES),
         )
     )
@@ -176,7 +184,9 @@ async def _take_pending(session: AsyncSession, token: str | None) -> tuple[str, 
             PendingLogin.token_hash == hash_token(token or ""),
             PendingLogin.expires_at > datetime.now(UTC),
         )
-        .returning(PendingLogin.provider, PendingLogin.subject, PendingLogin.email)
+        .returning(
+            PendingLogin.provider, PendingLogin.subject, PendingLogin.email, PendingLogin.name
+        )
     )
     row = taken.one_or_none()
     # The second case: they finished signing up in another tab.
@@ -186,7 +196,7 @@ async def _take_pending(session: AsyncSession, token: str | None) -> tuple[str, 
             "SIGNUP_EXPIRED",
             f"That took too long. Continue with {', '.join(names[:-1])} or {names[-1]} again.",
         )
-    return row.provider, Person(row.subject, row.email)
+    return row.provider, Person(row.subject, row.email, row.name)
 
 
 async def finish_signup(session: AsyncSession, token: str | None, **profile) -> User:
@@ -206,6 +216,7 @@ async def connect(session: AsyncSession, token: str | None, password: str) -> Us
     have shown with its password that it is theirs."""
     provider, person = await _take_pending(session, token)
     user = await authenticate(session, person.email or "", password)
+    user.name = user.name or person.name
     session.add(SocialLogin(provider=provider, subject=person.subject, user_id=user.id))
     await session.flush()
     return user
@@ -227,7 +238,7 @@ async def update_profile(session: AsyncSession, user: User, changes: dict) -> Us
             .where(Cart.user_id == user.id, Cart.max_total.is_not(None))
             .values(max_total=None, version=Cart.version + 1)
         )
-    for field in ("allergens", "address", "lat", "lng", "default_budget"):
+    for field in ("name", "allergens", "address", "lat", "lng", "default_budget"):
         if field in changes:
             setattr(user, field, changes[field])
     await session.flush()

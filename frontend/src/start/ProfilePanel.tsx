@@ -1,14 +1,14 @@
-// The profile, in a drawer on the right: food rules, address and budget, a token for other
+// The profile, in a drawer on the right: name, food rules, address and budget, a token for other
 // assistants, and the way out.
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, problemOf } from '../api.ts'
 import { PROVIDERS } from '../options.ts'
 import { Button, Dialog, IconButton, Notice } from '../parts.tsx'
-import type { FoodValues, Problem, Profile } from '../types.ts'
+import type { NewProfile, Problem, Profile } from '../types.ts'
 import { inWords } from '../words.ts'
 import AssistantToken from './AssistantToken.tsx'
-import { missing, stillWrong, toSend, type FoodErrors } from './food.ts'
-import { AddressAndBudget, FoodFields } from './FoodFields.tsx'
+import { missing, stillWrong, toSend, type ProfileErrors } from './food.ts'
+import { DeliveryFields, FoodFields, NameField } from './ProfileFields.tsx'
 
 export type ProfileField = 'diet' | 'address' | 'budget'
 
@@ -35,15 +35,16 @@ export default function ProfilePanel({ field, onClose, ...rest }: Props) {
 }
 
 function Panel({ profile, onClose, onSaved, onLogOut }: Omit<Props, 'field'>) {
-  const saved: FoodValues = { ...profile, default_budget: profile.default_budget ?? '' }
+  const saved: NewProfile = { ...profile, default_budget: profile.default_budget ?? '' }
   const [form, setForm] = useState(saved)
-  const [errors, setErrors] = useState<FoodErrors>({})
+  const [errors, setErrors] = useState<ProfileErrors>({})
   const [problem, setProblem] = useState<Problem | null>(null)
   const [busy, setBusy] = useState(false)
-  const change = (changed: Partial<FoodValues>) => {
+  const change = (changed: Partial<NewProfile>) => {
     setForm({ ...form, ...changed })
     setErrors(stillWrong(errors, changed))
   }
+  const fields = { value: form, errors, onChange: change }
   const moving = form.city !== profile.city
   const sameAddress = form.address !== '' && form.address === profile.address
 
@@ -78,17 +79,16 @@ function Panel({ profile, onClose, onSaved, onLogOut }: Omit<Props, 'field'>) {
         <IconButton label="Close" icon="cross" onClick={onClose} />
       </header>
       <form noValidate onSubmit={save}>
-        <FoodFields
-          value={form}
-          errors={errors}
-          onChange={change}
+        <NameField {...fields} />
+        <FoodFields {...fields} />
+        <DeliveryFields
+          {...fields}
           cityNote={
             moving
               ? `Restaurants deliver only in their own city, so a cart from ${profile.city} can't come along.${sameAddress ? ' Check your address, too.' : ''}`
               : ''
           }
         />
-        <AddressAndBudget value={form} errors={errors} onChange={change} />
         {/* Stays in view while you scroll through the fields. */}
         <div className="save">
           {problem && (

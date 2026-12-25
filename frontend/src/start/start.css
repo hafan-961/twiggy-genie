@@ -120,22 +120,38 @@
     }
   }
 
-  /* --- the start screen: the wish and its dish on the left (wishes.css), the form on the right ---
-     Wishes.tsx sets the beet colours on .start, so that the form follows the picture. */
+  /* --- the start screen: the wish and its dish on the left (wishes.css), the form on a bill that
+     hangs down on the right ---
+     play.ts sets the colours on .start: the form follows the picture, and the wall and the table go
+     on behind the bill. */
   .start {
-    @apply grid h-dvh;
-    grid-template: 'wishes card' minmax(0, 1fr) / minmax(0, 1fr) clamp(340px, 25vw, 440px);
+    --bill: clamp(360px, 27.5vw, 480px);
+    --edge: 84.5%;
+    @apply grid h-dvh overflow-hidden;
+    grid-template: 'wishes card' minmax(0, 1fr) / minmax(0, 1fr) var(--bill);
+    background: linear-gradient(
+      var(--back, #85053f) var(--edge),
+      var(--rim) var(--edge) calc(var(--edge) + 3px),
+      var(--table) 0
+    );
     & > .wishes {
       grid-area: wishes;
       @apply h-full min-w-0;
     }
     & > .card {
       grid-area: card;
-      @apply relative z-1 flex min-w-0 flex-col overflow-y-auto overscroll-contain bg-white pt-7 pb-3;
-      padding-inline: clamp(24px, 2.2vw, 40px);
+      @apply relative z-1 min-w-0 overflow-y-auto overscroll-contain pr-7 pb-5;
     }
-    & form {
-      @apply my-auto grid gap-4 py-7;
+    & .slip {
+      @apply grid gap-[17px] bg-haldi;
+      padding: 28px clamp(24px, 1.9vw, 34px) 30px;
+      mask:
+        linear-gradient(#000 0 0) 0 0 / 100% 51% no-repeat,
+        radial-gradient(circle at 7px 100%, #0000 3.6px, #000 4px) 0 100% / 14px 50% round no-repeat;
+      animation: print 0.55s cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+    & header {
+      @apply grid gap-[9px];
     }
     & .brand-row {
       @apply flex items-center gap-[9px];
@@ -150,42 +166,76 @@
       font-stretch: 104%;
       letter-spacing: -0.02em;
     }
+    & .says {
+      @apply text-[19px] leading-6 font-[560] text-pretty text-beet;
+      overflow-wrap: anywhere;
+    }
     & .ask {
       @apply mb-[5px] text-base;
     }
-    /* In the last step the heading is the first question. */
-    & .ask:has(h2) {
-      @apply mb-3;
-      & h2 {
-        @apply text-[28px] leading-8;
-      }
+    & .hint,
+    & .chosen,
+    & .or,
+    & .others {
+      @apply text-haldi-smoke;
     }
-    & fieldset + fieldset {
-      @apply mt-1;
+    & .field,
+    & .social a,
+    & :is(.diets, .allergens) label {
+      border-color: var(--color-haldi-edge);
+    }
+    & .field[aria-invalid],
+    & [aria-invalid] .diets label {
+      border-color: var(--color-stamp);
     }
     & .diets label {
-      @apply min-h-[56px] px-2.5 text-balance;
+      @apply min-h-[52px] px-2.5 text-balance;
       & > span:empty {
         @apply hidden; /* no mark: "All" starts where the box does */
+      }
+      &:has(:checked) {
+        @apply bg-white;
+        border-color: var(--color-beet);
       }
     }
     & .allergens label {
       @apply px-4 has-checked:px-2;
+      &:has(:checked) {
+        border-color: var(--color-ink);
+      }
     }
     & b {
       overflow-wrap: anywhere;
     }
     & .why {
-      @apply rounded-xl bg-beet-tint px-4 py-3;
+      @apply rounded-xl bg-haldi-pale px-4 py-3;
     }
     & .instead {
       @apply mt-3;
     }
-    & .btn.main {
-      @apply mt-1;
+    & .or {
+      @apply flex items-center gap-3;
+      &::before,
+      &::after {
+        content: '';
+        @apply h-px flex-1 bg-haldi-rule;
+      }
+    }
+    & .social {
+      @apply grid gap-2.5;
+      & a {
+        @apply flex min-h-[52px] items-center justify-center gap-3 rounded-full border-[1.5px] bg-white pt-px text-lg font-[620];
+        &:hover {
+          background: var(--color-beet-tint);
+          border-color: var(--color-beet);
+        }
+      }
+      & span {
+        @apply -mt-px size-[21px];
+      }
     }
     & .others {
-      @apply flex flex-wrap items-center gap-x-4 text-smoke;
+      @apply flex flex-wrap items-center gap-x-4;
       & .btn {
         @apply px-0;
       }
@@ -194,47 +244,91 @@
       }
     }
 
-    /* --- Google, Facebook and X --- */
-    & .social {
-      @apply grid gap-4;
-      & p {
-        @apply flex items-center gap-3 text-smoke;
-        &::before,
-        &::after {
-          content: '';
-          @apply h-px flex-1 bg-line;
+    /* Creating an account: who you are, what you eat, and where it goes. */
+    & :is(.you, .food, .where, footer) {
+      @apply grid content-start gap-[15px];
+    }
+    & .where .around:has(.rupee) .field {
+      @apply max-w-none;
+    }
+  }
+  @keyframes print {
+    from {
+      transform: translateY(-100%);
+    }
+  }
+  /* With enough room it is a wide bill, and everything is on it at once. */
+  @media (min-width: 1100px) {
+    .start.creating {
+      --bill: clamp(620px, 50vw, 820px);
+      & .slip {
+        @apply grid-cols-2 gap-x-7;
+      }
+      & :is(header, .where, footer) {
+        grid-column: 1 / -1;
+      }
+      & .where {
+        @apply grid-cols-3 gap-x-4;
+      }
+      & footer {
+        @apply grid-cols-2 items-center gap-x-7;
+        & > [role='alert'] {
+          grid-column: 1 / -1;
         }
-      }
-      & div {
-        @apply flex gap-2;
-      }
-      & a {
-        @apply grid h-12 flex-1 place-items-center rounded-xl bg-white;
-        border: 1.5px solid var(--color-edge);
-        &:hover {
-          background: var(--color-beet-tint);
-          border-color: var(--color-beet);
-        }
-      }
-      & span {
-        @apply size-[21px];
       }
     }
   }
-  /* Phones and small tablets: the form is a sheet that lies over the lower edge of the picture. */
+  /* On a low screen the button should still be in view. */
+  @media (min-width: 1100px) and (max-height: 839px) {
+    .start.creating {
+      & .slip {
+        @apply gap-y-3 pt-4 pb-6;
+      }
+      & header {
+        @apply gap-1;
+      }
+      & h2 {
+        @apply text-[30px] leading-8;
+      }
+      & .you,
+      & .food {
+        @apply gap-2.5;
+      }
+      & .ask {
+        @apply mb-0.5;
+      }
+      & .hint {
+        @apply mt-1 empty:mt-0;
+      }
+      & :is(.field, .btn.main, .social a, .diets label) {
+        @apply h-11 min-h-0;
+      }
+      & .around .icon {
+        @apply top-[13px];
+      }
+      & .around .btn {
+        @apply -top-px;
+      }
+      & .rupee {
+        @apply leading-[45px];
+      }
+    }
+  }
+  /* Phones and small tablets: the bill lies on the table, over the lower edge of the picture. */
   @media (max-width: 799px) {
     .start {
-      @apply h-auto min-h-dvh;
+      @apply h-auto min-h-dvh overflow-visible;
       grid-template:
         'wishes' clamp(240px, 42svh, 420px)
         'card' 1fr / minmax(0, 1fr);
       & > .card {
-        @apply -mt-6 overflow-visible rounded-t-3xl pt-5;
-        padding-inline: max(20px, 50% - 260px);
-        padding-bottom: calc(12px + env(safe-area-inset-bottom));
+        @apply -mt-6 overflow-visible pr-0;
+        padding-inline: max(12px, 50% - 260px);
+        padding-bottom: calc(20px + env(safe-area-inset-bottom));
       }
-      & form {
-        @apply mt-0 pt-[18px] pb-4;
+      & .slip {
+        @apply rounded-t-lg px-5 pt-5 pb-7;
+        animation: none;
       }
       & h2 {
         @apply text-[28px] leading-8;

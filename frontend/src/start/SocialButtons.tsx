@@ -1,4 +1,4 @@
-// "Or continue with Google, Facebook or X". Links, because the browser leaves for their login page.
+// "Continue with Google", Facebook or X. Links, because the browser leaves for their login page.
 import type { ReactNode } from 'react'
 import { PROVIDERS } from '../options.ts'
 import type { Provider } from '../types.ts'
@@ -26,22 +26,14 @@ const LOGOS: Record<Provider, ReactNode> = {
 }
 
 export default function SocialButtons({ providers }: { providers: Provider[] }) {
-  if (providers.length === 0) return null
   return (
-    <div className="social" role="group" aria-labelledby="social">
-      <p id="social">or continue with</p>
-      <div>
-        {providers.map((id) => (
-          <a
-            key={id}
-            href={`/api/auth/${id}/start`}
-            title={PROVIDERS[id]}
-            aria-label={`Continue with ${PROVIDERS[id]}`}
-          >
-            <span aria-hidden="true">{LOGOS[id]}</span>
-          </a>
-        ))}
-      </div>
+    <div className="social">
+      {providers.map((id) => (
+        <a key={id} href={`/api/auth/${id}/start`}>
+          <span aria-hidden="true">{LOGOS[id]}</span>
+          Continue with {PROVIDERS[id]}
+        </a>
+      ))}
     </div>
   )
 }

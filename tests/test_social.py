@@ -13,10 +13,11 @@ from sqlalchemy import update
 from app.config import Settings
 from app.core import conversations
 from app.core.errors import AppError
-from app.db.models import PendingLogin
+from app.db.models import PendingLogin, User
 from tests import fake_providers
 
 PROFILE = {
+    "name": "Asha",
     "diet": "jain",
     "city": "Pune",
     "allergens": ["peanut"],
@@ -75,7 +76,8 @@ def new_email() -> str:
 
 
 def google(email: str | None = None, *, sub: str | None = None, verified: bool = True) -> dict:
-    return {"sub": sub or uuid.uuid4().hex, "email": email, "email_verified": verified}
+    me = {"sub": sub or uuid.uuid4().hex, "email": email, "email_verified": verified}
+    return me | {"name": "Asha Rao"}
 
 
 async def test_the_way_to_each_provider(browser):
@@ -102,8 +104,10 @@ async def test_signing_up_logging_in_and_out_with_google(browser):
     assert await person.social("google", me) == "/"
     # Google knows them, but they are nobody here until they have said what they eat.
     assert (await person.go("GET", "/api/profile")).status_code == 401
-    assert await person.pending() == {"provider": "google", "email": email, "has_account": False}
-    for wrong in ({"diet": "keto"}, {"address": ""}, {"default_budget": None}):
+    # Their name is there to be filled in for them, but what they are called is up to them.
+    known = {"provider": "google", "email": email, "name": "Asha Rao", "has_account": False}
+    assert await person.pending() == known
+    for wrong in ({"diet": "keto"}, {"address": ""}, {"default_budget": None}, {"name": "@sha"}):
         refused = await person.go("POST", "/api/auth/finish", json=PROFILE | wrong)
         assert refused.status_code == 422
     created = await person.go("POST", "/api/auth/finish", json=PROFILE)
@@ -121,6 +125,18 @@ async def test_signing_up_logging_in_and_out_with_google(browser):
     changed = await again.go("PATCH", "/api/profile", json={"diet": "veg", "default_budget": 250})
     assert (changed.json()["diet"], changed.json()["default_budget"]) == ("veg", 250)
     assert (await again.profile())["address"] == PROFILE["address"]
+
+
+async def test_the_name_for_an_account_from_before_we_asked(browser, sessions):
+    person, me = browser(), google()
+    await person.social("google", me)
+    user_id = (await person.go("POST", "/api/auth/finish", json=PROFILE)).json()["id"]
+    await person.social("google", me)
+    assert (await person.profile())["name"] == "Asha"  # the one they chose stays
+    async with sessions() as session, session.begin():
+        await session.execute(update(User).where(User.id == user_id).values(name=""))
+    await person.social("google", me | {"name": "Asha <Rao> 🙂"})
+    assert (await person.profile())["name"] == "Asha Rao"
 
 
 async def test_without_an_email(browser):

@@ -134,8 +134,8 @@ Enforced in [app/core](app/core), so they apply to any client, not only Genie.
 ## Genie, the web agent
 
 Open the web page and log in, or create an account: with an email and a password, or with Google, Facebook
-or X. The email isn't checked, so nothing has to be confirmed first. Say what you eat, then ask for food or
-tap a suggestion. Genie works only through the MCP tools, over this service's own `/mcp`, with your login
+or X. The email isn't checked, so nothing has to be confirmed first. Say your name and what you eat, then
+ask for food or tap a suggestion. Genie works only through the MCP tools, over this service's own `/mcp`, with your login
 token.
 
 The model reads each message and picks dishes. Code (a LangGraph graph in

@@ -1,29 +1,32 @@
-// What someone eats and where it goes: asked at the start, and again in the profile.
-import type { ReactNode } from 'react'
+// Who someone is, what they eat and where it goes: asked at the start, and again in the profile.
 import { ALLERGENS, CITIES, DIETS } from '../options.ts'
 import { Icon, Mark } from '../parts.tsx'
-import type { FoodValues } from '../types.ts'
+import type { NewProfile } from '../types.ts'
 import { allergenName, inWords, isLabelled } from '../words.ts'
 import { Field } from './Field.tsx'
-import type { FoodErrors } from './food.ts'
+import { LONGEST_NAME, type ProfileErrors } from './food.ts'
 
 type Props = {
-  value: FoodValues
-  errors: FoodErrors
-  onChange: (changed: Partial<FoodValues>) => void
-}
-type FoodProps = Props & {
-  title?: ReactNode // a real heading, where this is the first question on the screen
-  cityNote?: string
+  value: NewProfile
+  errors: ProfileErrors
+  onChange: (changed: Partial<NewProfile>) => void
 }
 
-export function FoodFields({
-  value,
-  errors,
-  onChange,
-  title = 'What do you eat?',
-  cityNote,
-}: FoodProps) {
+export const NameField = ({ value, errors, onChange }: Props) => (
+  <Field
+    name="name"
+    label="Your name"
+    error={errors.name}
+    aria-required="true"
+    autoComplete="name"
+    autoCapitalize="words"
+    maxLength={LONGEST_NAME}
+    value={value.name}
+    onChange={(event) => onChange({ name: event.target.value })}
+  />
+)
+
+export function FoodFields({ value, errors, onChange }: Props) {
   const toggle = (allergen: string) => {
     const { allergens } = value
     onChange({
@@ -42,7 +45,7 @@ export function FoodFields({
         aria-invalid={errors.diet ? true : undefined}
         aria-describedby={errors.diet ? 'diet-note' : undefined}
       >
-        <legend className="ask">{title}</legend>
+        <legend className="ask">What do you eat?</legend>
         {errors.diet && (
           <p id="diet-note" className="wrong">
             {errors.diet}
@@ -99,6 +102,13 @@ export function FoodFields({
           )}
         </p>
       </fieldset>
+    </>
+  )
+}
+
+export function DeliveryFields({ value, errors, onChange, cityNote }: Props & { cityNote?: string }) {
+  return (
+    <>
       <div>
         <label className="ask" htmlFor="city">
           City
@@ -120,13 +130,6 @@ export function FoodFields({
           {cityNote}
         </p>
       </div>
-    </>
-  )
-}
-
-export function AddressAndBudget({ value, errors, onChange }: Props) {
-  return (
-    <>
       <Field
         name="address"
         label="Address"
@@ -144,7 +147,7 @@ export function AddressAndBudget({ value, errors, onChange }: Props) {
             Budget for one order<span className="sr-only"> in rupees</span>
           </>
         }
-        hint="I'll ask you before going over it."
+        hint="I'll ask before going over it."
         error={errors.budget}
         aria-required="true"
         inputMode="numeric"

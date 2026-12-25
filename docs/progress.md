@@ -4,13 +4,35 @@ Where the build stands. The plan is in [plan.md](plan.md). Update this file afte
 
 Last updated: 2026-12-25.
 
+## The bill, and a name (2026-12-25)
+
+- **What the user chose:** idea 1, "the bill", of the three for the empty right side on the
+  [plan page](https://claude.ai/artifact/CtH9NCas9MvJN3iaQiqYHf), without its list "Fresh from the tiffin". The
+  login is on a yellow bill that hangs down on the right, and the wall and the table go on behind it.
+- **Create account** is one wide form with everything on it, so it no longer looks like the login. The name is asked
+  there. Logo and "Twiggy Genie" stand right above the heading, and the button says "Continue with Google".
+- **Under the dish** on the left: only its name and the restaurant's. No price and no city (the user's
+  decision). Both stay in `wishes.json`, where `tests/test_wishes.py` checks them.
+- **Name:** required at sign-up and in the profile. From Google it is filled in already. Rules in
+  `app/core/names.py`: letters only, 40 at most, so nothing in it can read like an instruction. Genie says the first
+  name in fixed sentences (greeting, thanks, order placed), written by code: it is never part of the
+  instructions to the model. Older accounts
+  have no name until they log in with Google or save their profile, and Genie then leaves it out.
+- **Code:** `Start.tsx` (the forms), `genieSays.ts` (Genie's line on the bill), `ProfileFields.tsx` (the fields it
+  shares with the profile). `play.ts` sets the colours and `--edge`, the edge of the table, on the whole page.
+- **Migration** `8694000c4cb6` adds `users.name` and `pending_logins.name`. Applied to the local database, not to
+  Neon (`render.yaml` does that on deploy).
+- **Checked** in Chrome with a stand-in for Google: login, sign-up, every error, an email that is taken, a new and a
+  known user from Google, a cancelled login, profile, greeting, also with a name in Hindi letters. From 360 to 2560 px
+  without sideways scrolling, and with reduced motion. Not on a real phone, and not in Safari or Firefox.
+
 ## Login page, and Google, Facebook and X (2026-12-25)
 
 - **What the user chose:** number 4, "the mix", of the four mock-ups on the
   [plan page](https://claude.ai/artifact/CtH9NCas9MvJN3iaQiqYHf). Its source is in
   `.playwright-mcp/design/login-v1` (not in git). The version before it, small foods in bubbles on grey with
   the login in the middle, was rejected and is gone.
-- **Page:** the login is on the right quarter of the screen. On the rest a wish types itself in huge letters,
+- **Page** (the login itself has changed since, see above): on the left a wish types itself in huge letters,
   the tiffin of the logo opens, and its steam brings the dish that fits. Rub or click the tiffin for the next
   wish. On a phone the login is below it. It stays quiet while someone types in the form, has a pause button,
   and stands still with reduced motion.

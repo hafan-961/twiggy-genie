@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from itertools import count
 from pathlib import Path
 
@@ -622,6 +623,25 @@ async def test_a_greeting_in_a_new_chat_names_up_to_two_dishes_of_the_cart(new_c
             f"Hi! You still have {named} in your cart. "
             f"Would you like to add something else from {place['name']}?"
         )
+
+
+async def test_genie_calls_them_by_their_first_name(new_chat):
+    chat, d = await new_chat(name="K. Asha Rao"), dish(max_price=300)
+    reply, _ = await without_model(chat, "hi")
+    assert reply.startswith("Happy to help, Asha. The best rated dishes that suit you:")
+    reply, _ = await without_model(chat, "hello")
+    assert reply.startswith("Hey again, Asha! Still choosing?")
+    await chat.order_food(d)
+    # Only code says it. The model isn't told, so a name can't tell it anything.
+    assert "Asha" not in chat.model.prompts[-1][0].content
+    reply, _ = await without_model(chat, "hello")
+    assert reply.startswith(f"Hey again, Asha! You have {d['name']} in your cart.")
+    chat.conversation = None
+    reply, _ = await without_model(chat, "hi")
+    assert reply.startswith(f"Hi, Asha! You still have {d['name']} in your cart.")
+    await without_model(chat, "place the order")
+    reply, _ = await chat.send("yes")
+    assert re.match(r"Order #\d+ is placed, Asha: Rs \d+", reply)
 
 
 async def test_a_greeting_keeps_the_list_they_were_choosing_from(new_chat):

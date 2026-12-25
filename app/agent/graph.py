@@ -100,6 +100,7 @@ class Turn:
     tools: McpTools
     specs: list[dict]  # the tools, as described to the model
     emit: Callable[[dict], None]
+    name: str = ""  # what to call the user, if we know
 
 
 Run = Runtime[Turn]
@@ -110,6 +111,11 @@ def _say(state: State, runtime: Run, text: str) -> list[str]:
     reply = state.get("reply", [])
     runtime.context.emit({"type": "token", "text": ("\n\n" if reply else "") + text})
     return [*reply, text]
+
+
+def _to(runtime: Run, words: str) -> str:
+    """ "Happy to help" or "Happy to help, Asha". Code says the name, the model isn't asked to."""
+    return f"{words}, {runtime.context.name}" if runtime.context.name else words
 
 
 def _add_usage(total: dict, used: Usage) -> dict:
@@ -312,16 +318,17 @@ def _greet(state: State, runtime: Run, offer: dict | None) -> dict | None:
         names = [item["name"] if item["quantity"] == 1 else _listed([item]) for item in items]
         count = sum(item["quantity"] for item in items)
         what = " and ".join(names) if len(names) < 3 else f"{count} dishes"
-        hello = "Hey again! You" if state.get("history") else "Hi! You still"
+        again = bool(state.get("history"))
+        hello = _to(runtime, "Hey again" if again else "Hi")
         text = (
-            f"{hello} have {what} in your cart. "
+            f"{hello}! You {'have' if again else 'still have'} {what} in your cart. "
             f"Would you like to add something else from {cart['restaurant_name']}?"
         )
         waiting = {"pending_more": True}
     elif not offer or offer.get("replace_cart"):
         return None
     elif len(offer["options"]) > 1:
-        hello = "" if is_yes(state["message"]) else "Hey again! Still choosing? "
+        hello = "" if is_yes(state["message"]) else f"{_to(runtime, 'Hey again')}! Still choosing? "
         text = f"{hello}Take one of the dishes above, or tell me a dish, a mood or a budget."
         waiting = {"offer": {**offer, "still_choosing": True}, "asked": True}
     else:
@@ -329,7 +336,9 @@ def _greet(state: State, runtime: Run, offer: dict | None) -> dict | None:
         [first, *more] = option["items"]
         one = not more and first["quantity"] == 1
         what = f"the {first['name']}" if one else _listed(option["items"])
-        text = f"Hey again! Would you like {what} from {option['restaurant_name']}?"
+        text = (
+            f"{_to(runtime, 'Hey again')}! Would you like {what} from {option['restaurant_name']}?"
+        )
         waiting = {"offer": offer, "asked": True}
     return {**waiting, "reply": _say(state, runtime, text), "next": "finish"}
 
@@ -549,7 +558,8 @@ async def _decide(
         order = None if items else await _earlier_order(tools, request)
         if order and await _still_fits(tools, order, update):
             before = f"{_listed(order['items'])} from {order['restaurant_name']}"
-            question = f"Happy to help. Would you like {before} again, or something else?"
+            hello = _to(runtime, "Happy to help")
+            question = f"{hello}. Would you like {before} again, or something else?"
             return {**ask(question), "offer": {"options": [order]}}
         # One question, but with something to say yes to.
         place = {"restaurant_id": cart["restaurant_id"], "suggest": True}
@@ -1015,7 +1025,8 @@ async def menu(state: State, runtime: Run) -> dict:
         in_cart = {item["dish_id"] for item in state["cart"]["items"]}
         dishes = [dish for dish in dishes if dish["id"] not in in_cart] or dishes
         at = f" at {dishes[0]['restaurant_name']}" if request["restaurant_id"] else ""
-        most, heading = MOST_SUGGESTED, f"Happy to help. The best rated dishes that suit you{at}:"
+        most, hello = MOST_SUGGESTED, _to(runtime, "Happy to help")
+        heading = f"{hello}. The best rated dishes that suit you{at}:"
         ending = 'You can also name a dish or cuisine, or say "menu" to see more.'
     dishes.sort(key=lambda d: (d["restaurant_cuisine"] == "Desserts", -d["rating"]))
     # The best of each kind, so that "(Large)" and "(Regular)" don't fill the list.
@@ -1193,7 +1204,7 @@ async def confirm(state: State, runtime: Run) -> dict:
     if result.ok:
         order = result.data
         text = (
-            f"Order #{order['order_id']} is placed: Rs {order['total']}, about "
+            f"{_to(runtime, f'Order #{order["order_id"]} is placed')}: Rs {order['total']}, about "
             f"{order['eta_minutes']} minutes. Ask me to track or cancel it any time."
         )
         runtime.context.emit({"type": "cart"})
