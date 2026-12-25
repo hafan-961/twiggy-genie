@@ -5,22 +5,23 @@ import { Icon, Mark } from '../parts.tsx'
 import type { FoodValues } from '../types.ts'
 import { allergenName, inWords, isLabelled } from '../words.ts'
 import { Field } from './Field.tsx'
+import type { FoodErrors } from './food.ts'
 
 type Props = {
   value: FoodValues
+  errors: FoodErrors
   onChange: (changed: Partial<FoodValues>) => void
 }
 type FoodProps = Props & {
   title?: ReactNode // a real heading, where this is the first question on the screen
-  dietError?: string
   cityNote?: string
 }
 
 export function FoodFields({
   value,
+  errors,
   onChange,
   title = 'What do you eat?',
-  dietError,
   cityNote,
 }: FoodProps) {
   const toggle = (allergen: string) => {
@@ -38,13 +39,13 @@ export function FoodFields({
       <fieldset
         role="radiogroup"
         aria-required="true"
-        aria-invalid={dietError ? true : undefined}
-        aria-describedby={dietError ? 'diet-note' : undefined}
+        aria-invalid={errors.diet ? true : undefined}
+        aria-describedby={errors.diet ? 'diet-note' : undefined}
       >
         <legend className="ask">{title}</legend>
-        {dietError && (
+        {errors.diet && (
           <p id="diet-note" className="wrong">
-            {dietError}
+            {errors.diet}
           </p>
         )}
         <div className="diets">
@@ -100,7 +101,7 @@ export function FoodFields({
       </fieldset>
       <div>
         <label className="ask" htmlFor="city">
-          Deliver to
+          City
         </label>
         <div className="around city">
           <select
@@ -123,13 +124,14 @@ export function FoodFields({
   )
 }
 
-export function AddressAndBudget({ value, onChange }: Props) {
+export function AddressAndBudget({ value, errors, onChange }: Props) {
   return (
     <>
       <Field
         name="address"
         label="Address"
-        hint={`Optional. Without one, I deliver to Central ${value.city}.`}
+        error={errors.address}
+        aria-required="true"
         autoComplete="address-line1"
         maxLength={300}
         value={value.address}
@@ -142,7 +144,9 @@ export function AddressAndBudget({ value, onChange }: Props) {
             Budget for one order<span className="sr-only"> in rupees</span>
           </>
         }
-        hint="Optional. I'll ask you before going over it."
+        hint="I'll ask you before going over it."
+        error={errors.budget}
+        aria-required="true"
         inputMode="numeric"
         autoComplete="off"
         value={value.default_budget}

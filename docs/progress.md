@@ -39,11 +39,17 @@ Last updated: 2026-12-25.
   `localhost` is zoomed to 80%: use `127.0.0.1` to check sizes.
 - **Checked before the new look:** the server part in Chrome with stand-ins for the three
   (`tests/fake_providers.py`): sign-up, login, logout, profile, and a user trying another's cart, order and
-  confirmation id. **Nobody has logged in with the real Google, Facebook or X yet: there are no keys.**
+  confirmation id.
+- **Google only (the user's choice, 2026-12-25):** Google's keys are set on their computer, the button shows, and
+  a real Google account gets through to our sign-up form. Facebook and X get no keys, so their buttons stay hidden.
+- **Sign-up form (the user, 2026-12-25):** "City" instead of "Deliver to". Address and budget are required, on the
+  server and in the profile too, and can't be emptied later. Older accounts without them still work, and are
+  asked when they save their profile. Eval users are as before. "Photo credits" is gone from the login page
+  and still in the profile, because many of the photos may only be used with a credit.
 - **Not fixed:** `index.html` is sent without `Cache-Control`, so a browser can keep showing the old page
   after a new build or deploy, until it is reloaded.
-- **Needs the user:** the keys and callback addresses (README, "Google, Facebook and X"). The server on
-  8010 runs older code than the page it serves now: restart it.
+- **Needs the user:** the two Google keys in Render before going online. The server on 8010 runs older code
+  than the page it serves now: restart it.
 - **Still waiting for the user's answer:** "There's no dessert at any open restaurant in Hyderabad" sounds as
   if others were closed for the night. No restaurant in Hyderabad has dessert at all. Reword it in
   `_why_nothing` (catalog.py)?

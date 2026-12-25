@@ -193,12 +193,6 @@
         @apply gap-x-1.5; /* a question and its link */
       }
     }
-    & .credits {
-      @apply inline-flex min-h-6 items-center self-start text-[14px] text-smoke underline underline-offset-4;
-      &:hover {
-        @apply text-beet;
-      }
-    }
 
     /* --- Google, Facebook and X --- */
     & .social {

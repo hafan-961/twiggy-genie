@@ -103,8 +103,9 @@ async def test_signing_up_logging_in_and_out_with_google(browser):
     # Google knows them, but they are nobody here until they have said what they eat.
     assert (await person.go("GET", "/api/profile")).status_code == 401
     assert await person.pending() == {"provider": "google", "email": email, "has_account": False}
-    wrong = await person.go("POST", "/api/auth/finish", json=PROFILE | {"diet": "keto"})
-    assert wrong.status_code == 422
+    for wrong in ({"diet": "keto"}, {"address": ""}, {"default_budget": None}):
+        refused = await person.go("POST", "/api/auth/finish", json=PROFILE | wrong)
+        assert refused.status_code == 422
     created = await person.go("POST", "/api/auth/finish", json=PROFILE)
     assert created.status_code == 201
     assert created.json().items() >= PROFILE.items()
@@ -117,8 +118,8 @@ async def test_signing_up_logging_in_and_out_with_google(browser):
     again = browser()
     assert await again.social("google", me | {"email": new_email()}) == "/"
     assert await again.profile() == created.json()
-    changed = await again.go("PATCH", "/api/profile", json={"diet": "veg", "default_budget": None})
-    assert (changed.json()["diet"], changed.json()["default_budget"]) == ("veg", None)
+    changed = await again.go("PATCH", "/api/profile", json={"diet": "veg", "default_budget": 250})
+    assert (changed.json()["diet"], changed.json()["default_budget"]) == ("veg", 250)
     assert (await again.profile())["address"] == PROFILE["address"]
 
 
@@ -265,7 +266,7 @@ async def test_a_signup_is_used_once_and_runs_out(browser, sessions):
 async def test_one_user_cannot_reach_another_users_cart_or_order(browser, sessions):
     """M1: every cart and order belongs to one user."""
     asha, ravi = browser(), browser()
-    food = {"diet": "nonveg", "city": "Bengaluru"}
+    food = PROFILE | {"diet": "nonveg", "city": "Bengaluru", "default_budget": 2000}
     account = {"email": new_email(), "password": "correct horse", **food}
     asha_id = (await asha.go("POST", "/api/auth/signup", json=account)).json()["id"]
     await ravi.social("x", {"data": {"id": uuid.uuid4().hex}})

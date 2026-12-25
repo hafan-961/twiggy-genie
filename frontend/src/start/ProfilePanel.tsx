@@ -7,7 +7,7 @@ import { Button, Dialog, IconButton, Notice } from '../parts.tsx'
 import type { FoodValues, Problem, Profile } from '../types.ts'
 import { inWords } from '../words.ts'
 import AssistantToken from './AssistantToken.tsx'
-import { toSend } from './food.ts'
+import { missing, stillWrong, toSend, type FoodErrors } from './food.ts'
 import { AddressAndBudget, FoodFields } from './FoodFields.tsx'
 
 export type ProfileField = 'diet' | 'address' | 'budget'
@@ -37,14 +37,22 @@ export default function ProfilePanel({ field, onClose, ...rest }: Props) {
 function Panel({ profile, onClose, onSaved, onLogOut }: Omit<Props, 'field'>) {
   const saved: FoodValues = { ...profile, default_budget: profile.default_budget ?? '' }
   const [form, setForm] = useState(saved)
+  const [errors, setErrors] = useState<FoodErrors>({})
   const [problem, setProblem] = useState<Problem | null>(null)
   const [busy, setBusy] = useState(false)
-  const change = (changed: Partial<FoodValues>) => setForm({ ...form, ...changed })
+  const change = (changed: Partial<FoodValues>) => {
+    setForm({ ...form, ...changed })
+    setErrors(stillWrong(errors, changed))
+  }
   const moving = form.city !== profile.city
   const sameAddress = form.address !== '' && form.address === profile.address
 
-  async function save(event: FormEvent) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const found = missing(form)
+    setErrors(found)
+    const [first] = Object.keys(found)
+    if (first) return event.currentTarget.querySelector<HTMLElement>(`[name=${first}]`)?.focus()
     const body = toSend(form)
     if (JSON.stringify(body) === JSON.stringify(toSend(saved))) return onClose()
     setBusy(true)
@@ -72,6 +80,7 @@ function Panel({ profile, onClose, onSaved, onLogOut }: Omit<Props, 'field'>) {
       <form noValidate onSubmit={save}>
         <FoodFields
           value={form}
+          errors={errors}
           onChange={change}
           cityNote={
             moving
@@ -79,7 +88,7 @@ function Panel({ profile, onClose, onSaved, onLogOut }: Omit<Props, 'field'>) {
               : ''
           }
         />
-        <AddressAndBudget value={form} onChange={change} />
+        <AddressAndBudget value={form} errors={errors} onChange={change} />
         {/* Stays in view while you scroll through the fields. */}
         <div className="save">
           {problem && (

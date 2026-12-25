@@ -3,7 +3,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import COOKIE, Config, Db, RateLimit, UserId, request_token, set_cookie
@@ -17,7 +17,7 @@ router = APIRouter(prefix="/api")
 
 Email = Annotated[str, Field(pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$", max_length=254)]
 City = Annotated[str, Field(max_length=40)]
-Address = Annotated[str, Field(max_length=300)]
+Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
 
 class Credentials(BaseModel):
@@ -26,13 +26,13 @@ class Credentials(BaseModel):
 
 
 class NewProfile(BaseModel):
-    """What a new user is asked. Only what they eat and their city are required."""
+    """What a new user is asked. Only what they avoid may be left out."""
 
     diet: str
     city: City
     allergens: AllergenList = []
-    address: Address = ""
-    default_budget: Rupees | None = None
+    address: Address
+    default_budget: Rupees
 
 
 class Signup(Credentials, NewProfile):
@@ -40,6 +40,8 @@ class Signup(Credentials, NewProfile):
 
 
 class ProfileChanges(BaseModel):
+    """Only what is given changes. Nothing can be taken away with null."""
+
     diet: str | None = None
     city: City | None = None
     allergens: AllergenList | None = None
@@ -119,12 +121,7 @@ async def get_profile(user_id: UserId, sessions: Db) -> Profile:
 
 @router.patch("/profile")
 async def patch_profile(body: ProfileChanges, user_id: UserId, sessions: Db) -> Profile:
-    # Only default_budget may be cleared with null.
-    changes = {
-        key: value
-        for key, value in body.model_dump(exclude_unset=True).items()
-        if value is not None or key == "default_budget"
-    }
+    changes = body.model_dump(exclude_none=True)
     async with sessions() as session, session.begin():
         user = await session.get_one(User, user_id)
         await auth.update_profile(session, user, changes)

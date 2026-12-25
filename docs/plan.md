@@ -56,7 +56,7 @@ Database access is async throughout, using psycopg 3, so Genie calling `/mcp` in
 - **Labels:** dataset allergen and Jain tags are trusted. The order preview says they are the restaurant's labels.
 - **Open:** `is_open: false` is always blocked. Opening hours (India time) sit behind `ENFORCE_HOURS`, off while developing (the user, 2026-12-23).
 - **ETA:** longest prep time in the cart + straight-line distance at 20 km/h.
-- **Address:** defaults to the centre of the city's restaurants, editable in the profile.
+- **Address and budget:** both required when someone signs up on the web, editable in the profile (the user, 2026-12-25). Eval users come without an address, so theirs is the centre of the city's restaurants.
 - **Descriptions:** never returned by any tool.
 
 ## 4. MCP tools

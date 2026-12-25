@@ -7,7 +7,7 @@ import { Button, Logo, Notice } from '../parts.tsx'
 import type { FoodValues, LoginOptions, Problem, Profile } from '../types.ts'
 import { tidyAddress, whyBack } from './arrival.ts'
 import { Field, PasswordField } from './Field.tsx'
-import { toSend } from './food.ts'
+import { missing, stillWrong, toSend, type FoodErrors } from './food.ts'
 import { AddressAndBudget, FoodFields } from './FoodFields.tsx'
 import SocialButtons from './SocialButtons.tsx'
 import Wishes from './Wishes.tsx'
@@ -46,25 +46,22 @@ const EMPTY: Form = {
   address: '',
   default_budget: '',
 }
-type Errors = Partial<Record<'email' | 'password' | 'diet', string>>
+type Errors = FoodErrors & { email?: string; password?: string }
 
 const TAKEN = 'That email already has an account.'
 const EXPIRED = 'That took too long, so please log in again.'
 
 /** What we can tell without asking the server. In the order of the fields. */
-function check(view: View, { email, password, diet }: Form): Errors {
+function check(view: View, form: Form): Errors {
+  if (view === 'details') return missing(form)
+  const { email, password } = form
   const errors: Errors = {}
   const asksEmail = view === 'login' || view === 'create'
   if (asksEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
     errors.email = 'Enter an email address, like name@example.com.'
   }
   if (view === 'create' && password.length < 8) errors.password = 'Use at least 8 characters.'
-  if ((view === 'login' || view === 'connect') && !password) {
-    errors.password = 'Enter your password.'
-  }
-  if (view === 'details' && !diet) {
-    errors.diet = 'Choose what you eat first, so I only show food that suits you.'
-  }
+  if (view !== 'create' && !password) errors.password = 'Enter your password.'
   return errors
 }
 
@@ -85,7 +82,10 @@ export default function Start({ note, onSignedIn }: Props) {
   const [problem, setProblem] = useState<Problem | null>(null)
   const [busy, setBusy] = useState(false)
   const [why, setWhy] = useState(() => note || whyBack())
-  const change = (changed: Partial<Form>) => setForm({ ...form, ...changed })
+  const change = (changed: Partial<Form>) => {
+    setForm({ ...form, ...changed })
+    setErrors(stillWrong(errors, changed))
+  }
   const pending = options?.pending ?? null
 
   useEffect(() => {
@@ -229,8 +229,8 @@ export default function Start({ note, onSignedIn }: Props) {
                   {pending && <NewWith {...pending} />}
                   One last step. You can change all of this later in your profile.
                 </p>
-                <FoodFields title={h2} value={form} dietError={errors.diet} onChange={change} />
-                <AddressAndBudget value={form} onChange={change} />
+                <FoodFields title={h2} value={form} errors={errors} onChange={change} />
+                <AddressAndBudget value={form} errors={errors} onChange={change} />
               </>
             )}
             {problem && (
@@ -253,9 +253,6 @@ export default function Start({ note, onSignedIn }: Props) {
             </div>
           </form>
         )}
-        <a className="credits" href="/dishes/CREDITS.md" target="_blank">
-          Photo credits
-        </a>
       </div>
       <Wishes page={page} />
     </main>
