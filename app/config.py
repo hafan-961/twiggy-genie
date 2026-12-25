@@ -27,6 +27,13 @@ class Settings(BaseSettings):
     enforce_hours: bool = False  # off while developing
     token_ttl_days: int = 30
     order_step_seconds: int = Field(60, gt=0)
+    # Logging in with Google, Facebook or X. One without both its keys is off, and not shown.
+    google_client_id: str = ""
+    google_client_secret: SecretStr | None = None
+    facebook_client_id: str = ""
+    facebook_client_secret: SecretStr | None = None
+    x_client_id: str = ""
+    x_client_secret: SecretStr | None = None
     # Genie, the chat agent, needs at least one of these. Without any, everything else works.
     gemini_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
@@ -44,6 +51,12 @@ class Settings(BaseSettings):
         "gemini:gemini-4-helium,"
         "openrouter:openrouter/free"
     )
+
+    def login_keys(self, provider: str) -> tuple[str, str] | None:
+        """The client id and secret for "google", "facebook" or "x"."""
+        client_id = getattr(self, f"{provider}_client_id")
+        secret = getattr(self, f"{provider}_client_secret")
+        return (client_id, secret.get_secret_value()) if client_id and secret else None
 
     @field_validator("database_url")
     @classmethod

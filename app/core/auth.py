@@ -1,4 +1,4 @@
-"""Users and bearer tokens. Only a hash of each token is stored."""
+"""Users, how they log in, and bearer tokens. Only a hash of each token is stored."""
 
 import asyncio
 import hashlib
@@ -12,10 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import catalog, geo, rules
 from app.core.errors import AppError
-from app.db.models import Cart, Token, User
+from app.core.providers import PROVIDERS, Person
+from app.db.models import Cart, PendingLogin, SocialLogin, Token, User
 
 _hasher = PasswordHasher()
 _DUMMY_HASH = _hasher.hash(secrets.token_urlsafe(16))
+PENDING_MINUTES = 30  # to fill in the profile after logging in with Google, Facebook or X
 
 
 def hash_token(token: str) -> str:
@@ -48,6 +50,7 @@ async def create_user(
     diet: str,
     city: str,
     allergens: list[str] | None = None,
+    address: str = "",
     default_budget: int | None = None,
 ) -> User:
     city = geo.canonical_city(city)
@@ -56,6 +59,7 @@ async def create_user(
         diet=rules.normalize_diet(diet),
         allergens=allergens or [],
         city=city,
+        address=address,
         lat=lat,
         lng=lng,
         default_budget=default_budget,
@@ -69,9 +73,13 @@ async def delete_token(session: AsyncSession, token: str) -> None:
     await session.execute(delete(Token).where(Token.token_hash == hash_token(token)))
 
 
+async def _email_has_account(session: AsyncSession, email: str) -> bool:
+    return await session.scalar(select(User.id).where(User.email == email)) is not None
+
+
 async def signup(session: AsyncSession, email: str, password: str, **profile) -> User:
     email = email.strip().lower()
-    if await session.scalar(select(User.id).where(User.email == email)):
+    if await _email_has_account(session, email):
         raise AppError("EMAIL_TAKEN", "That email already has an account. Log in instead.")
     user = await create_user(session, **profile)
     user.email = email
@@ -90,11 +98,116 @@ def _password_matches(password_hash: str, password: str) -> bool:
 
 async def authenticate(session: AsyncSession, email: str, password: str) -> User:
     user = await session.scalar(select(User).where(User.email == email.strip().lower()))
-    # Hash even for unknown emails, so timing doesn't reveal who has an account.
-    stored = user.password_hash if user else _DUMMY_HASH
-    matches = await asyncio.to_thread(_password_matches, stored, password)
-    if user is None or not matches:
+    # Hash even for unknown emails, and for accounts without a password, so timing doesn't reveal
+    # who has an account.
+    stored = user.password_hash if user else None
+    matches = await asyncio.to_thread(_password_matches, stored or _DUMMY_HASH, password)
+    if user is None or stored is None or not matches:
         raise AppError("BAD_LOGIN", "Wrong email or password.")
+    return user
+
+
+# --- Google, Facebook and X. What counts is the provider's id for someone, not their email. ---
+
+
+async def user_id_for_social_login(
+    session: AsyncSession, provider: str, subject: str
+) -> int | None:
+    return await session.scalar(
+        select(SocialLogin.user_id).where(
+            SocialLogin.provider == provider, SocialLogin.subject == subject
+        )
+    )
+
+
+async def providers_of(session: AsyncSession, user_id: int) -> list[str]:
+    found = await session.scalars(
+        select(SocialLogin.provider).where(SocialLogin.user_id == user_id)
+    )
+    return sorted(found)
+
+
+async def begin_signup(session: AsyncSession, provider: str, person: Person) -> str:
+    """Remember who the provider says this is, and return the token to go on with.
+
+    An account that already has this email is never opened just like that: nobody here checks
+    emails, so a stranger may have made it with this address. `connect` asks for its password."""
+    if person.email:
+        user = await session.scalar(select(User).where(User.email == person.email))
+        if user and user.password_hash is None:
+            other = (await providers_of(session, user.id))[0]
+            raise AppError(
+                f"USE_{other.upper()}",
+                f"That email already has an account. Continue with {PROVIDERS[other].name}.",
+            )
+    now = datetime.now(UTC)
+    await session.execute(delete(PendingLogin).where(PendingLogin.expires_at < now))
+    token = secrets.token_urlsafe(32)
+    session.add(
+        PendingLogin(
+            token_hash=hash_token(token),
+            provider=provider,
+            subject=person.subject,
+            email=person.email,
+            expires_at=now + timedelta(minutes=PENDING_MINUTES),
+        )
+    )
+    return token
+
+
+async def pending_login(session: AsyncSession, token: str) -> tuple[PendingLogin, bool] | None:
+    """Who is signing up, and whether their email already has an account here."""
+    pending = await session.get(PendingLogin, hash_token(token))
+    if pending is None or pending.expires_at <= datetime.now(UTC):
+        return None
+    known = pending.email is not None and await _email_has_account(session, pending.email)
+    return pending, known
+
+
+async def forget_pending(session: AsyncSession, token: str) -> None:
+    await session.execute(delete(PendingLogin).where(PendingLogin.token_hash == hash_token(token)))
+
+
+async def _take_pending(session: AsyncSession, token: str | None) -> tuple[str, Person]:
+    """Use it up. If a later step fails, the rollback brings it back for another try."""
+    taken = await session.execute(
+        delete(PendingLogin)
+        .where(
+            PendingLogin.token_hash == hash_token(token or ""),
+            PendingLogin.expires_at > datetime.now(UTC),
+        )
+        .returning(PendingLogin.provider, PendingLogin.subject, PendingLogin.email)
+    )
+    row = taken.one_or_none()
+    # The second case: they finished signing up in another tab.
+    if row is None or await user_id_for_social_login(session, row.provider, row.subject):
+        names = [site.name for site in PROVIDERS.values()]
+        raise AppError(
+            "SIGNUP_EXPIRED",
+            f"That took too long. Continue with {', '.join(names[:-1])} or {names[-1]} again.",
+        )
+    return row.provider, Person(row.subject, row.email)
+
+
+async def finish_signup(session: AsyncSession, token: str | None, **profile) -> User:
+    """Create the user, now that we know what they eat. If their email already has an account that
+    they can't or won't open, this one goes without: the provider's id is enough to log in."""
+    provider, person = await _take_pending(session, token)
+    user = await create_user(session, **profile)
+    if person.email and not await _email_has_account(session, person.email):
+        user.email = person.email
+    session.add(SocialLogin(provider=provider, subject=person.subject, user_id=user.id))
+    await session.flush()
+    return user
+
+
+async def connect(session: AsyncSession, token: str | None, password: str) -> User:
+    """Let Google, Facebook or X log someone in to the account that has the same email, once they
+    have shown with its password that it is theirs."""
+    provider, person = await _take_pending(session, token)
+    user = await authenticate(session, person.email or "", password)
+    session.add(SocialLogin(provider=provider, subject=person.subject, user_id=user.id))
+    await session.flush()
     return user
 
 

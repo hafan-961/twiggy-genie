@@ -17,6 +17,7 @@ from app.db.models import Cart
 from app.db.seed import seed
 from app.db.session import create_engine_and_sessions
 from app.main import create_app
+from tests import fake_providers
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://twiggy@127.0.0.1:5433/twiggy_test"
@@ -53,16 +54,21 @@ async def session(sessions):
         yield db
 
 
-@pytest_asyncio.fixture(scope="session")
-async def server_url(sessions):
-    """The real app on a real port."""
+@pytest.fixture(scope="session")
+def app(sessions):
     settings = Settings(
         enforce_hours=False,  # or the tests would depend on the time of day
         _env_file=None,
         database_url=TEST_DATABASE_URL,
         public_url="https://twiggy.example.com",
+        **fake_providers.KEYS,
     )
-    app = create_app(settings)
+    return create_app(settings, login_transport=fake_providers.TRANSPORT)
+
+
+@pytest_asyncio.fixture(scope="session")
+async def server_url(app):
+    """The real app on a real port."""
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
     task = asyncio.create_task(server.serve())
     while not server.started:

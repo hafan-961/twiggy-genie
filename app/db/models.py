@@ -28,8 +28,9 @@ class User(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str | None] = mapped_column(unique=True)  # empty for eval users
-    password_hash: Mapped[str | None]
+    # Empty for eval users, and if Facebook or X didn't give one.
+    email: Mapped[str | None] = mapped_column(unique=True)
+    password_hash: Mapped[str | None]  # empty if they log in with Google, Facebook or X
     diet: Mapped[str]
     allergens: Mapped[list[str]] = mapped_column(server_default=sql("'{}'"))
     city: Mapped[str]
@@ -45,6 +46,30 @@ class Token(Base):
 
     token_hash: Mapped[str] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime]
+
+
+class SocialLogin(Base):
+    """A Google, Facebook or X account that logs a user in."""
+
+    __tablename__ = "social_logins"
+
+    provider: Mapped[str] = mapped_column(primary_key=True)
+    # The provider's own id for them. Never the email: that can change hands.
+    subject: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+
+
+class PendingLogin(Base):
+    """Someone new, whom Google, Facebook or X vouched for. They become a user once they have said
+    what they eat: a guess could offer them the wrong food."""
+
+    __tablename__ = "pending_logins"
+
+    token_hash: Mapped[str] = mapped_column(primary_key=True)
+    provider: Mapped[str]
+    subject: Mapped[str]
+    email: Mapped[str | None]
     expires_at: Mapped[datetime]
 
 

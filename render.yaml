@@ -26,5 +26,18 @@ services:
         sync: false # optional backup for Genie
       - key: OPENROUTER_API_KEY
         sync: false # optional backup for Genie
+      # Logging in with Google, Facebook or X. One without both its keys isn't shown.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: FACEBOOK_CLIENT_ID
+        sync: false
+      - key: FACEBOOK_CLIENT_SECRET
+        sync: false
+      - key: X_CLIENT_ID
+        sync: false
+      - key: X_CLIENT_SECRET
+        sync: false
       - key: PYTHON_VERSION
         value: 3.13.2
