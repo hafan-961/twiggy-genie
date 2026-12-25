@@ -1,5 +1,6 @@
 """What code can tell from a message's words, without asking a model."""
 
+import difflib
 import re
 
 from app.core import rules
@@ -196,6 +197,29 @@ def looks_elsewhere(message: str) -> bool:
     return asks_for_restaurants(message) or bool(
         words & _ELSEWHERE and not words & {"they", "their"}
     )
+
+
+def says_instead(message: str) -> bool:
+    """ "My usual instead", or "swap it for my usual": not next to what is in the cart."""
+    words = r"\b(?:instead|replace|swap)\b|(?:ki jagah|ke badle)\b|की जगह|के बदले"
+    return bool(re.search(words, message.lower()))
+
+
+def mentions(text: str, dish: str) -> bool:
+    """Whether a text has a word of the dish, however it is spelled. We have the names of dishes in
+    English, so with Hindi letters we can't tell, and assume that it does."""
+    if re.search(r"[\u0900-\u0963]", text):
+        return True
+    said = re.findall(r"[a-z0-9]+", text.lower())
+    words = dish.lower().split()
+    return any(difflib.get_close_matches(word, said, n=1, cutoff=0.75) for word in words)
+
+
+def leaves_open(message: str) -> bool:
+    """ "A dosa or an idli", or "an idli if there's no dosa": they don't want all of them."""
+    words = r"\b(?:or|either|whichever|if|else|otherwise|ya|agar|warna)\b"
+    hindi = r"(?<!\S)(?:या|अगर|वरना)(?!\S)"  # whole words: "क्या" is another one
+    return bool(re.search(f"{words}|{hindi}", message.lower()))
 
 
 def _without_lifted_limits(message: str) -> str:

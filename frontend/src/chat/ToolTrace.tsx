@@ -27,7 +27,6 @@ function wordsFor({ name, args }: ToolEvent) {
 const ANSWERS = new Set([
   'NOT_FOUND',
   'OVER_MAX_TOTAL',
-  'DIFFERENT_RESTAURANT',
   'ALLERGEN_BLOCKED',
   'DIET_BLOCKED',
   'RESTAURANT_CLOSED',

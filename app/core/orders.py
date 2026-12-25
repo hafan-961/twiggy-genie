@@ -7,7 +7,7 @@ import secrets
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rules, simulator
@@ -25,7 +25,7 @@ from app.core.cart import (
 from app.core.catalog import diner_for
 from app.core.errors import AppError
 from app.core.schemas import OrderLine, OrderView, Preview, StatusChange
-from app.db.models import Cart, Confirmation, Order, OrderItem, Restaurant, User
+from app.db.models import Cart, Confirmation, Dish, Order, OrderItem, Restaurant, User
 from app.db.session import Sessions, read_only
 
 CONFIRMATION_TTL = timedelta(minutes=10)
@@ -37,7 +37,6 @@ def _snapshot_hash(user: User, cart: Cart, rows: list[Row]) -> str:
     """Everything the user saw and agreed to. If any of it changes, preview again."""
     snapshot = {
         "items": [(dish.id, item.quantity, dish.price) for item, dish, _ in rows],
-        "restaurant": cart.restaurant_id,
         "address": [delivery_address(user), user.lat, user.lng],
         "diet": user.diet,
         "allergens": sorted({*user.allergens, *cart.extra_allergens}),
@@ -82,8 +81,6 @@ async def preview_order(
         return Preview(
             confirmation_id=confirmation.id,
             expires_at=confirmation.expires_at,
-            restaurant_id=rows[0][2].id,
-            restaurant_name=rows[0][2].name,
             items=cart_lines(rows),
             total=total,
             address=delivery_address(user),
@@ -161,7 +158,6 @@ async def place_order(
         confirmation.used_at = datetime.now(UTC)
         order = Order(
             user_id=user_id,
-            restaurant_id=cart.restaurant_id,
             total=total,
             address=delivery_address(user),
             eta_minutes=cart_eta(user, rows),
@@ -185,12 +181,20 @@ async def place_order(
         return await _order_view(session, order, step_seconds)
 
 
+def _ordered(order_ids: list[int]) -> Select[tuple[OrderItem, Restaurant]]:
+    """The dishes of these orders, each with the restaurant it is from."""
+    return (
+        select(OrderItem, Restaurant)
+        .join(Dish, Dish.id == OrderItem.dish_id)
+        .join(Restaurant, Restaurant.id == Dish.restaurant_id)
+        .where(OrderItem.order_id.in_(order_ids))
+        .order_by(OrderItem.dish_id)
+    )
+
+
 async def _order_view(session: AsyncSession, order: Order, step_seconds: int) -> OrderView:
     now = datetime.now(UTC)
-    restaurant = await session.get_one(Restaurant, order.restaurant_id)
-    items = await session.scalars(
-        select(OrderItem).where(OrderItem.order_id == order.id).order_by(OrderItem.dish_id)
-    )
+    items = await session.execute(_ordered([order.id]))
     reached = simulator.timeline(order.placed_at, order.cancelled_at, now, step_seconds)
     status = reached[-1][0]
     note = (
@@ -201,11 +205,16 @@ async def _order_view(session: AsyncSession, order: Order, step_seconds: int) ->
     return OrderView(
         order_id=order.id,
         status=status,
-        restaurant_id=restaurant.id,
-        restaurant_name=restaurant.name,
         items=[
-            OrderLine(dish_id=i.dish_id, name=i.name, quantity=i.quantity, price=i.price)
-            for i in items
+            OrderLine(
+                dish_id=item.dish_id,
+                name=item.name,
+                restaurant_id=restaurant.id,
+                restaurant_name=restaurant.name,
+                quantity=item.quantity,
+                price=item.price,
+            )
+            for item, restaurant in items
         ],
         total=order.total,
         address=order.address,
@@ -239,12 +248,15 @@ async def _own_order(
 
 
 async def _usual_order(session: AsyncSession, user_id: int, query: str | None) -> Order:
-    """From the restaurant they order from most, the dishes they have there most. The latest wins
-    a tie. `query` is a restaurant or a dish it must include."""
+    """From the restaurant they order from most, the dishes they have most. The latest wins a tie.
+    `query` is a restaurant or a dish it must include."""
     user = await session.get_one(User, user_id)
-    recent = await session.execute(
-        select(Order, Restaurant.name)
-        .join(Restaurant, Restaurant.id == Order.restaurant_id)
+    recent = await session.scalars(
+        select(Order)
+        .distinct()  # there is a row for each of its dishes
+        .join(OrderItem, OrderItem.order_id == Order.id)
+        .join(Dish, Dish.id == OrderItem.dish_id)
+        .join(Restaurant, Restaurant.id == Dish.restaurant_id)
         .where(
             Order.user_id == user_id,
             Order.cancelled_at.is_(None),
@@ -253,28 +265,28 @@ async def _usual_order(session: AsyncSession, user_id: int, query: str | None) -
         .order_by(Order.id.desc())
         .limit(RECENT_ORDERS)
     )
-    restaurants = {order: name for order, name in recent}
-    items: dict[int, list[OrderItem]] = defaultdict(list)
-    for item in await session.scalars(
-        select(OrderItem).where(OrderItem.order_id.in_([order.id for order in restaurants]))
-    ):
-        items[item.order_id].append(item)
+    recent = {order.id: order for order in recent}
+    names, places, dishes = defaultdict(str), defaultdict(set), defaultdict(frozenset)
+    for item, restaurant in await session.execute(_ordered(list(recent))):
+        names[item.order_id] += f" {restaurant.name} {item.name}".lower()
+        places[item.order_id].add(restaurant.id)
+        dishes[item.order_id] |= {(item.dish_id, item.quantity)}
 
     # Without a last "s", so that "dosas" and "Meghana's" match as well.
     words = [word.rstrip("s") for word in re.findall(r"\w+", (query or "").lower())]
-    orders = []
-    for order, restaurant in restaurants.items():
-        names = " ".join([restaurant, *(item.name for item in items[order.id])]).lower()
-        if all(word in names for word in words):
-            orders.append(order)
+    orders = [order_id for order_id in recent if all(word in names[order_id] for word in words)]
     if not orders:
         never = "You haven't placed an order yet."
         raise AppError("NOT_FOUND", "You haven't ordered that before." if query else never)
 
-    visits = Counter(order.restaurant_id for order in orders)
-    dishes = {o.id: frozenset((i.dish_id, i.quantity) for i in items[o.id]) for o in orders}
-    times = Counter(dishes.values())
-    return max(orders, key=lambda o: (visits[o.restaurant_id], times[dishes[o.id]], o.id))
+    visits = Counter(place for order_id in orders for place in places[order_id])
+    times = Counter(dishes[order_id] for order_id in orders)
+
+    def how_usual(order_id: int) -> tuple[int, int, int]:
+        favourite = max(visits[place] for place in places[order_id])
+        return favourite, times[dishes[order_id]], order_id
+
+    return recent[max(orders, key=how_usual)]
 
 
 async def track_order(

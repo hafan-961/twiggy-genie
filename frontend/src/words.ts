@@ -35,6 +35,17 @@ export const isLabelled = (allergen: string) => LABELLED.split(' ').includes(all
 export const count = (number: number, one: string, more: string) =>
   `${number} ${number === 1 ? one : more}`
 
+type From = { restaurant_name: string }
+
+/** The restaurants of an order, each once. */
+export const placesOf = (items: From[]) => [...new Set(items.map((item) => item.restaurant_name))]
+
+/** "From Chaat Hub 1". If there are more, each dish says which one it is from. */
+export function fromWhere(items: From[]) {
+  const places = placesOf(items)
+  return `From ${places.length > 1 ? `${places.length} restaurants` : places[0]}`
+}
+
 /** "Butter Chicken (Special)": the dish, and which one of it. A "Veg Thali (Coastal)" is a dish of
  * its own. */
 export function dishName(name: string): { dish: string; size: string } {
@@ -63,7 +74,7 @@ export const STEPS: { status: Status; name: string; title: string }[] = [
 export const orderTitle = (status: Status) =>
   STEPS.find((step) => step.status === status)?.title ?? 'Cancelled'
 
-/** A new step, as the chat tells it. */
+/** A new step, as the chat tells it. `restaurant`: or restaurants, "Chaat Hub 1 and Spice Point 50". */
 export function news(status: Status, restaurant: string, id: number) {
   return {
     PLACED: `Order ${id} is placed.`,

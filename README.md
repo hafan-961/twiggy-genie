@@ -107,7 +107,7 @@ npx @modelcontextprotocol/inspector --cli http://localhost:8010/mcp --transport 
 |---|---|
 | `search_restaurants` | Restaurants and dishes in your city, filtered by cuisine, price, rating, ETA, spice. If nothing matches, it says why and lists the closest dishes you can have |
 | `get_menu` | One restaurant's menu |
-| `add_to_cart` | Add, set, remove (`mode=set`, `quantity=0`) or swap (`replace_dish_id`) |
+| `add_to_cart` | Add, set, remove (`mode=set`, `quantity=0`) or swap (`replace_dish_id`). Dishes can come from several restaurants |
 | `view_cart` | Items, total and the limits that apply to you |
 | `preview_order` | Checks the cart and returns a confirmation id, valid 10 minutes |
 | `place_order` | Needs that id |
@@ -146,6 +146,8 @@ The model reads each message and picks dishes. Code (a LangGraph graph in
 - The model is never given `preview_order`, `place_order` or `cancel_order`.
 - Only a clear "yes" to the preview just shown places an order. Over budget or over Rs 2,000 needs
   a second "yes".
+- One order can have dishes from several restaurants: "a masala dosa and a gulab jamun" gets one
+  preview, one total and one "yes".
 - Allergies, price limits and a request for vegetarian or Jain food typed in chat are applied by
   code to every search and dish added. Code also spots plainly stated allergies and price limits
   itself, in case the model misses them.
@@ -174,12 +176,13 @@ With the server running:
 uv run python -m evals.run --url http://localhost:8010   # about 10 minutes on a free Gemini key
 ```
 
-This plays the 40 sample intents, and 20 conversations of our own, as new users. A case passes if the
+This plays the 40 sample intents, and 23 conversations of our own, as new users. A case passes if the
 cart, the orders and the reply are right after every message, and no allergy, diet, budget or
 confirmation rule was broken. It checks against the dataset, not with the app's own rules, so a bug
 in those can't hide itself.
 
-The last full run, on 2026-12-23, was before seven of our own conversations were added:
+The last full run, on 2026-12-23, was before ten of our own conversations were added, and before one
+order could have dishes from several restaurants:
 
 | | Sample intents | Our own cases |
 |---|---|---|
@@ -196,8 +199,10 @@ The last full run, on 2026-12-23, was before seven of our own conversations were
 - Both failed cases led to fixes and pass now (one also had to be worded more clearly), but the full
   set hasn't been run again since.
 - The first full run passed 36 of 40, with a median reply of 5.1 s and a slowest of 21.2 s.
-- The new ones passed when we ran them on their own: three in Hinglish, one that asks for "my usual",
-  and three taken from a chat that a person found vague.
+- The ten new ones: three in Hinglish, one that asks for "my usual", one order from two restaurants, and
+  five from chats in which a person found Genie vague or wrong.
+- On 2026-12-25 we ran all 23 of our own and one of each of the 13 different sample requests: 35 of 36
+  passed. After "what do you recommend?" Genie added one dish instead of showing a few to choose from.
 - We also played 10 of the cases with Google switched off, so that Groq answered alone: 8 passed. One
   changed the cart on a price question, which code now prevents. One took an extra question.
 - Reply times include waiting for Google's free service. The cost is at its paid prices, for the
@@ -236,7 +241,8 @@ uv run ruff check .
   server, Genie, the web app and tests.
 - Claude Code (Claude Opus 5.6): trying Genie on the real model and fixing what that showed, the
   evals, live order tracking, faster replies, backup models, Hinglish, voice, "my usual", the
-  redesign of the web app, the login page, login with Google, Facebook and X, and ARCHITECTURE.md.
+  redesign of the web app, the login page, login with Google, Facebook and X, orders from several
+  restaurants, and ARCHITECTURE.md.
 - Genie itself runs on Google's `gemini-3.1-flash-lite`. Its backups are OpenAI's `gpt-oss-120b` and
   `gpt-oss-20b`, running on Groq, and Google's `gemini-3.5-flash-lite`, `gemini-3-flash-preview` and
   `gemini-4-helium`.

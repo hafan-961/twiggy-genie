@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, chat, problemOf } from './api.ts'
 import type { ChatEvent, GenieMessage, Message, Order, Part, Waiting } from './types.ts'
 import { speak, stopSpeaking } from './voice.ts'
-import { pretty } from './words.ts'
+import { inWords, placesOf, pretty } from './words.ts'
 
 type State = {
   messages: Message[]
@@ -275,7 +275,12 @@ export function useChat({ user, onCart, onOrder, onDone }: Options): ChatControl
         ? [...s.messages.slice(0, -1), { ...last, steps: [...last.steps, ...steps] }]
         : [
             ...s.messages,
-            { role: 'order', id: order.order_id, restaurant: order.restaurant_name, steps },
+            {
+              role: 'order',
+              id: order.order_id,
+              restaurant: inWords(placesOf(order.items), 'and'),
+              steps,
+            },
           ]
       return { ...s, told, messages }
     })

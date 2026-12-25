@@ -109,9 +109,6 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
         replace_dish_id: Annotated[
             DishId | None, Field(description="Swap this cart dish for dish_id in one step")
         ] = None,
-        replace_cart: Annotated[
-            bool, Field(description="Empty a cart from another restaurant first. Ask the user.")
-        ] = False,
         exclude_allergens: Annotated[
             AllergenList | None,
             Field(description="Allergies the user mentioned. They stay on the cart."),
@@ -120,14 +117,13 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
             Rupees | None, Field(description="The user's limit for this order, e.g. 'under 300'")
         ] = None,
     ) -> CartView:
-        """Add, change, swap or remove a dish. One restaurant per cart. Dishes that break your
-        diet or allergies are refused."""
+        """Add, change, swap or remove a dish. One order can have dishes from several restaurants.
+        Dishes that break your diet or allergies are refused."""
         change = CartChange(
             dish_id=dish_id,
             quantity=quantity,
             mode=mode,
             replace_dish_id=replace_dish_id,
-            replace_cart=replace_cart,
             exclude_allergens=exclude_allergens or [],
             max_total=max_total,
         )

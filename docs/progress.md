@@ -4,6 +4,32 @@ Where the build stands. The plan is in [plan.md](plan.md). Update this file afte
 
 Last updated: 2026-12-25.
 
+## One order, several restaurants (2026-12-25)
+
+- **What the user decided:** the rule "one restaurant per cart" goes. The brief never asked for it. "Only your own
+  city" and all other rules stay. [plan.md](plan.md) is changed.
+- **Now:** a cart can hold dishes from any restaurants, and they are one order: one preview, one yes, one total. So the
+  budget and ₹2,000 checks count everything. The slowest dish sets the time.
+- **API and MCP tools:** `replace_cart` and `DIFFERENT_RESTAURANT` are gone. `restaurant_id` and `restaurant_name` are
+  on each dish of a cart, preview or order, no longer on the whole.
+- **Genie** never asks to empty the cart. It searches everywhere and lists the restaurants already in the cart first.
+  "My usual" goes next to what is in the cart, "my usual instead" replaces it. If the model leaves out one of several
+  dishes, `_forgotten` in graph.py makes it add that one or say why not (failures.md, 22).
+- **Web app:** with more than one restaurant the bill says "From 2 restaurants" and each dish names its own. The pop-up
+  "One order, one restaurant" is gone. "More from …" below the cart is about the dish added last.
+- **Migration** `dda62e45a2f2` drops `restaurant_id` from `carts` and `orders`. No information is lost, because each dish
+  knows its restaurant. Applied to the local database, not to Neon (`render.yaml` does that on deploy). This code
+  doesn't run without it.
+- **Checked** on databases of its own: 572 tests passed, and the one known failure below. The migration there, back and
+  there again, with old orders and carts. Chats begun with the old code go on with the new one. In Chrome at 1280 and
+  390 px: orders from one, two and three restaurants, the limit pop-up, the second yes and the live status.
+- **Evals** on the real models: all 23 of our own cases and one of each of the 13 different sample requests. 35 of 36
+  passed. The full set has not been run again.
+- **Found, not fixed** (both are older than this work):
+  - "What do you recommend?" should show a few dishes (eval case `recommend`), but mostly puts one in the cart. The model
+    says that this message narrows the choice.
+  - "Do you have a masala dosa and a pizza?" lists only dosas: `menu` in graph.py looks for the first dish only.
+
 ## The bill, and a name (2026-12-25)
 
 - **What the user chose:** idea 1, "the bill", of the three for the empty right side on the
@@ -70,8 +96,7 @@ Last updated: 2026-12-25.
   and still in the profile, because many of the photos may only be used with a credit.
 - **Not fixed:** `index.html` is sent without `Cache-Control`, so a browser can keep showing the old page
   after a new build or deploy, until it is reloaded.
-- **Needs the user:** the two Google keys in Render before going online. The server on 8010 runs older code
-  than the page it serves now: restart it.
+- **Needs the user:** the two Google keys in Render before going online.
 - **Still waiting for the user's answer:** "There's no dessert at any open restaurant in Hyderabad" sounds as
   if others were closed for the night. No restaurant in Hyderabad has dessert at all. Reword it in
   `_why_nothing` (catalog.py)?
@@ -129,8 +154,8 @@ Last updated: 2026-12-25.
 ## First: run the evals again
 
 The numbers in the README and in [results.md](../evals/results.md) are from 2026-12-23, 14:25. Much
-has changed since (failures.md 15 to 19, Hinglish, "my usual", more backup models), and was checked
-only on the cases it touches. Google's free requests for that day were used up by about 4:40 pm. When
+has changed since (failures.md 15 to 22, Hinglish, "my usual", more backup models, orders from several
+restaurants), and was checked only on the cases it touches. Google's free requests for that day were used up by about 4:40 pm. When
 they are back (1:30 pm India time), run `uv run python -m evals.run` and update the README's table.
 
 ## Photos, restaurant list, bill lines, suggestions (2026-12-23 and 24, committed)
@@ -174,7 +199,7 @@ The user approved the plan and the mock-up, then asked for it to be built.
   ([useRoute.ts](../frontend/src/useRoute.ts)), so there is no new library.
 - **No holes:** [rows.ts](../frontend/src/food/rows.ts) stretches the cards so that every row is full,
   for any number of dishes.
-- **Cart:** closed until something is in it. Below it, more from the same restaurant. "Nothing is
+- **Cart:** closed until something is in it. Below it, more from the restaurant of the last dish. "Nothing is
   ordered until you say yes" stays in sight on the start page, in the cart and in the review.
 - **Server:** `GET /api/dishes` (`dishes` in catalog.py) lists what someone can have now, with the same
   diet, allergen and closed rules as search. It only reads. The 8 MCP tools are unchanged.

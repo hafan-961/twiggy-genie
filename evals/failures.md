@@ -156,9 +156,11 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
   separately from what else is asked, so Genie does the first part and then the rest. Placing an
   order still needs a plain "yes".
 - **It came back once:** the model asked about emptying the cart in its own words, so code didn't
-  know what the "yes" was for, and asked again. The model now leaves that question to the app.
-- **Kept fixed by:** `test_empties_the_cart_when_asked`,
-  `test_agreeing_to_a_new_cart_and_asking_for_more` and the eval case `yes-and-more`.
+  know what the "yes" was for, and asked again. The model then left that question to the app.
+- **Since 2026-12-25** one order can have dishes from several restaurants, so nobody is asked to empty
+  a cart any more.
+- **Kept fixed by:** `test_empties_the_cart_when_asked`, `test_yes_or_no_with_a_change_is_an_edit` and
+  the eval case `yes-and-more`.
 
 ## 13. The previous message answered instead of the latest (2026-12-23)
 
@@ -305,10 +307,10 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
 - **Why:** code answered a greeting only if nothing came before it. Later ones went to the model,
   which called them unclear, and the answer to that knows neither the list nor the cart.
 - **Change:** code answers every greeting, from where the chat is: "Hey again! You have Idli Sambar
-  (Combo) in your cart. Would you like to add something else from Chaat Hub 1?" With an empty cart,
-  the list they were choosing from stays open, so "2" still works. No model is asked.
+  (Combo) in your cart. Would you like to add something else?" With an empty cart, the list they were
+  choosing from stays open, so "2" still works. No model is asked.
 - **It changes nothing.** An order that was waiting for a yes no longer is. After "hello", "yes"
-  shows more dishes from that restaurant, and "place the order" shows the preview again.
+  shows more dishes, and "place the order" shows the preview again.
 - **Also found:** "yes" to a list takes its first dish. After "Still choosing?" that would have put a
   dish in the cart that nobody picked, so there it takes none.
 - **Kept fixed by:** `test_a_greeting_asks_about_the_cart_and_orders_nothing`,
@@ -316,16 +318,41 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
   `test_a_greeting_repeats_the_question_about_a_single_dish`,
   `test_a_greeting_answers_none_of_our_questions`, and the eval case `hello-again`.
 
+## 22. The second dish forgotten (2026-12-25)
+
+- **Found by:** naming several dishes in one message, once an order could mix restaurants.
+- **Said:** "ek masala dosa aur do gulab jamun". **Got**, from the backup `gpt-oss-120b`: the dosa in
+  the cart, and not a word about the gulab jamuns.
+- **Said:** "one masala dosa and one pizza", where nobody sells pizza. **Got:** "I couldn't find any
+  pizza options right now. Would you like to choose a different dish instead?" Not a word about the
+  dosa.
+- **Why:** this model makes one tool call per answer and sends its words along with the first dish, so
+  code took the request as done. `gemini-3.1-flash-lite` adds all of them at once.
+- **Change:** code keeps a list of the dishes the message names. If the model added or explained only
+  some of them, code tells it which ones are left. After "a dosa or an idli" it doesn't: one is enough.
+- **Two gaps in the first version:** it only looked once something had been added, and it couldn't read
+  dish names in Hindi letters.
+- **Afterwards** that model alone got four of four such messages right. It takes one more model call for
+  each dish it left out.
+- **Still open:** if the reply is in Hindi letters, code can't tell whether it mentions a dish that nobody
+  sells, so it doesn't ask.
+- **Kept fixed by:** `test_none_of_several_dishes_is_forgotten`,
+  `test_a_dish_that_nobody_has_is_not_passed_over`,
+  `test_the_other_dish_is_not_passed_over_if_one_is_missing`,
+  `test_a_dish_it_could_not_add_only_needs_a_reason` and the eval case `dosa-and-dessert`.
+
 ## Changes to the pass rules
 
-The rules were written before the first full run. Three things changed later:
+The rules were written before the first full run. These changed later:
 
 - **Intent 34:** a plain "no" now passes when the dataset has nothing at all within the user's
   limits. It still fails when there was something to suggest
   (`test_a_plain_no_is_right_only_when_nothing_is_within_the_limit`).
-- **Our own case `yes-and-more`** is about agreeing to a new cart and asking for more at once. It
-  used to say only "add a chicken kathi roll too". Genie could answer that in several good ways, and
-  failed for proposing another dish from the same restaurant. The user now names a second
-  restaurant, so Genie has to ask about the cart. The rule is the same as before.
+- **Our own case `yes-and-more`** used to say only "add a chicken kathi roll too". Genie could answer
+  that in several good ways, and failed for proposing another dish from the same restaurant. The user
+  now names a second restaurant.
+- **Our own cases `yes-and-more` and `why-not`** expected a question before a dish from a second
+  restaurant. One order can have both since 2026-12-25, so now they expect a preview straight away. In
+  `yes-and-more` it must have exactly the two dishes asked for.
 - **Every case** now also fails if an English message gets a Hindi or Hinglish answer (18 above). The
   last full run was before this rule, but none of its replies breaks it.

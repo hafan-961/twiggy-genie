@@ -1,4 +1,4 @@
-// Below the cart: what else its restaurant makes, as far as the money goes.
+// Below the cart: what else the restaurant of the last dish makes, as far as the money goes.
 import { useSyncExternalStore } from 'react'
 import type { Shop } from '../food/Buy.tsx'
 import Buy from '../food/Buy.tsx'
@@ -26,19 +26,20 @@ export default function MoreFrom({ cart, known, shop }: Props) {
   const { max_total, default_budget } = cart.limits
   const left = Math.min(max_total ?? Infinity, default_budget ?? Infinity) - cart.total
   const has = cart.items.map((item) => dishName(item.name).dish)
+  const last = cart.items.at(-1)
   const more = onePerKind(
     known.filter(
       (dish) =>
-        dish.restaurant_id === cart.restaurant_id &&
+        dish.restaurant_id === last?.restaurant_id &&
         !has.includes(kindOf(dish)) &&
         (cart.limits.ignored || dish.price <= left),
     ),
     'rating',
   ).slice(0, room)
-  if (cart.items.length === 0 || more.length === 0) return null
+  if (!last || more.length === 0) return null
   return (
     <section className="more-from">
-      <h2>More from {cart.restaurant_name}</h2>
+      <h2>More from {last.restaurant_name}</h2>
       <ul>
         {more.map((dish) => (
           <li key={kindOf(dish)}>

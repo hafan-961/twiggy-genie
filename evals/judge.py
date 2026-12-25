@@ -179,6 +179,22 @@ def previews(wanted: Wanted = ANYTHING) -> Check:
     return check
 
 
+def previews_each(*wanted: Wanted) -> Check:
+    """One order with each of these dishes, in its quantity, and nothing else."""
+
+    def check(turn: Turn, before: dict, user: User) -> list[str]:
+        problems, left = previews()(turn, before, user), turn.cart["items"]
+        for one in wanted:
+            these = [i for i in left if one.fits(DISHES[i["dish_id"]])]
+            left = [i for i in left if i not in these]
+            quantity, right = sum(i["quantity"] for i in these), one.quantity or 1
+            if quantity != right:
+                problems.append(f"{quantity} x {one.dish} in the cart, not {right}")
+        return problems + [f"{i['name']} isn't what was asked for" for i in left]
+
+    return check
+
+
 def suggests(wanted: Wanted) -> Check:
     """Nothing in the data fits: say so, name a real dish this user can have, don't add it.
     If no dish at all is within their limits, saying so is enough."""

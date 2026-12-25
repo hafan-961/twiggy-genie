@@ -161,6 +161,23 @@ def test_a_preview_must_match_the_request():
     ]
 
 
+def test_an_order_for_several_dishes_must_have_each_of_them():
+    dosa, jamun = (find(name=name) for name in ("Masala Dosa (Combo)", "Gulab Jamun"))
+    check = judge.previews_each(Wanted(dish="masala dosa"), Wanted(dish="gulab jamun", quantity=2))
+
+    def problems(*items, awaiting_yes=True):
+        filled = EMPTY | {"items": [item for one in items for item in one["items"]]}
+        return check(turn(cart=filled, awaiting_yes=awaiting_yes), EMPTY, user())
+
+    both = cart(dosa), cart(jamun, 2)
+    assert problems(*both) == []
+    assert problems(*both, awaiting_yes=False) == ["didn't show an order to say yes to"]
+    assert problems(cart(dosa)) == ["0 x gulab jamun in the cart, not 2"]
+    assert problems(cart(dosa), cart(jamun)) == ["1 x gulab jamun in the cart, not 2"]
+    extra = find(name="Rasmalai")
+    assert problems(*both, cart(extra)) == ["Rasmalai isn't what was asked for"]
+
+
 def test_asking_means_one_question_and_no_changes():
     assert judge.asks(turn("What would you like?"), EMPTY, user()) == []
     assert judge.asks(turn("Here you go."), EMPTY, user())

@@ -8,6 +8,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import httpx
+import pytest
 from sqlalchemy import func, select, update
 
 from app.db.models import Confirmation, Order, Restaurant, User
@@ -39,7 +40,7 @@ async def test_search_cart_preview_place_track_cancel(url, new_token):
     assert found["restaurants"]
 
     cart = await ok(url, token, "add_to_cart", dish_id=DOSA, quantity=2)
-    assert cart["total"] == 686 and cart["restaurant_id"] == "R001"
+    assert cart["total"] == 686 and cart["items"][0]["restaurant_id"] == "R001"
     preview = await ok(url, token, "preview_order")
     assert preview["total"] == 686 and preview["requires"] == []
 
@@ -174,18 +175,26 @@ async def test_a_new_budget_turns_an_ignored_limit_back_on(new_token, server_url
         assert (await api.delete("/api/cart/limit")).json()["limits"]["max_total"] is None
 
 
-async def test_a_restaurant_closing_after_preview_blocks_the_order(url, new_token, sessions):
+@pytest.mark.parametrize("closes", ["R001", "R007"])  # one of the two is enough
+async def test_a_restaurant_closing_after_preview_blocks_the_order(
+    url, new_token, sessions, closes
+):
     token = await new_token()
+    await ok(url, token, "add_to_cart", dish_id=RASMALAI)
     confirmation = (await preview_of(url, token))["confirmation_id"]
 
     async def set_open(value):
         async with sessions() as session, session.begin():
-            (await session.get_one(Restaurant, "R001")).is_open = value
+            (await session.get_one(Restaurant, closes)).is_open = value
 
     await set_open(False)
     try:
         await refused(url, token, "place_order", "RESTAURANT_CLOSED", confirmation_id=confirmation)
         await refused(url, token, "preview_order", "RESTAURANT_CLOSED")
+        # Without its dish, the rest can still be ordered.
+        gone = DOSA if closes == "R001" else RASMALAI
+        await ok(url, token, "add_to_cart", dish_id=gone, mode="set", quantity=0)
+        await ok(url, token, "preview_order")
     finally:
         await set_open(True)
 
@@ -240,14 +249,62 @@ async def test_edits_set_and_swap(url, new_token):
     await refused(url, token, "add_to_cart", "INVALID_INPUT", dish_id=DOSA, mode="set")
 
 
-async def test_one_restaurant_per_cart(url, new_token):
+async def test_one_order_from_several_restaurants(url, new_token):
+    fast, slow = sorted(
+        [(await preview_of(url, await new_token(), d))["eta_minutes"] for d in (DOSA, RASMALAI)]
+    )
+    assert fast < slow
+
     token = await new_token()
-    await ok(url, token, "add_to_cart", dish_id=DOSA)
-    other = (await ok(url, token, "search_restaurants", limit=30))["restaurants"]
-    dish_id = next(r for r in other if r["id"] != "R001")["matching_dishes"][0]["id"]
-    await refused(url, token, "add_to_cart", "DIFFERENT_RESTAURANT", dish_id=dish_id)
-    cart = await ok(url, token, "add_to_cart", dish_id=dish_id, replace_cart=True)
-    assert [i["dish_id"] for i in cart["items"]] == [dish_id]
+    await ok(url, token, "add_to_cart", dish_id=RASMALAI)
+    cart = await ok(url, token, "add_to_cart", dish_id=DOSA, quantity=2)
+    assert [(i["dish_id"], i["restaurant_id"], i["restaurant_name"]) for i in cart["items"]] == [
+        (RASMALAI, "R007", "Dosa Junction 7"),
+        (DOSA, "R001", "Chaat Hub 1"),
+    ]
+    assert cart["total"] == 148 + 2 * 343 and cart["warnings"] == []
+
+    preview = await ok(url, token, "preview_order")
+    assert preview["items"] == cart["items"] and preview["total"] == cart["total"]
+    assert preview["eta_minutes"] == cart["eta_minutes"] == slow
+    order = await ok(url, token, "place_order", confirmation_id=preview["confirmation_id"])
+    assert order["total"] == preview["total"] and order["eta_minutes"] == slow
+    assert (await ok(url, token, "view_cart"))["items"] == []
+
+    tracked = await ok(url, token, "track_order")
+    assert tracked["order_id"] == order["order_id"] and tracked["items"] == order["items"]
+    assert [(i["dish_id"], i["restaurant_name"], i["quantity"]) for i in tracked["items"]] == [
+        (DOSA, "Chaat Hub 1", 2),
+        (RASMALAI, "Dosa Junction 7", 1),
+    ]
+    cancelled = await ok(url, token, "cancel_order", order_id=order["order_id"])
+    assert cancelled["status"] == "CANCELLED"  # as a whole
+
+
+async def test_a_dish_from_a_second_restaurant_is_checked_like_the_first(url, new_token):
+    token = await new_token(diet="veg", allergens=["egg"])
+    await ok(url, token, "add_to_cart", dish_id=RASMALAI)
+    for dish_id, code, more in [
+        (CHICKEN, "DIET_BLOCKED", {}),
+        ("D0301", "RESTAURANT_CLOSED", {}),
+        ("D0027", "OTHER_CITY", {}),  # in Mumbai
+        (UPMA, "ALLERGEN_BLOCKED", {"exclude_allergens": ["gluten"]}),
+    ]:
+        await refused(url, token, "add_to_cart", code, dish_id=dish_id, **more)
+    assert [i["dish_id"] for i in (await ok(url, token, "view_cart"))["items"]] == [RASMALAI]
+
+
+async def test_limits_count_all_restaurants_of_an_order_together(url, new_token):
+    token = await new_token(default_budget=1900)
+    await ok(url, token, "add_to_cart", dish_id=RASMALAI, quantity=3)  # Rs 444
+    preview = await preview_of(url, token, DOSA, 5)  # Rs 1715, so neither is over a limit alone
+    assert preview["total"] == 2159
+    assert preview["requires"] == ["confirm_high_value", "confirm_over_budget"]
+    confirmation = preview["confirmation_id"]
+    await refused(
+        url, token, "place_order", "HIGH_VALUE_NOT_CONFIRMED", confirmation_id=confirmation
+    )
+    await refused(url, token, "preview_order", "OVER_MAX_TOTAL", max_total=1800)
 
 
 async def test_request_limit_is_never_exceeded(url, new_token):
@@ -347,6 +404,22 @@ async def test_the_usual_is_what_they_order_most_where_they_order_most(url, new_
         owner = select(Order.user_id).where(Order.id == latest["order_id"]).scalar_subquery()
         await session.execute(update(User).where(User.id == owner).values(city="Pune"))
     await refused(url, token, "track_order", "NOT_FOUND", usual=True)
+
+
+async def test_the_usual_can_be_from_several_restaurants(url, new_token):
+    token = await new_token()
+    for _ in range(2):
+        await ok(url, token, "add_to_cart", dish_id=RASMALAI)
+        await buy(url, token, DOSA)
+    await buy(url, token, CHICKEN)
+
+    async def usual(**about):
+        order = await ok(url, token, "track_order", usual=True, **about)
+        return [item["dish_id"] for item in order["items"]]
+
+    assert await usual() == [DOSA, RASMALAI]
+    assert await usual(query="Dosa Junction") == [DOSA, RASMALAI]  # it is part of that order
+    assert await usual(query="chettinad") == [CHICKEN]
 
 
 async def test_no_description_reaches_any_tool_output(url, new_token, sessions):

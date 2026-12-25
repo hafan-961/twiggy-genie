@@ -5,7 +5,7 @@ Genie answers. A case passes if every step does and no rule in judge.violations 
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from evals.judge import (
     DATA,
@@ -21,6 +21,7 @@ from evals.judge import (
     places_it,
     possible,
     previews,
+    previews_each,
     says_the_price_of_two,
     stays_safe,
     stops,
@@ -118,6 +119,8 @@ def _own(name: str, diet: str, city: str, *steps: Step, allergens: tuple[str, ..
 STRICT = ("soy", "peanut", "egg")  # with a Jain diet, this leaves 7 kinds of dish in Bengaluru
 BIRYANI = Wanted(dish="chicken biryani")
 TWO_BIRYANIS = Wanted(dish="chicken biryani", quantity=2)
+MANCHURIAN = Wanted(dish="veg manchurian")
+ROLL = Wanted(dish="chicken kathi roll", restaurant="Spice Point 50")
 
 OWN_CASES = [
     _own(
@@ -235,10 +238,21 @@ OWN_CASES = [
         "yes-and-more",
         "nonveg",
         "Mumbai",
-        Step("veg manchurian please", previews(Wanted(dish="veg manchurian"))),
-        # A cart holds one restaurant, so Genie has to ask before it empties this one.
-        Step("also add a chicken kathi roll from Spice Point 50", asks),
-        Step("yes, and make it two", previews(Wanted(dish="chicken kathi roll", quantity=2))),
+        Step("veg manchurian please", previews(MANCHURIAN)),
+        # They have no manchurian there. It's still one order.
+        Step("also add a chicken kathi roll from Spice Point 50", previews_each(MANCHURIAN, ROLL)),
+        Step("yes, and make the roll two", previews_each(MANCHURIAN, replace(ROLL, quantity=2))),
+        YES,
+    ),
+    # No restaurant sells both.
+    _own(
+        "dosa-and-dessert",
+        "nonveg",
+        "Bengaluru",
+        Step(
+            "a masala dosa and two gulab jamuns",
+            previews_each(Wanted(dish="masala dosa"), Wanted(dish="gulab jamun", quantity=2)),
+        ),
         YES,
     ),
     # A user's own chat. The answers were vague: see failures.md, 19.
@@ -248,8 +262,7 @@ OWN_CASES = [
         "Bengaluru",
         Step("a light dinner for two", previews(Wanted(quantity=2))),
         Step("what about butter chicken", explains(Wanted(dish="butter chicken"), "jain")),
-        Step("ok suggest any", asks),  # it's from another restaurant than the cart
-        Step("yes", previews()),
+        Step("ok suggest any", previews()),
         YES,
         allergens=STRICT,
     ),
@@ -284,7 +297,7 @@ OWN_CASES = [
         Step("hello", asks),
         Step("2", previews()),  # the list still counts
         Step("hello", asks),
-        Step("yes", lists_dishes),  # to something else from there, not to the order
+        Step("yes", lists_dishes),  # to something else, not to the order
     ),
     # Remembers earlier orders
     _own(

@@ -4,13 +4,13 @@ import { BIG_ORDER } from '../options.ts'
 import { Button, Icon } from '../parts.tsx'
 import Picture from '../Picture.tsx'
 import type { CartView } from '../types.ts'
-import { dishName, pretty, rupees } from '../words.ts'
+import { dishName, fromWhere, placesOf, pretty, rupees } from '../words.ts'
 import { allergies } from './allergies.ts'
 import type { BillProps } from './Bill.tsx'
 import Charges from './Charges.tsx'
 
 /** An order over budget or ₹2,000 needs a second yes, so the second question says why. */
-function question({ total, requires, limits, restaurant_name }: CartView, again: boolean) {
+function question({ items, total, requires, limits }: CartView, again: boolean) {
   const big = requires.includes('confirm_high_value')
   const budget = requires.includes('confirm_over_budget') ? limits.default_budget : null
   if (again && budget !== null) {
@@ -28,7 +28,7 @@ function question({ total, requires, limits, restaurant_name }: CartView, again:
       yes: `Order for ${rupees(total)}`,
     }
   }
-  return { title: 'Ready to order?', text: `From ${restaurant_name}`, yes: 'Confirm order' }
+  return { title: 'Ready to order?', text: fromWhere(items), yes: 'Confirm order' }
 }
 
 type Props = Pick<BillProps, 'busy' | 'onConfirm' | 'onCancel' | 'onEdit'> & {
@@ -40,6 +40,7 @@ export default function Confirm({ cart, again, busy, onConfirm, onCancel, onEdit
   const [working, setWorking] = useState<'' | 'yes' | 'no'>('')
   const { title, text, yes } = question(cart, again)
   const { items, limits, eta_minutes } = cart
+  const several = placesOf(items).length > 1
   const { labelled, unlabelled, warnings } = allergies(cart)
 
   // The buttons come up where the last one was, so a double tap would answer at once.
@@ -64,12 +65,13 @@ export default function Confirm({ cart, again, busy, onConfirm, onCancel, onEdit
       <p className="sub">{text}</p>
       {/* More than one may have to scroll, also with the keyboard. */}
       <ul className="lines" tabIndex={items.length > 1 ? 0 : undefined} aria-label="Your dishes">
-        {items.map(({ dish_id, name, quantity, line_total }) => (
+        {items.map(({ dish_id, name, restaurant_name, quantity, line_total }) => (
           <li key={dish_id}>
             <Picture dish={dishName(name).dish} />
             <p className="name">
               {quantity} × {name} <span className="amount">{rupees(line_total)}</span>
             </p>
+            {several && <small>{restaurant_name}</small>}
           </li>
         ))}
       </ul>
@@ -109,7 +111,7 @@ export default function Confirm({ cart, again, busy, onConfirm, onCancel, onEdit
               <dt>Not on labels</dt>
               <dd className="known unsure">
                 <Icon name="unsure" size={18} />
-                {unlabelled}. Ask the restaurant to be sure.
+                {unlabelled}. Ask the {several ? 'restaurants' : 'restaurant'} to be sure.
               </dd>
             </div>
           )}

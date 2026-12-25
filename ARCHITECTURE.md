@@ -43,7 +43,7 @@ Claude, Cursor, MCP Inspector ────────────────�
 | `pending_logins` | Someone new from there, for 30 minutes | They become a user once they have said what they eat. Until then they can't order |
 | `tokens` | Login and MCP tokens | Only a SHA-256 hash is stored, with an expiry |
 | `restaurants`, `dishes` | The dataset, with its own ids | `description` is stored but never returned |
-| `carts`, `cart_items` | One cart per user, from one restaurant | `version` goes up on every change. Also keeps allergies and the limit given for this order |
+| `carts`, `cart_items` | One cart per user, from any number of restaurants | `version` goes up on every change. Also keeps allergies and the limit given for this order |
 | `confirmations` | Ids from `preview_order` | User, cart version, a hash of what was shown, expiry, time used |
 | `orders`, `order_items` | Placed orders, with names and prices at that time | `confirmation_id` is unique |
 | `conversations` | Which user owns a chat | LangGraph keeps the chat's state in its own tables |
@@ -72,10 +72,16 @@ skipping the preview impossible.
 **Code decides when to ask; the model only reads.** Genie asks one question when nothing narrows
 the choice ("something nice"), when "it" could mean several things, or when a named restaurant
 doesn't exist. The first of these comes with the three best rated dishes that suit the user, so the
-question has an easy answer. It also asks before it empties a cart for a dish from another
-restaurant, or adds chicken after a request for vegetarian food. Otherwise it acts and says what it
-assumed. This is predictable and can be tested without a model, but a new kind of ambiguity needs a
-new rule.
+question has an easy answer. It also asks before it adds chicken after a request for vegetarian
+food. Otherwise it acts and says what it assumed. This is predictable and can be tested without a
+model, but a new kind of ambiguity needs a new rule.
+
+**One order can hold dishes from several restaurants.** "A masala dosa and a gulab jamun" needs two,
+because no restaurant sells both. There is still one preview, one yes and one total, so the ₹2,000
+and budget checks see the whole amount. The time shown is that of the slowest dish. When Genie adds
+to a cart, it looks first at the restaurants already in it. The cost is that an order has one status
+and can only be cancelled as a whole, although in real life each restaurant would accept and cook
+its own part.
 
 **An order takes two model calls.** Waiting for the model is nearly all of a reply's time. Genie
 used to take four calls: read, search, add, answer. Now code does the first search, and the model
@@ -93,8 +99,9 @@ choose or word things differently, but it can't break a rule, because no rule de
 
 **The model speaks through a tool.** Its every answer is a tool call: `add_to_cart` with a sentence
 for the user, or `reply`. So code sees the words before the user does, and sends back a reply that
-claims a change the cart doesn't show. The cost is that text appears a sentence or two at a time,
-not word by word.
+claims a change the cart doesn't show. If the model leaves out one of several dishes without a word,
+as a backup model did, code asks it for that one too. The cost is that text appears a sentence or two
+at a time, not word by word.
 
 **Dishes are sent twice, as data and as text.** The web app draws the data as cards. The text is the
 numbered list that is read aloud after a spoken message. "Add" on a card goes straight to the REST
@@ -112,11 +119,11 @@ replies, it once offered a "Fish Curry" that no restaurant sells, and it often s
 available". The cost is that they are always in English, even in a Hinglish chat. See the
 [failure log](evals/failures.md), 1 and 19.
 
-**"My usual" is worked out, not stored.** It is the restaurant you order from most, and what you
-order there most. The brief fixes the tool names, so `track_order` returns it instead of a new tool.
-Genie then puts those dishes in the cart with `add_to_cart` like any others, so today's diet and
-allergies apply and the order still needs a yes. It only counts whole orders, so it doesn't learn
-finer tastes, such as liking everything spicy.
+**"My usual" is worked out, not stored.** Of your orders from the restaurant you use most, it is the
+one you placed most often. The brief fixes the tool names, so `track_order` returns it instead of a
+new tool. Genie then puts those dishes in the cart with `add_to_cart` like any others, so today's
+diet and allergies apply and the order still needs a yes. It only counts whole orders, so it doesn't
+learn finer tastes, such as liking everything spicy.
 
 **One service, not three.** It's simpler to run and deploy. The cost is that they can't be scaled
 separately, and that rate limits and the one-message-at-a-time lock live in memory. A second server

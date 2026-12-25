@@ -4,7 +4,7 @@ import { ApiError, problemOf } from '../api.ts'
 import { Button } from '../parts.tsx'
 import type { Order } from '../types.ts'
 import { isOver, type OrderControl } from '../useOrder.ts'
-import { clock, orderTitle, rupees, STEPS } from '../words.ts'
+import { clock, fromWhere, orderTitle, placesOf, rupees, STEPS } from '../words.ts'
 
 const TOO_LATE = "Too late to cancel: it's already being cooked."
 
@@ -93,6 +93,7 @@ export default function Tracker({ following, hasCart }: Props) {
       ]
     : STEPS
   const now = steps.findIndex((step) => step.status === status)
+  const several = order !== null && placesOf(order.items).length > 1
 
   return (
     <section className="bill">
@@ -100,7 +101,7 @@ export default function Tracker({ following, hasCart }: Props) {
         <h2 ref={heading} tabIndex={-1}>
           {orderTitle(status)}
         </h2>
-        <p className="sub">{order && `From ${order.restaurant_name}, ${rupees(order.total)}`}</p>
+        <p className="sub">{order && `${fromWhere(order.items)}, ${rupees(order.total)}`}</p>
         <p className="stamp">No. {id}</p>
       </div>
       <ol className="way">
@@ -126,10 +127,11 @@ export default function Tracker({ following, hasCart }: Props) {
       <div className="sum">
         {order && (
           <ul className="got" aria-label="What you ordered">
-            {order.items.map(({ dish_id, name, quantity, price }) => (
+            {order.items.map(({ dish_id, name, restaurant_name, quantity, price }) => (
               <li key={dish_id}>
                 <span>
                   {quantity} × {name}
+                  {several && <small>{restaurant_name}</small>}
                 </span>
                 <b>{rupees(price * quantity)}</b>
               </li>

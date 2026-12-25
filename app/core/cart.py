@@ -1,4 +1,4 @@
-"""The cart. One per user, one restaurant at a time.
+"""The cart. One per user, with dishes from any of the restaurants in their city.
 
 Every change locks the cart row, so it can't slip between the checks and the
 insert inside place_order.
@@ -40,7 +40,6 @@ async def cart_rows(session: AsyncSession, cart_id: int) -> list[Row]:
 
 async def empty_cart(session: AsyncSession, cart: Cart) -> None:
     await session.execute(delete(CartItem).where(CartItem.cart_id == cart.id))
-    cart.restaurant_id = None
     cart.extra_allergens = []
     cart.max_total = None
     cart.version += 1
@@ -55,10 +54,14 @@ def cart_total(rows: list[Row]) -> int:
 
 
 def cart_eta(user: User, rows: list[Row]) -> int:
-    """Dishes cook in parallel, so the slowest one sets the time."""
-    restaurant = rows[0][2]
-    km = geo.distance_km(user.lat, user.lng, restaurant.lat, restaurant.lng)
-    return geo.eta_minutes(max(dish.prep_minutes for _, dish, _ in rows), km)
+    """Restaurants cook and deliver at the same time, so the slowest dish sets the time."""
+    return max(
+        geo.eta_minutes(
+            dish.prep_minutes,
+            geo.distance_km(user.lat, user.lng, restaurant.lat, restaurant.lng),
+        )
+        for _, dish, restaurant in rows
+    )
 
 
 def cart_lines(rows: list[Row]) -> list[CartLine]:
@@ -66,6 +69,8 @@ def cart_lines(rows: list[Row]) -> list[CartLine]:
         CartLine(
             dish_id=dish.id,
             name=dish.name,
+            restaurant_id=restaurant.id,
+            restaurant_name=restaurant.name,
             quantity=item.quantity,
             price=dish.price,
             line_total=item.quantity * dish.price,
@@ -74,7 +79,7 @@ def cart_lines(rows: list[Row]) -> list[CartLine]:
             spice_level=dish.spice_level,
             allergens=dish.allergens,
         )
-        for item, dish, _ in rows
+        for item, dish, restaurant in rows
     ]
 
 
@@ -88,8 +93,6 @@ def _build_view(user: User, cart: Cart, rows: list[Row], enforce_hours: bool) ->
     if cart.max_total is not None and total > cart.max_total:
         warnings.append(f"Over your limit of Rs {cart.max_total} for this order.")
     return CartView(
-        restaurant_id=rows[0][2].id if rows else None,
-        restaurant_name=rows[0][2].name if rows else None,
         items=cart_lines(rows),
         total=total,
         eta_minutes=cart_eta(user, rows) if rows else None,
@@ -200,28 +203,14 @@ async def change_cart(
             if error := rules.block_reason(diner, restaurant, dish, enforce_hours=enforce_hours):
                 raise error
 
-            others = [item for key, item in items.items() if key != dish_id]
-            if others and cart.restaurant_id != restaurant.id:
-                if not change.replace_cart:
-                    raise AppError(
-                        "DIFFERENT_RESTAURANT",
-                        "Your cart has dishes from another restaurant. Set replace_cart=true "
-                        "to empty it first, if the user agrees.",
-                    )
-                for item in others:
-                    await session.delete(items.pop(item.dish_id))
-                before = 0  # a new cart starts from nothing
-            cart.restaurant_id = restaurant.id
             if current is None:
                 items[dish_id] = CartItem(cart_id=cart.id, dish_id=dish_id, quantity=quantity)
                 session.add(items[dish_id])
             else:
                 current.quantity = quantity
 
-        if not items:
-            cart.restaurant_id = None
-            if cart.max_total == MAX_RUPEES:
-                cart.max_total = None  # "no limit" was for the order that has just been emptied
+        if not items and cart.max_total == MAX_RUPEES:
+            cart.max_total = None  # "no limit" was for the order that has just been emptied
         if hold_to_limit:
             await session.flush()
             total = cart_total(await cart_rows(session, cart.id))

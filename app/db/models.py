@@ -117,7 +117,6 @@ class Cart(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
-    restaurant_id: Mapped[str | None] = mapped_column(ForeignKey("restaurants.id"))
     extra_allergens: Mapped[list[str]] = mapped_column(server_default=sql("'{}'"))
     max_total: Mapped[int | None]
     version: Mapped[int] = mapped_column(server_default="1")
@@ -152,7 +151,6 @@ class Order(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
     total: Mapped[int]
     address: Mapped[str]
     eta_minutes: Mapped[int]

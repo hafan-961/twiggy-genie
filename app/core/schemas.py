@@ -123,7 +123,6 @@ class CartChange(BaseModel):
     quantity: int | None = Field(None, ge=0, le=50)
     mode: Literal["add", "set"] = "add"
     replace_dish_id: DishId | None = None
-    replace_cart: bool = False
     exclude_allergens: AllergenList = Field(default_factory=list)
     max_total: Rupees | None = None
 
@@ -131,6 +130,8 @@ class CartChange(BaseModel):
 class CartLine(BaseModel):
     dish_id: str
     name: str
+    restaurant_id: str
+    restaurant_name: str
     quantity: int
     price: int
     line_total: int
@@ -150,11 +151,9 @@ class Limits(BaseModel):
 
 
 class CartView(BaseModel):
-    restaurant_id: str | None
-    restaurant_name: str | None
-    items: list[CartLine]
+    items: list[CartLine] = Field(description="They can be from several restaurants")
     total: int = Field(description="Rupees. There are no delivery fees or taxes.")
-    eta_minutes: int | None
+    eta_minutes: int | None = Field(description="Until the last dish arrives")
     warnings: list[str]
     requires: list[str] = Field(description="Flags place_order will need for this total")
     limits: Limits
@@ -163,12 +162,10 @@ class CartView(BaseModel):
 class Preview(BaseModel):
     confirmation_id: str
     expires_at: datetime
-    restaurant_id: str
-    restaurant_name: str
     items: list[CartLine]
     total: int
     address: str
-    eta_minutes: int
+    eta_minutes: int = Field(description="Until the last dish arrives")
     requires: list[str] = Field(
         description="Set these to true in place_order, only if the user agreed to the total"
     )
@@ -178,6 +175,8 @@ class Preview(BaseModel):
 class OrderLine(BaseModel):
     dish_id: str
     name: str
+    restaurant_id: str
+    restaurant_name: str
     quantity: int
     price: int
 
@@ -190,8 +189,6 @@ class StatusChange(BaseModel):
 class OrderView(BaseModel):
     order_id: int
     status: str
-    restaurant_id: str
-    restaurant_name: str
     items: list[OrderLine]
     total: int
     address: str

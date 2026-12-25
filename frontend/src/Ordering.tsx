@@ -22,7 +22,7 @@ import { useDishes } from './useDishes.ts'
 import { useOrder } from './useOrder.ts'
 import { goToGenie, useRoute } from './useRoute.ts'
 import { useWide } from './useWide.ts'
-import { news, rupees } from './words.ts'
+import { inWords, news, placesOf, rupees } from './words.ts'
 
 type Props = {
   profile: Profile
@@ -73,7 +73,7 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
     hear(order)
     const step = `${order.order_id} ${order.status}`
     if (told.current.startsWith(`${order.order_id} `) && told.current !== step) {
-      setUpdate(news(order.status, order.restaurant_name, order.order_id))
+      setUpdate(news(order.status, inWords(placesOf(order.items), 'and'), order.order_id))
     }
     told.current = step
   }, [order, hear])
@@ -136,26 +136,18 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
     }
   }
   const [adding, setAdding] = useState('')
-  async function add(dish: Dish, said?: Said, replace = false) {
+  async function add(dish: Dish, said?: Said) {
     setAdding(dish.id)
     try {
       await change({
         dish_id: dish.id,
         quantity: said?.quantity ?? 1,
-        replace_cart: replace,
         exclude_allergens: said?.exclude_allergens ?? chat.avoid,
         // A list from "under ₹200" must not bring back a limit they chose to ignore.
         max_total: ignored ? undefined : said?.max_total,
       })
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'DIFFERENT_RESTAURANT') {
-        setPopup({
-          title: 'One order, one restaurant',
-          text: `Your cart is from ${cart.view?.restaurant_name ?? 'another restaurant'}. Start again with ${dish.name} from ${dish.restaurant_name}?`,
-          yes: { label: 'Start a new cart', go: () => add(dish, said, true) },
-          no: 'Keep mine',
-        })
-      } else setPopup({ ...problemOf(error), no: 'Close' })
+      setPopup({ ...problemOf(error), no: 'Close' })
     }
     setAdding('')
   }

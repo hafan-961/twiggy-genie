@@ -13,6 +13,7 @@ import uvicorn
 from langchain_core.messages import AIMessage
 
 from app.agent.fallback import AllModelsBusy
+from app.agent.graph import begin
 from app.agent.llm import Request
 from app.agent.wording import (
     choice,
@@ -23,9 +24,13 @@ from app.agent.wording import (
     is_question,
     is_vague,
     is_yes_to_an_order,
+    leaves_open,
     looks_elsewhere,
+    mentions,
+    says_instead,
 )
 from app.config import Settings
+from app.core.cart import MAX_QUANTITY
 from app.main import create_app
 from tests.conftest import TEST_DATABASE_URL
 
@@ -277,12 +282,17 @@ def test_recognises_a_claim_that_the_cart_changed(text, claims):
     assert claims_a_change(text) is claims
 
 
-async def test_an_edit_starts_from_the_menu_of_the_cart_and_a_named_place_from_its_own(new_chat):
+async def test_an_edit_starts_from_the_menu_of_the_dish_and_a_named_place_from_its_own(new_chat):
     chat = await new_chat()
     d = dish()
+    second = dish(other_than=d["restaurant_id"])
     await chat.order_food(d)
-    _, events = await chat.send("something milder instead", {"intent": "edit", "spice": "mild"})
-    assert tool_calls(events, "get_menu")[0]["args"] == {"restaurant_id": d["restaurant_id"]}
+    await chat.order_food(second)
+    for meant, dishes in [(second["name"], [second]), (None, [d, second])]:
+        milder = {"intent": "edit", "spice": "mild", "refers_to": meant}
+        _, events = await chat.send("something milder instead", milder)
+        looked = [call["args"]["restaurant_id"] for call in tool_calls(events, "get_menu")]
+        assert looked == [d["restaurant_id"] for d in dishes]
 
     other = RESTAURANTS[dish(other_than=d["restaurant_id"])["restaurant_id"]]
     for intent in ("order", "edit"):
@@ -302,13 +312,185 @@ async def test_each_dish_in_a_message_is_searched_for(new_chat):
     assert [call["args"]["query"] for call in found] == ["masala dosa", "gulab jamun"]
     assert all(json.loads(result)["restaurants"] for result in chat.model.results[:2])
 
-    # With something in the cart, its restaurant's menu comes first: one restaurant per cart.
-    d = dish()
-    await chat.order_food(d)
-    _, events = await chat.send("and a dosa", {"intent": "order", "dishes": ["dosa"]})
+
+@pytest.mark.parametrize("intent", ["order", "edit"])
+async def test_an_addition_can_be_from_anywhere_but_first_from_where_they_order(new_chat, intent):
+    chat, ask = await new_chat(), {"intent": intent, "dishes": ["chicken"]}
+    await chat.send("some chicken", ask)
+    places = [r["id"] for r in json.loads(chat.model.results[0])["restaurants"]]
+    last = [d for d in DISHES if d["restaurant_id"] == places[-1]]
+    await chat.order_food(next(d for d in last if "chicken" not in d["name"].lower()))
+    _, events = await chat.send("and some chicken", ask)
     looked = [e["name"] for e in events if e["type"] == "tool" and e["status"] == "done"]
-    assert looked == ["view_cart", "get_menu", "search_restaurants"]
-    assert tool_calls(events, "get_menu")[0]["args"] == {"restaurant_id": d["restaurant_id"]}
+    assert looked == ["view_cart", "search_restaurants"]
+    found = [r["id"] for r in json.loads(chat.model.results[0])["restaurants"]]
+    assert found == [places[-1], *places[:-1]] and len(found) == 8
+
+
+@pytest.mark.parametrize("at_once", [True, False])
+async def test_dishes_from_two_restaurants_are_one_order_with_one_yes(new_chat, at_once):
+    chat, first = await new_chat(), dish(max_price=300)
+    second = dish(max_price=300, other_than=first["restaurant_id"])
+    calls = [chat.model.call("add_to_cart", dish_id=d["id"]) for d in (first, second)]
+    if at_once:
+        calls = [AIMessage("", tool_calls=[call.tool_calls[0] for call in calls])]
+    both = {"intent": "order", "dishes": [first["name"], second["name"]]}
+    reply, events = await chat.send("one of each", both, calls)
+    places = [RESTAURANTS[d["restaurant_id"]]["name"] for d in (first, second)]
+    total = first["price"] + second["price"]
+    preview = f"From {places[0]}: 1 x {first['name']}. From {places[1]}: 1 x {second['name']}."
+    assert f"{preview} Total Rs {total}, about " in reply and reply.count("Reply yes") == 1
+    assert events[-1]["awaiting_confirmation"] is True and await chat.orders() == []
+
+    reply, _ = await chat.send("what's in my cart?", {"intent": "view_cart"})
+    listed_ = f"1 x {first['name']} from {places[0]} and 1 x {second['name']} from {places[1]}"
+    assert reply.startswith(f"Your cart: {listed_}, Rs {total}, about ")
+    await chat.send("checkout")
+    await chat.send("yes")
+    [order] = await chat.orders()
+    assert order["total"] == total and await chat.cart() == {}
+    assert [item["restaurant_name"] for item in order["items"]] == places
+    reply, _ = await chat.send("where is it?", {"intent": "track"})
+    assert f"Order #{order['order_id']} from {places[0]} and {places[1]} is PLACED." in reply
+
+
+async def test_a_dish_from_a_second_restaurant_does_not_get_past_an_allergy(new_chat):
+    chat, first = await new_chat(), dish(without="dairy")
+    other = dish(other_than=first["restaurant_id"], allergen="dairy")
+    await chat.order_food(first)
+    reply, _ = await chat.order_food(other, message="this too, but I'm allergic to dairy")
+    assert "isn't safe for you: it has dairy" in reply and await chat.cart() == {first["id"]: 1}
+
+
+async def test_an_edit_in_two_parts_is_not_cut_short(new_chat):
+    """ "Remove the dosa and add a pizza": nobody has pizza, but the dosa still goes."""
+    chat, d = await new_chat(), dish()
+    await chat.order_food(d)
+    removes = chat.model.call(
+        "add_to_cart", dish_id=d["id"], quantity=0, mode="set", say="It's out. There is no pizza."
+    )
+    edit = {"intent": "edit", "dishes": ["pizza"], "refers_to": d["name"]}
+    reply, _ = await chat.send("remove that and add a pizza", edit, [removes])
+    assert reply.startswith("It's out. There is no pizza.") and await chat.cart() == {}
+
+
+async def test_none_of_several_dishes_is_forgotten(new_chat):
+    """Some models add one dish and leave it at that."""
+    chat, first = await new_chat(), dish(max_price=300)
+    second = dish(max_price=300, other_than=first["restaurant_id"])
+    both = {"intent": "order", "dishes": [first["name"], second["name"]]}
+    calls = [
+        chat.model.call("add_to_cart", dish_id=d["id"], say=f"{d['name']} it is.")
+        for d in (first, second)
+    ]
+    chat.model.prompts.clear()
+    reply, _ = await chat.send(f"{first['name']} and {second['name']}", both, calls)
+    assert reply.startswith(f"{first['name']} it is.\n\n{second['name']} it is.\n\nFrom ")
+    assert reply.count("Reply yes") == 1 and len(chat.model.prompts) == 2
+    assert f"LEFT_OUT: The user also named {second['name']}. Add it now" in chat.model.results[-1]
+    assert await chat.cart() == {first["id"]: 1, second["id"]: 1}
+
+    # One of the two is all they want.
+    await chat.send("empty my cart", {"intent": "empty_cart"})
+    chat.model.prompts.clear()
+    await chat.send(f"{first['name']} or {second['name']}", both, calls)
+    assert len(chat.model.prompts) == 1 and await chat.cart() == {first["id"]: 1}
+
+
+@pytest.mark.parametrize(
+    "says",
+    [
+        ["Nobody near you has pizza."],
+        ["A good one.", "Nobody near you has pizza."],
+        ["A good one.", "Enjoy!"],  # it was asked, and once is enough
+    ],
+)
+async def test_a_dish_that_nobody_has_is_not_passed_over(new_chat, says):
+    chat, d = await new_chat(), dish(max_price=300)
+    adds = chat.model.call("add_to_cart", dish_id=d["id"], say=says[0])
+    both = {"intent": "order", "dishes": [d["name"], "pizza"]}
+    chat.model.prompts.clear()
+    reply, _ = await chat.send(f"{d['name']} and a pizza", both, [adds, *map(AIMessage, says[1:])])
+    assert reply.startswith("\n\n".join([*says, "From "])) and len(chat.model.prompts) == len(says)
+    assert await chat.cart() == {d["id"]: 1}
+
+
+async def test_the_other_dish_is_not_passed_over_if_one_is_missing(new_chat):
+    chat, d = await new_chat(), dish(max_price=300)
+    both, missing = {"dishes": [d["name"], "pizza"]}, "Nobody near you has pizza."
+    adds = chat.model.call("add_to_cart", dish_id=d["id"], say="Here is the other one.")
+    # The first time, a reply without a dish isn't shown.
+    calls = [AIMessage(missing), AIMessage(missing), adds]
+    reply, _ = await chat.send(f"{d['name']} and a pizza", {"intent": "order"} | both, calls)
+    assert reply.startswith(f"{missing}\n\nHere is the other one.\n\nFrom ")
+
+    # A question may be answered without adding anything.
+    for intent, message in [("other", "is there"), ("order", "how about")]:
+        chat = await new_chat()
+        chat.model.prompts.clear()
+        words = f"{message} {d['name']} and a pizza?"
+        reply, _ = await chat.send(words, {"intent": intent} | both, [AIMessage(missing)])
+        assert reply == missing and len(chat.model.prompts) == 1
+
+
+async def test_a_dish_it_could_not_add_only_needs_a_reason(new_chat):
+    chat, first = await new_chat(), dish(max_price=300)
+    second = dish(max_price=300, other_than=first["restaurant_id"])
+    calls = [
+        chat.model.call("add_to_cart", dish_id=first["id"], say="A good one."),
+        chat.model.call("add_to_cart", dish_id=second["id"], quantity=MAX_QUANTITY + 1),
+        AIMessage(f"That's too many of the {second['name']}."),
+    ]
+    both = {"intent": "order", "dishes": [first["name"], second["name"]]}
+    chat.model.prompts.clear()
+    await chat.send(f"{first['name']} and lots of {second['name']}", both, calls)
+    assert len(chat.model.prompts) == 3 and await chat.cart() == {first["id"]: 1}
+
+
+async def test_a_dish_they_want_out_is_not_asked_for_again(new_chat):
+    """Even if the message was read as an order for both."""
+    chat, old = await new_chat(), dish(max_price=300)
+    new = dish(max_price=300, other_than=old["restaurant_id"])
+    await chat.order_food(old)
+    swap = chat.model.call(
+        "add_to_cart", dish_id=new["id"], replace_dish_id=old["id"], say="Swapped."
+    )
+    both = {"intent": "order", "dishes": [old["name"], new["name"]]}
+    chat.model.prompts.clear()
+    await chat.send(f"{old['name']} out, {new['name']} in", both, [swap])
+    assert len(chat.model.prompts) == 1 and await chat.cart() == {new["id"]: 1}
+
+
+@pytest.mark.parametrize(
+    ("text", "dish_", "mentioned"),
+    [
+        ("ek masala dosa aur do gulab jamun", "gulab jamun", True),
+        ("a dosai and an idly", "idli", True),
+        ("two biriyanis please", "chicken biryani", True),
+        ("Nobody has Chicken 65.", "65", True),
+        ("the cheaper one", "masala dosa", False),
+        ("एक मसाला डोसा", "masala dosa", True),  # we can't tell
+        ("", "masala dosa", False),
+    ],
+)
+def test_finds_a_dish_in_a_text(text, dish_, mentioned):
+    assert mentions(text, dish_) is mentioned
+
+
+@pytest.mark.parametrize(
+    ("message", "open_"),
+    [
+        ("a dosa or an idli", True),
+        ("dosa ya idli", True),
+        ("an idli if there's no dosa", True),
+        ("डोसा या इडली", True),
+        ("क्या डोसा और इडली मिलेगी", False),
+        ("a dosa and an idli", False),
+        ("biryani for two, and a lassi", False),
+    ],
+)
+def test_recognises_that_not_every_dish_has_to_be_added(message, open_):
+    assert leaves_open(message) is open_
 
 
 async def test_the_model_cannot_place_an_order_itself(new_chat):
@@ -582,23 +764,20 @@ async def without_model(chat, message):
 
 async def test_a_greeting_asks_about_the_cart_and_orders_nothing(new_chat):
     chat, d = await new_chat(), dish(max_price=300)
-    place = RESTAURANTS[d["restaurant_id"]]["name"]
     await chat.order_food(d)
     for answer in ("no", "yes"):
         reply, done = await without_model(chat, "hello")
         assert reply == (
-            f"Hey again! You have {d['name']} in your cart. "
-            f"Would you like to add something else from {place}?"
+            f"Hey again! You have {d['name']} in your cart. Would you like to add something else?"
         )
         # The preview before it no longer waits for a yes.
         assert done["yes_or_no"] is True and done["awaiting_confirmation"] is False
         reply, _ = await without_model(chat, answer)
         assert ("Your cart is as it was" in reply) == (answer == "no")
         assert await chat.orders() == [] and await chat.cart() == {d["id"]: 1}
-    assert f"The best rated dishes that suit you at {place}:" in reply and len(listed(reply)) == 3
+    assert "The best rated dishes that suit you:" in reply and len(listed(reply)) == 3
     await without_model(chat, "1")
-    [first, second] = await chat.cart()  # so it listed what wasn't in the cart yet
-    assert BY_ID[first]["restaurant_id"] == BY_ID[second]["restaurant_id"]
+    assert len(await chat.cart()) == 2
 
     # This is a yes too, but not to something else. It gets a new preview first.
     await without_model(chat, "hello")
@@ -609,19 +788,18 @@ async def test_a_greeting_asks_about_the_cart_and_orders_nothing(new_chat):
 
 async def test_a_greeting_in_a_new_chat_names_up_to_two_dishes_of_the_cart(new_chat):
     chat, first = await new_chat(), dish(max_price=300)
-    place = RESTAURANTS[first["restaurant_id"]]
-    menu = [d for d in DISHES if d["restaurant_id"] == place["id"] and d["id"] > first["id"]]
+    second = dish(max_price=300, other_than=first["restaurant_id"])
+    third = next(d for d in DISHES if d["restaurant_id"] == first["restaurant_id"] and d != first)
     for d, quantity, named in [
         (first, 2, f"2 x {first['name']}"),
-        (menu[0], 1, f"2 x {first['name']} and {menu[0]['name']}"),
-        (menu[1], 1, "4 dishes"),
+        (second, 1, f"2 x {first['name']} and {second['name']}"),
+        (third, 1, "4 dishes"),
     ]:
         await chat.post("/api/cart/items", json={"dish_id": d["id"], "quantity": quantity})
         chat.conversation = None
         reply, _ = await without_model(chat, "namaste")
         assert reply == (
-            f"Hi! You still have {named} in your cart. "
-            f"Would you like to add something else from {place['name']}?"
+            f"Hi! You still have {named} in your cart. Would you like to add something else?"
         )
 
 
@@ -670,14 +848,20 @@ async def test_a_greeting_keeps_the_list_they_were_choosing_from(new_chat):
     await chat.send("yeah, still looking", {"agrees": True})
     assert await chat.cart() == {}
 
-    # Something else may be in the cart by then. "Should I empty it?" does take a yes.
+    # Something from another restaurant may be in the cart by then. It stays.
     chat, ids = await greeted()
     other = dish(jain_friendly=True, without="soy", other_than=BY_ID[ids[2]]["restaurant_id"])
     await chat.post("/api/cart/items", json={"dish_id": other["id"]})
     reply, _ = await without_model(chat, "3")
-    assert "Should I empty it" in reply and await chat.cart() == {other["id"]: 1}
-    await without_model(chat, "yes")
-    assert await chat.cart() == {ids[2]: 1}
+    assert "Reply yes" in reply and await chat.cart() == {other["id"]: 1, ids[2]: 1}
+
+
+async def test_a_list_from_before_orders_could_mix_restaurants_still_works():
+    place = {"restaurant_id": "R001", "restaurant_name": "Chaat Hub 1"}
+    item = {"dish_id": "D0001", "name": "Mysore Masala Dosa", "quantity": 1}
+    saved = {"offer": {"options": [{**place, "items": [item], "over_limit": False}]}}
+    [option] = (await begin(saved))["offered"]["offer"]["options"]
+    assert option["items"] == [place | item]
 
 
 async def test_a_greeting_repeats_the_question_about_a_single_dish(new_chat):
@@ -702,26 +886,7 @@ async def test_a_greeting_repeats_the_question_about_a_single_dish(new_chat):
 
 
 async def test_a_greeting_answers_none_of_our_questions(new_chat):
-    chat, mine = await new_chat(), dish(max_price=300)
-    other = dish(max_price=300, other_than=mine["restaurant_id"])
-    await chat.buy(other)
-    await chat.order_food(mine)
-    for another in ({"dishes": [other["name"]]}, USUAL):  # both ask, each in its own way
-        add = chat.model.call("add_to_cart", dish_id=other["id"])
-        reply, _ = await chat.send("that one instead", {"intent": "order"} | another, [add])
-        assert "Should I empty it" in reply
-        await without_model(chat, "hello")
-        reply, _ = await without_model(chat, "yes")
-        assert listed(reply) and await chat.cart() == {mine["id"]: 1}
-    # Not even if the cart was empty when they said hello: a yes doesn't empty the next one.
-    await chat.send("my usual instead", USUAL)
-    for quantity in (0, 1):
-        change = {"dish_id": mine["id"], "quantity": quantity, "mode": "set"}
-        await chat.post("/api/cart/items", json=change)
-        reply, _ = await without_model(chat, "yes" if quantity else "hello")
-    assert "Should I empty it" in reply and await chat.cart() == {mine["id"]: 1}
-
-    # With nothing in the cart, it gets the picks. It doesn't lift the diet they asked for.
+    # It gets the picks. It doesn't lift the diet they asked for.
     for asked in ({"intent": "order", "dishes": ["chettinad chicken"]}, {"intent": "unclear"}):
         chat = await new_chat()
         await chat.send("something veg", {"intent": "menu", "diet": "veg"})
@@ -752,16 +917,15 @@ def test_recognises_a_yes_that_is_about_an_order(message, to_an_order):
     assert is_yes_to_an_order(message) is to_an_order
 
 
-async def test_a_recommendation_comes_from_the_restaurant_of_the_cart(new_chat):
-    chat, d = await new_chat(), dish(max_price=300)
-    await chat.order_food(d)
-    ask = {"intent": "order", "has_food_signal": False}
-    reply, _ = await chat.send("what do you recommend?", ask)
-    place = RESTAURANTS[d["restaurant_id"]]["name"]
-    assert f"dishes that suit you at {place}:" in reply and listed(reply)
-    await chat.send("1")
-    [first, second] = await chat.cart()
-    assert BY_ID[first]["restaurant_id"] == BY_ID[second]["restaurant_id"]
+async def test_a_recommendation_can_be_from_anywhere_but_is_not_in_the_cart_yet(new_chat):
+    chat = await new_chat()
+    for dishes in (1, 2):
+        ask = {"intent": "order", "has_food_signal": False}
+        reply, _ = await chat.send("what do you recommend?", ask)
+        assert "The best rated dishes that suit you:" in reply
+        assert len(listed(reply)) == 3 and all(" from " in line for line in listed(reply))
+        await chat.send("1")
+        assert list((await chat.cart()).values()) == [1] * dishes
 
 
 @pytest.mark.parametrize(
@@ -890,15 +1054,78 @@ async def test_the_usual_follows_todays_allergies_and_diet(new_chat):
     assert d["name"] not in reply and "dish or cuisine" in reply
 
 
-async def test_the_usual_from_another_restaurant_asks_before_emptying_the_cart(new_chat):
-    chat, usual = await new_chat(), dish(max_price=300)
-    other = dish(max_price=300, other_than=usual["restaurant_id"])
+async def test_the_usual_goes_with_the_cart_or_instead_of_it(new_chat):
+    chat, usual = await new_chat(), dish(max_price=300, allergen="peanut")
+    first = dish(max_price=300, without="peanut", other_than=usual["restaurant_id"])
+    second = next(
+        d
+        for d in DISHES
+        if d["restaurant_id"] == first["restaurant_id"]
+        and d["name"] != first["name"]
+        and "peanut" not in d["allergens"]
+    )
     await chat.buy(usual)
-    await chat.order_food(other)
-    reply, _ = await chat.send("my usual instead", USUAL)
-    assert "Should I empty it" in reply and await chat.cart() == {other["id"]: 1}
-    reply, _ = await chat.send("yes")
+    await chat.order_food(first)
+    reply, _ = await chat.send("my usual as well", USUAL)
+    assert "Reply yes" in reply and await chat.cart() == {first["id"]: 1, usual["id"]: 1}
+
+    await chat.order_food(second)
+    of_first = {**USUAL, "refers_to": first["name"]}
+    await chat.send(f"my usual instead of the {first['name']}", of_first)
+    assert await chat.cart() == {usual["id"]: 1, second["id"]: 1}
+    reply, events = await chat.send("just my usual instead", USUAL)
     assert "Reply yes" in reply and await chat.cart() == {usual["id"]: 1}
+    assert second["name"] not in reply and events[-1]["awaiting_confirmation"] is True
+
+    # If they can't have it today, what they had stays.
+    await chat.order_food(first)
+    allergic = {**USUAL, "new_allergens": ["peanut"]}
+    reply, _ = await chat.send("my usual instead, but no peanuts", allergic)
+    assert "contains peanut" in reply and await chat.cart() == {first["id"]: 1}
+
+
+@pytest.mark.parametrize(
+    "message, instead",
+    [
+        *[(text, True) for text in ("my usual instead", "Swap it for my usual", "replace this")],
+        *[(text, True) for text in ("iski jagah mera usual", "dosa ke badle", "इसकी जगह डोसा")],
+        *[(text, False) for text in ("my usual please", "and my usual as well", "jagah batao")],
+    ],
+)
+def test_recognises_that_something_should_make_room(message, instead):
+    assert says_instead(message) is instead
+
+
+async def test_the_usual_can_be_from_two_restaurants(new_chat):
+    chat, first = await new_chat(), dish(max_price=300, without="dairy")
+    second = dish(max_price=300, allergen="dairy", other_than=first["restaurant_id"])
+    places = [RESTAURANTS[d["restaurant_id"]]["name"] for d in (first, second)]
+    await chat.order_food(first)
+    await chat.buy(second)
+    both = f"1 x {first['name']} from {places[0]} and 1 x {second['name']} from {places[1]}"
+    reply, _ = await chat.send("what's my usual?", {"intent": "other", "repeat": "usual"})
+    assert reply == f"That's {both}. Would you like it again?"
+    reply, _ = await without_model(chat, "hello")
+    assert reply == f"Hey again! Would you like {both}?"
+    await without_model(chat, "yes")
+    assert await chat.cart() == {first["id"]: 1, second["id"]: 1}
+
+    # Of one place, it is only what they have from there.
+    chat.conversation = None
+    await chat.send("empty my cart", {"intent": "empty_cart"})
+    await chat.send(f"my usual from {places[1]}", {**USUAL, "restaurant": places[1]})
+    assert await chat.cart() == {second["id"]: 1}
+
+    # It is only suggested if they can have all of it.
+    await chat.send("empty my cart", {"intent": "empty_cart"})
+    hungry = {"intent": "order", "has_food_signal": False}
+    for message, answer in [
+        ("I'm hungry", f"Would you like {both} again, or something else?"),
+        ("I'm hungry, but allergic to dairy", "The best rated dishes that suit you:"),
+    ]:
+        chat.conversation = None
+        reply, _ = await chat.send(message, hungry)
+        assert reply.startswith(f"Happy to help. {answer}")
 
 
 async def test_the_usual_and_something_else(new_chat):
@@ -950,6 +1177,19 @@ async def test_asks_which_item_when_it_could_be_either(new_chat):
         "the second", {"intent": "set_quantity", "quantity": 2, "refers_to": second["name"]}
     )
     assert f"2 x {second['name']}" in reply
+
+
+async def test_says_whose_dish_it_is_if_two_restaurants_sell_it(new_chat):
+    chat, first, second = await new_chat(), BY_ID["D0003"], BY_ID["D2107"]  # both Rava Upma
+    assert first["name"] == second["name"]
+    await chat.order_food(first)
+    await chat.order_food(second)
+    places = [RESTAURANTS[d["restaurant_id"]]["name"] for d in (first, second)]
+    two = {"intent": "set_quantity", "quantity": 2, "refers_to": first["name"]}
+    reply, _ = await chat.send(f"two of the {first['name']}", two)
+    assert reply == f"Which one: {' or '.join(f'{first["name"]} from {p}' for p in places)}?"
+    await chat.send(f"the one from {places[1]}", {**two, "restaurant": places[1]})
+    assert await chat.cart() == {first["id"]: 1, second["id"]: 2}
 
 
 # --- nothing fits, menus and choosing from a list ---
@@ -1033,7 +1273,7 @@ async def test_a_full_cart_does_not_get_a_dish_nobody_asked_for(new_chat, intent
     assert "There is other chicken here, but it doesn't fit your Jain diet." in reply
     assert len(listed(reply)) == 3 and await chat.cart() == {d["id"]: 1}
     assert events[-1]["awaiting_confirmation"] is False
-    assert len(chat.model.prompts) == (1 if intent == "edit" else 0)  # an edit starts from the menu
+    assert chat.model.prompts == []
 
 
 async def test_goes_back_to_the_order_when_there_is_nothing_like_it(new_chat):
@@ -1249,6 +1489,16 @@ async def test_shows_a_restaurants_menu_with_prices(new_chat):
     assert len(set(places)) == len(places) == 8
 
 
+async def test_the_menu_is_of_the_restaurant_in_the_cart_if_it_is_only_one(new_chat):
+    chat, first = await new_chat(), dish(max_price=300)
+    await chat.order_food(first)
+    reply, _ = await chat.send("give me the menu", {"intent": "menu"})
+    assert reply.startswith(f"{RESTAURANTS[first['restaurant_id']]['name']} has:")
+    await chat.order_food(dish(max_price=300, other_than=first["restaurant_id"]))
+    reply, _ = await chat.send("give me the menu", {"intent": "menu"})
+    assert reply.startswith("You can have:")
+
+
 async def test_a_menu_keeps_to_the_limit(new_chat):
     chat = await new_chat()
     for ask, place in [("menu of Chaat Hub 1 under 300", "Chaat Hub 1"), ("what else?", None)]:
@@ -1370,21 +1620,17 @@ async def test_asking_for_non_veg_does_not_get_past_the_profile(new_chat, diet):
     assert reply.startswith("You can have:") and "nonveg" not in veg_types(reply)
 
 
-async def test_only_a_clear_yes_empties_the_cart_for_a_dish_from_the_list(new_chat):
+async def test_a_dish_from_the_list_goes_with_one_from_another_restaurant(new_chat):
     chat, d = await new_chat(**STRICT), dish(jain_friendly=True, without="soy", max_price=400)
+    await chat.order_food(d)
     ask = {"intent": "order", "dishes": ["butter chicken"]}
-    for answer, request in [
-        ("anything", {"intent": "other"}),
-        ("yes, but make it two", {"intent": "set_quantity", "agrees": True, "quantity": 2}),
-    ]:
-        await chat.order_food(d)
-        reply, _ = await chat.send("butter chicken", ask)
-        number = next(i for i, x in enumerate(listed(reply), 1) if "Chaat Hub 1:" not in x)
-        reply, _ = await chat.send(str(number))
-        assert "Your cart has dishes from" in reply and "Should I empty it" in reply
-        await chat.send(answer, request)
-        assert (d["id"] in await chat.cart()) == (answer == "anything")
-    assert list((await chat.cart()).values()) == [2]
+    reply, _ = await chat.send("butter chicken", ask)
+    number = next(i for i, x in enumerate(listed(reply), 1) if "Chaat Hub 1:" not in x)
+    reply, events = await chat.send(str(number))
+    [first, second] = [BY_ID[dish_id] for dish_id in await chat.cart()]
+    assert first == d and second["restaurant_id"] != d["restaurant_id"]
+    assert f"Total Rs {first['price'] + second['price']}," in reply and "Reply yes" in reply
+    assert events[-1]["awaiting_confirmation"] is True
 
 
 async def test_a_message_without_meaning_does_not_repeat_the_last_request(new_chat):
@@ -1436,25 +1682,6 @@ async def test_swaps_a_dish_in_one_step(new_chat):
     )
     assert new["name"] in reply
     assert [i["dish_id"] for i in (await chat.get("/api/cart"))["items"]] == [new["id"]]
-
-
-async def test_only_the_user_can_agree_to_empty_the_cart(new_chat):
-    chat = await new_chat()
-    first = dish()
-    other = dish(other_than=first["restaurant_id"])
-    await chat.order_food(first)
-    reply, _ = await chat.send(
-        "also get this",
-        {"intent": "order", "dishes": [other["name"]]},
-        [chat.model.call("add_to_cart", dish_id=other["id"], replace_cart=True)],
-    )
-    assert "Should I empty it" in reply
-    assert [i["dish_id"] for i in (await chat.get("/api/cart"))["items"]] == [first["id"]]
-
-    reply, _ = await chat.send("yes")
-    assert "new cart" in reply and "Reply yes" in reply
-    assert [i["dish_id"] for i in (await chat.get("/api/cart"))["items"]] == [other["id"]]
-    assert await chat.orders() == []
 
 
 async def test_questions_about_the_cart_are_answered_from_the_data(new_chat):
@@ -1534,48 +1761,6 @@ async def test_no_thanks_never_changes_the_cart(new_chat):
     assert "Your cart is as it was" in reply
     assert not tool_calls(events, "add_to_cart")
     assert [i["dish_id"] for i in (await chat.get("/api/cart"))["items"]] == [d["id"]]
-
-
-@pytest.mark.parametrize("message", ["yes, and add a dessert", "yes, make it two"])
-async def test_agreeing_to_a_new_cart_and_asking_for_more(new_chat, message):
-    chat = await new_chat()
-    first = dish()
-    other = dish(other_than=first["restaurant_id"])
-    dessert = next(
-        d for d in DISHES if d["restaurant_id"] == other["restaurant_id"] and d["id"] != other["id"]
-    )
-    await chat.order_food(first)
-    await chat.order_food(other)  # "Should I empty it and add ... instead?"
-    if "two" in message:
-        reply, _ = await chat.send(
-            message, {"intent": "set_quantity", "quantity": 2, "agrees": True}
-        )
-        expected = {other["id"]: 2}
-    else:
-        reply, _ = await chat.send(
-            message,
-            {"intent": "order", "dishes": [other["name"], "dessert"], "agrees": True},
-            [chat.model.call("add_to_cart", dish_id=dessert["id"], say="And a dessert.")],
-        )
-        expected = {other["id"]: 1, dessert["id"]: 1}
-    assert "new cart" in reply and "Reply yes" in reply
-    items = (await chat.get("/api/cart"))["items"]
-    assert {i["dish_id"]: i["quantity"] for i in items} == expected
-    assert await chat.orders() == []
-
-
-async def test_agreeing_to_a_new_cart_does_not_get_past_a_new_allergy(new_chat):
-    chat = await new_chat()
-    first = dish(without="dairy")
-    other = dish(other_than=first["restaurant_id"], allergen="dairy")
-    await chat.order_food(first)
-    await chat.order_food(other)
-    reply, events = await chat.send(
-        "yes, but I'm allergic to dairy", {"intent": "order", "agrees": True}
-    )
-    assert tool_calls(events, "add_to_cart", "error")[0]["summary"].startswith("ALLERGEN_BLOCKED")
-    assert "contains dairy" in reply
-    assert [i["dish_id"] for i in (await chat.get("/api/cart"))["items"]] == [first["id"]]
 
 
 async def test_empties_the_cart_when_asked(new_chat):
@@ -1784,19 +1969,11 @@ async def test_says_when_a_yes_or_no_is_enough(new_chat):
     reply, yes_or_no = await asked(chat, "butter chicken", order)
     assert "Which one" in reply and not yes_or_no
 
-    # Another restaurant's dish
-    d = dish(jain_friendly=True, without="soy", max_price=400)
-    await chat.order_food(d)
-    reply, _ = await chat.send("butter chicken", order)
-    number = next(i for i, x in enumerate(listed(reply), 1) if "Chaat Hub 1:" not in x)
-    reply, yes_or_no = await asked(chat, str(number))
-    assert "Should I empty it" in reply and yes_or_no
+    # A preview has buttons of its own.
+    reply, yes_or_no = await asked(chat, "1")
+    assert "Reply yes" in reply and not yes_or_no
     reply, yes_or_no = await asked(chat, "no")
     assert "haven't placed" in reply and not yes_or_no
-
-    # A preview has buttons of its own.
-    reply, yes_or_no = await asked(chat, "checkout")
-    assert "Reply yes" in reply and not yes_or_no
 
     chat = await new_chat(**STRICT)
     menu = {"intent": "menu", "max_eta_minutes": 45}
