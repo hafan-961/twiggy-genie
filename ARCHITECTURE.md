@@ -38,7 +38,9 @@ Claude, Cursor, MCP Inspector ────────────────�
 
 | Table | Holds | Notes |
 |---|---|---|
-| `users` | Login, diet, allergens, city, address, default budget | Passwords are hashed with Argon2. Users from `/api/eval/token` have no email |
+| `users` | Login, diet, allergens, city, address, default budget | Passwords are hashed with Argon2. Users from `/api/eval/token` have no email, and some from Facebook and X neither |
+| `social_logins` | Who logs in with Google, Facebook or X | The provider's own id for a person, not their email: that can change hands. No access tokens are kept |
+| `pending_logins` | Someone new from there, for 30 minutes | They become a user once they have said what they eat. Until then they can't order |
 | `tokens` | Login and MCP tokens | Only a SHA-256 hash is stored, with an expiry |
 | `restaurants`, `dishes` | The dataset, with its own ids | `description` is stored but never returned |
 | `carts`, `cart_items` | One cart per user, from one restaurant | `version` goes up on every change. Also keeps allergies and the limit given for this order |
@@ -99,11 +101,6 @@ numbered list that is read aloud after a spoken message. "Add" on a card goes st
 cart, so it's instant and takes no model call, and it passes the same rules in `app/core`. What was
 said in the chat ("no peanuts", "under ₹300") goes along and counts there too. The cost is that Genie
 only notices the tap when it looks at the cart for the next message.
-
-**A guest is an ordinary account.** "Start ordering" signs the visitor up with a made-up address and a
-random password that nobody keeps. So guests get the same isolation, limits and MCP tokens, and there
-is no second kind of user to secure. The cost is that a guest can't log in again from another browser,
-and that unused accounts pile up.
 
 **An empty search says why.** Hiding what a user can't eat is safe, but it looks like a small menu.
 So when nothing matches, `search_restaurants` returns the reason ("There is butter chicken here, but

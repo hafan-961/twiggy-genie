@@ -25,7 +25,7 @@ const NOTHING: State = {
 const KEY = 'twiggy-chat'
 
 /** The chat of this browser tab, if it is this person's. */
-function load(user: string): State {
+function load(user: number): State {
   try {
     const saved = JSON.parse(sessionStorage.getItem(KEY) ?? '')
     if (saved.user !== user) return NOTHING
@@ -80,7 +80,7 @@ function aloud(message: GenieMessage) {
 }
 
 type Options = {
-  user: string
+  user: number
   /** The cart may have changed. Done when the new one is here. */
   onCart: () => Promise<void>
   /** Genie placed, tracked or cancelled this order. */

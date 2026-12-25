@@ -8,13 +8,24 @@ export type FoodValues = {
   default_budget: string | number
 }
 
+export type Provider = 'google' | 'facebook' | 'x'
+
 export type Profile = {
-  email: string
+  id: number
+  email: string | null // Facebook and X don't always give one
+  providers: Provider[] // what they log in with, besides a password
   diet: string
   city: string
   allergens: string[]
   address: string
   default_budget: number | null
+}
+
+/** What the login page has to show. `pending`: someone who came back from Google, Facebook or X, and
+ * has no account that goes with it yet. */
+export type LoginOptions = {
+  providers: Provider[]
+  pending: { provider: Provider; email: string | null; has_account: boolean } | null
 }
 
 export type VegType = 'veg' | 'egg' | 'nonveg'

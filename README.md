@@ -29,6 +29,28 @@ To use Neon instead, run `neon init`: it writes the connection string to `.env.l
 app reads. To go back to the local database for one command, prefix it with
 `DATABASE_URL=postgresql+psycopg://twiggy@127.0.0.1:5433/twiggy`.
 
+## Google, Facebook and X
+
+Email and password work without any of this. Each of the three shows up on the login page once both
+its keys are set, in `.env` or in the Render dashboard.
+
+| | Where to make the app | Keys |
+|---|---|---|
+| Google | [Google Cloud console](https://console.cloud.google.com/auth/clients), a "Web application" client | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| Facebook | [Meta for Developers](https://developers.facebook.com/apps), with Facebook Login and the `email` permission | `FACEBOOK_CLIENT_ID` (App ID), `FACEBOOK_CLIENT_SECRET` (App secret) |
+| X | [X developer console](https://console.x.com), user authentication as a "Web App", with email requested | `X_CLIENT_ID`, `X_CLIENT_SECRET` (OAuth 2.0) |
+
+The callback address is `PUBLIC_URL` followed by `/api/auth/google/callback`, `/api/auth/facebook/callback`
+or `/api/auth/x/callback`. It has to match exactly what you fill in there.
+
+- X doesn't accept `localhost`. To try it on your own computer, set `PUBLIC_URL=http://127.0.0.1:8010` and
+  open the page at that address.
+- X charges for its API: about $0.01 for each login, from credit bought beforehand.
+
+Someone who is new is asked what they eat before they get an account. X and Facebook don't always share an
+email, and none is needed: what counts is the provider's own id for a person. If the email already has an
+account with a password, that password is asked once to connect the two.
+
 ## Get a test token
 
 ```bash
@@ -111,9 +133,10 @@ Enforced in [app/core](app/core), so they apply to any client, not only Genie.
 
 ## Genie, the web agent
 
-Open the web page, choose what you eat and start: no email needed. An account (email and password)
-keeps your profile and orders for next time. Then ask for food, or tap a suggestion. Genie works only
-through the MCP tools, over this service's own `/mcp`, with your login token.
+Open the web page and log in, or create an account: with an email and a password, or with Google, Facebook
+or X. The email isn't checked, so nothing has to be confirmed first. Say what you eat, then ask for food or
+tap a suggestion. Genie works only through the MCP tools, over this service's own `/mcp`, with your login
+token.
 
 The model reads each message and picks dishes. Code (a LangGraph graph in
 [app/agent/graph.py](app/agent/graph.py)) decides the rest:
@@ -197,7 +220,8 @@ uv run ruff check .
 | Feature | Status |
 |---|---|
 | Auth and profiles, commerce API, MCP server, guardrails | Done |
-| Genie web agent: streaming chat, dish cards, tool trace, live bill, guest start, profile | Done |
+| Login with Google, Facebook and X | Written, and tested against stand-ins for the three. Shown once their keys are set |
+| Genie web agent: streaming chat, dish cards, tool trace, live bill, login page, profile | Done |
 | Backup models for Genie | Done: two models on Groq and three more from Google. OpenRouter is written, but tested only against a stand-in |
 | Live order tracking in the chat and on the bill | Done |
 | Evals | Done: [results](#evals) |
@@ -212,7 +236,7 @@ uv run ruff check .
   server, Genie, the web app and tests.
 - Claude Code (Claude Opus 5.6): trying Genie on the real model and fixing what that showed, the
   evals, live order tracking, faster replies, backup models, Hinglish, voice, "my usual", the
-  redesign of the web app and ARCHITECTURE.md.
+  redesign of the web app, the login page, login with Google, Facebook and X, and ARCHITECTURE.md.
 - Genie itself runs on Google's `gemini-3.1-flash-lite`. Its backups are OpenAI's `gpt-oss-120b` and
   `gpt-oss-20b`, running on Groq, and Google's `gemini-3.5-flash-lite`, `gemini-3-flash-preview` and
   `gemini-4-helium`.

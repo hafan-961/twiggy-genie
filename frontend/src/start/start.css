@@ -120,34 +120,60 @@
     }
   }
 
-  /* --- the start screen --- */
+  /* --- the start screen: the wish and its dish on the left (wishes.css), the form on the right ---
+     Wishes.tsx sets the beet colours on .start, so that the form follows the picture. */
   .start {
-    @apply min-h-dvh;
-    & .hero {
-      @apply flex items-center gap-3 bg-beet-deep text-white;
-      padding: calc(16px + env(safe-area-inset-top)) max(20px, 50% - 284px) 20px;
-      & .logo {
-        @apply size-11;
-      }
+    @apply grid h-dvh;
+    grid-template: 'wishes card' minmax(0, 1fr) / minmax(0, 1fr) clamp(340px, 25vw, 440px);
+    & > .wishes {
+      grid-area: wishes;
+      @apply h-full min-w-0;
+    }
+    & > .card {
+      grid-area: card;
+      @apply relative z-1 flex min-w-0 flex-col overflow-y-auto overscroll-contain bg-white pt-7 pb-3;
+      padding-inline: clamp(24px, 2.2vw, 40px);
+    }
+    & form {
+      @apply my-auto grid gap-4 py-7;
+    }
+    & .brand-row {
+      @apply flex items-center gap-[9px];
       & h1 {
-        @apply text-[33px] leading-[33px] font-[770] text-haldi;
+        @apply text-[24px] leading-none font-[770] text-beet;
         font-stretch: 110%;
         letter-spacing: -0.03em;
       }
-      & p {
-        display: none;
-      }
-    }
-    & form {
-      @apply mx-auto grid max-w-[600px] gap-[18px] px-4 pt-[22px] pb-6;
     }
     & h2 {
-      @apply text-[29px] leading-[31px] font-[730];
-      font-stretch: 105%;
+      @apply text-[34px] leading-[37px] font-[740];
+      font-stretch: 104%;
       letter-spacing: -0.02em;
     }
+    & .ask {
+      @apply mb-[5px] text-base;
+    }
+    /* In the last step the heading is the first question. */
     & .ask:has(h2) {
       @apply mb-3;
+      & h2 {
+        @apply text-[28px] leading-8;
+      }
+    }
+    & fieldset + fieldset {
+      @apply mt-1;
+    }
+    & .diets label {
+      @apply min-h-[56px] px-2.5 text-balance;
+      & > span:empty {
+        @apply hidden; /* no mark: "All" starts where the box does */
+      }
+    }
+    & .allergens label {
+      @apply px-4 has-checked:px-2;
+    }
+    & b {
+      overflow-wrap: anywhere;
     }
     & .why {
       @apply rounded-xl bg-beet-tint px-4 py-3;
@@ -155,59 +181,69 @@
     & .instead {
       @apply mt-3;
     }
-    & .below {
-      @apply mt-[9px] text-center text-smoke;
-      text-wrap: balance;
+    & .btn.main {
+      @apply mt-1;
     }
     & .others {
-      @apply flex items-center justify-center gap-1 text-[17px] text-smoke;
+      @apply flex flex-wrap items-center gap-x-4 text-smoke;
+      & .btn {
+        @apply px-0;
+      }
+      &:not(:has(.btn ~ .btn)) {
+        @apply gap-x-1.5; /* a question and its link */
+      }
+    }
+    & .credits {
+      @apply inline-flex min-h-6 items-center self-start text-[14px] text-smoke underline underline-offset-4;
+      &:hover {
+        @apply text-beet;
+      }
+    }
+
+    /* --- Google, Facebook and X --- */
+    & .social {
+      @apply grid gap-4;
+      & p {
+        @apply flex items-center gap-3 text-smoke;
+        &::before,
+        &::after {
+          content: '';
+          @apply h-px flex-1 bg-line;
+        }
+      }
+      & div {
+        @apply flex gap-2;
+      }
+      & a {
+        @apply grid h-12 flex-1 place-items-center rounded-xl bg-white;
+        border: 1.5px solid var(--color-edge);
+        &:hover {
+          background: var(--color-beet-tint);
+          border-color: var(--color-beet);
+        }
+      }
+      & span {
+        @apply size-[21px];
+      }
     }
   }
-  @media (min-width: 900px) {
+  /* Phones and small tablets: the form is a sheet that lies over the lower edge of the picture. */
+  @media (max-width: 799px) {
     .start {
-      @apply grid grid-cols-[minmax(0,46fr)_minmax(0,54fr)];
-      & .hero {
-        /* The tiffin takes what the words leave of a low window. */
-        --tiffin: min(52vh, 100dvh - 380px);
-        @apply sticky top-0 h-dvh flex-col items-start justify-end gap-0 overflow-hidden;
-        padding: 0 clamp(36px, 3.9vw, 56px) 60px;
-        & .logo {
-          width: var(--tiffin);
-          height: var(--tiffin);
-          margin: 0 0 5vh calc(var(--tiffin) * -0.1635);
-        }
-        & h1 {
-          @apply text-[88px] leading-[78px];
-          letter-spacing: -0.036em;
-          & span {
-            display: block;
-          }
-        }
-        & p {
-          @apply mt-[22px] block max-w-[21em] text-[23px] leading-8;
-        }
+      @apply h-auto min-h-dvh;
+      grid-template:
+        'wishes' clamp(240px, 42svh, 420px)
+        'card' 1fr / minmax(0, 1fr);
+      & > .card {
+        @apply -mt-6 overflow-visible rounded-t-3xl pt-5;
+        padding-inline: max(20px, 50% - 260px);
+        padding-bottom: calc(12px + env(safe-area-inset-bottom));
       }
       & form {
-        @apply mx-0 max-w-[680px] content-center gap-7 py-10;
-        padding-inline: clamp(28px, 5vw, 72px);
+        @apply mt-0 pt-[18px] pb-4;
       }
       & h2 {
-        @apply text-[36px] leading-[38px];
-      }
-      & .ask:has(h2) {
-        @apply mb-[18px];
-      }
-      & .diets {
-        @apply gap-2.5;
-        & label {
-          @apply min-h-[66px] gap-3 px-4 text-[18px];
-        }
-      }
-      & .allergens {
-        @apply gap-2;
-      }
-      & .city {
-        @apply max-w-60;
+        @apply text-[28px] leading-8;
       }
     }
   }

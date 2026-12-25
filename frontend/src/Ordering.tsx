@@ -47,7 +47,7 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
   const [page, ...rest] = useRoute()
 
   const chat = useChat({
-    user: profile.email,
+    user: profile.id, // not the email: some have none, and they must not share a chat
     onCart: cart.reload,
     onOrder: following.follow,
     onDone({ quiet, waiting, ordered, failed }) {

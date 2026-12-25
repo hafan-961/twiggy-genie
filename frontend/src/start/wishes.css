@@ -1,0 +1,93 @@
+/* Beside the login: a wish, the tiffin, and the dish it brings (Wishes.tsx). play.ts sets the colours,
+   and where everything goes. */
+@layer components {
+  .wishes {
+    @apply relative overflow-hidden text-white select-none;
+    background: var(--back, #85053f);
+    & > * {
+      @apply pointer-events-none absolute;
+    }
+    /* With reduced motion index.css gives everything a transition of 1ms, and play.ts would measure
+       a text before it has its new size. */
+    & * {
+      transition-property: none;
+    }
+    /* Until play.ts has given everything its place. */
+    &:not([data-ready]) > * {
+      visibility: hidden;
+    }
+    & .sun {
+      @apply rounded-full;
+      background: var(--sun);
+    }
+    & .board {
+      @apply inset-x-0 bottom-0;
+      background: var(--table);
+      border-top: 3px solid var(--rim);
+    }
+    & .tiffin {
+      @apply top-0 left-0 max-w-none overflow-visible;
+      transform-origin: 0 0;
+    }
+    & canvas {
+      @apply inset-0 size-full;
+    }
+    & .dish {
+      @apply invisible top-0 left-0;
+      will-change: transform;
+      & img {
+        @apply block w-full;
+      }
+    }
+    & .say {
+      @apply leading-[0.98] font-[780];
+      font-stretch: 112%;
+      letter-spacing: -0.035em;
+      text-wrap: balance;
+      & b {
+        @apply relative;
+        font-weight: inherit;
+        overflow-wrap: normal; /* or a word would break before the text gets smaller */
+      }
+      & i {
+        @apply not-italic opacity-0;
+      }
+      &.typing b::after {
+        content: '';
+        @apply absolute bottom-[0.08em] h-[0.8em] w-[0.07em] bg-current;
+        left: calc(100% + 0.06em);
+      }
+    }
+    & .found {
+      @apply w-max leading-[1.22] font-[540] whitespace-nowrap;
+      & b {
+        @apply block font-[760];
+        font-stretch: 106%;
+        letter-spacing: -0.015em;
+      }
+      & span {
+        color: #ffe9a6;
+      }
+    }
+    & button {
+      @apply pointer-events-auto;
+      &:focus-visible {
+        outline: 4px solid var(--color-haldi);
+        outline-offset: 4px;
+      }
+    }
+    & .rub {
+      @apply rounded-[40px];
+      touch-action: pan-y; /* a finger can rub it, and still scroll the page */
+      -webkit-tap-highlight-color: transparent;
+    }
+    & .pause {
+      @apply bottom-2.5 left-3 grid size-11 place-items-center rounded-full;
+    }
+  }
+  @media (max-width: 799px) {
+    .wishes .pause {
+      @apply bottom-7 left-0.5; /* clear of the login that lies over the edge */
+    }
+  }
+}

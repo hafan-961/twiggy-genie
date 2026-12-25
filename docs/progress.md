@@ -2,7 +2,51 @@
 
 Where the build stands. The plan is in [plan.md](plan.md). Update this file after each piece of work.
 
-Last updated: 2026-12-24.
+Last updated: 2026-12-25.
+
+## Login page, and Google, Facebook and X (2026-12-25)
+
+- **What the user chose:** number 4, "the mix", of the four mock-ups on the
+  [plan page](https://claude.ai/artifact/CtH9NCas9MvJN3iaQiqYHf). Its source is in
+  `.playwright-mcp/design/login-v1` (not in git). The version before it, small foods in bubbles on grey with
+  the login in the middle, was rejected and is gone.
+- **Page:** the login is on the right quarter of the screen. On the rest a wish types itself in huge letters,
+  the tiffin of the logo opens, and its steam brings the dish that fits. Rub or click the tiffin for the next
+  wish. On a phone the login is below it. It stays quiet while someone types in the form, has a pause button,
+  and stands still with reduced motion.
+- **Colours:** one hue at a time for the background, the tiffin's trim, the logo and the login button, from
+  burnt orange to beet, and no violet or purple: the user asked for that. The colours of the first mock-up
+  didn't match the tiffin when they changed.
+- **Code:** in `frontend/src/start/`, `Start.tsx` is the login and `Wishes.tsx` the rest, with its looks in
+  `wishes.css` and the six wishes in `wishes.json`. Every dish, price and restaurant there is real:
+  `tests/test_wishes.py` checks them against the dataset, so a new wish needs a line there too. The pictures
+  are in `frontend/public/wishes/`, credits in `dishes/CREDITS.md`.
+- **No guest start any more** (the user's decision). Everybody logs in or creates an account. So the README
+  needs a test login before submitting.
+- **Kept:** email and password, a diet that has to be chosen, values kept when switching.
+- **Server:** `app/core/providers.py` asks Google, Facebook or X who someone is, the rules are at the end
+  of `app/core/auth.py`, the routes in `app/api/social.py`. Migration `4226ac799f1a` is applied to the
+  local database, not to Neon (`render.yaml` does that on deploy). Until then, run this code with the
+  local `DATABASE_URL`: on Neon the profile fails, because the table is missing.
+- **Rules:** nobody becomes a user before choosing a diet. An email that already has an account never
+  opens it by itself, because nobody here checks emails: its password is asked once. No email is fine.
+- **Fixed on the way:** the saved chat in the browser belongs to the user's id now, not their email. Two
+  users without an email would have shared it.
+- **Checked** in Chrome against this server, on 2026-12-25: a wrong password, sign-up, diet missing, login,
+  logout, profile, a new user from Google and a cancelled X login (stand-ins). All six wishes at ten sizes from
+  360 to 2560 px, nothing cut off and no sideways scrolling. Click, Enter, rubbing, pause, quiet while typing,
+  reduced motion, 60 pictures a second. Not on a real phone, and not in Safari or Firefox. In the test browser
+  `localhost` is zoomed to 80%: use `127.0.0.1` to check sizes.
+- **Checked before the new look:** the server part in Chrome with stand-ins for the three
+  (`tests/fake_providers.py`): sign-up, login, logout, profile, and a user trying another's cart, order and
+  confirmation id. **Nobody has logged in with the real Google, Facebook or X yet: there are no keys.**
+- **Not fixed:** `index.html` is sent without `Cache-Control`, so a browser can keep showing the old page
+  after a new build or deploy, until it is reloaded.
+- **Needs the user:** the keys and callback addresses (README, "Google, Facebook and X"). The server on
+  8010 runs older code than the page it serves now: restart it.
+- **Still waiting for the user's answer:** "There's no dessert at any open restaurant in Hyderabad" sounds as
+  if others were closed for the night. No restaurant in Hyderabad has dessert at all. Reword it in
+  `_why_nothing` (catalog.py)?
 
 ## Done
 
@@ -107,7 +151,7 @@ The user approved the plan and the mock-up, then asked for it to be built.
 - **Server:** `GET /api/dishes` (`dishes` in catalog.py) lists what someone can have now, with the same
   diet, allergen and closed rules as search. It only reads. The 8 MCP tools are unchanged.
 - **Photos:** a new set for all 46 dishes (5.7 MB together), none served in steel. 31 come from Wikimedia
-  Commons (light and colour corrected) and 15 from Foodiesfeed (CC0). 11 of those 15 are AI-made, and
+  Commons (light and colour corrected) and 15 from Foodiesfeed (CC0). 12 of those 15 are AI-made, and
   `CREDITS.md` says which.
 - **Fixed on the way:** "New chat" also drops a limit said in the old chat, and "Veg Thali (Coastal)"
   has its photo.
