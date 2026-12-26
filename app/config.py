@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     public_url: str = Field(
         default_factory=lambda: os.environ.get("RENDER_EXTERNAL_URL", "http://localhost:8010")
     )
-    enforce_hours: bool = False  # off while developing
+    enforce_hours: bool = True  # false: orders at any hour, to develop or show it at night
     token_ttl_days: int = 30
     order_step_seconds: int = Field(60, gt=0)
     # Logging in with Google, Facebook or X. One without both its keys is off, and not shown.

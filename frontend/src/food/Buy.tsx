@@ -6,7 +6,7 @@ import { rupees } from '../words.ts'
 import { useClosing } from './useClosing.ts'
 
 /** What goes along with a dish that Genie offered, so that what was said in the chat counts. */
-export type Said = Pick<DishList, 'quantity' | 'exclude_allergens' | 'max_total'>
+export type Said = Pick<DishList, 'quantity' | 'exclude_allergens' | 'max_total' | 'sort'>
 
 /** The cart, as every dish on the screen needs it. If the server refuses, a pop-up says why. */
 export type Shop = {

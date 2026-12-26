@@ -2,6 +2,7 @@
 any other assistant would, and reports each call for the tool trace."""
 
 import json
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ MCP_URL = "http://localhost:8010/mcp"
 # The model never gets place_order, preview_order or cancel_order: code calls those.
 MODEL_TOOLS = ("search_restaurants", "get_menu", "add_to_cart")
 # Code fills these in, so the model isn't offered them.
-HIDDEN_ARGUMENTS = ("exclude_allergens", "jain_only", "max_total")
+HIDDEN_ARGUMENTS = ("exclude_allergens", "jain_only", "max_total", "hold_to_limit")
 # Two additions of Genie's own, which never reach the server. The model answers only in tool
 # calls, so talking is a tool too, and code can check what it says.
 REPLY = {
@@ -122,12 +123,14 @@ class McpTools:
         self._calls += 1
         event = {"type": "tool", "id": self._calls, "name": tool, "args": arguments}
         self._emit({**event, "status": "running"})
+        started = time.monotonic()
         # The session's own call_tool would check the answer against its schema again. The
         # server just did that, and it took an extra request and half of a turn's CPU time.
         params = types.CallToolRequestParams(name=tool, arguments=arguments)
         response = await self._session.send_request(
             types.ClientRequest(types.CallToolRequest(params=params)), types.CallToolResult
         )
+        event["ms"] = round((time.monotonic() - started) * 1000)
         if response.isError:
             text = response.content[0].text
             code, _, message = text.partition(": ")

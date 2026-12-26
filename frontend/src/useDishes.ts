@@ -7,6 +7,7 @@ import { useNow } from './useNow.ts'
 
 export type DishesControl = {
   dishes: Dish[] | null // null until they have loaded
+  why: string | null // if there are none: "No restaurant in Pune is open right now. ..."
   problem: Problem | null
   reload: () => void
 }
@@ -41,5 +42,22 @@ export function useDishes(avoid: string[], rules: string): DishesControl {
   const open = dishes?.some(({ closes_at }) => closes_at !== null && Date.parse(closes_at) <= now)
     ? dishes.filter(({ closes_at }) => closes_at === null || Date.parse(closes_at) > now)
     : dishes
-  return { dishes: open, problem, reload }
+
+  // Without any, say why. The server knows, down to when the first restaurant opens.
+  const none = open?.length === 0
+  const [why, setWhy] = useState<string | null>(null)
+  useEffect(() => {
+    if (!none) return
+    let stale = false
+    const tell = (note: string | null) => stale || setWhy(note)
+    api<{ note: string | null }>(`/restaurants?limit=1&${query}`).then(
+      ({ note }) => tell(note),
+      () => tell(null),
+    )
+    return () => {
+      stale = true
+    }
+  }, [none, query, rules])
+
+  return { dishes: open, why, problem, reload }
 }

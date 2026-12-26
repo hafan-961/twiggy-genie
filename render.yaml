@@ -26,6 +26,10 @@ services:
         sync: false # optional backup for Genie
       - key: OPENROUTER_API_KEY
         sync: false # optional backup for Genie
+      # Orders only within opening hours, India time. Nearly all restaurants are closed from 11 pm
+      # to 10 am: "false" lets people order at any hour.
+      - key: ENFORCE_HOURS
+        value: "true"
       # Logging in with Google, Facebook or X. One without both its keys isn't shown.
       - key: GOOGLE_CLIENT_ID
         sync: false

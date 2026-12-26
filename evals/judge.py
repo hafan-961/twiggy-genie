@@ -37,7 +37,9 @@ class Turn:
     cart: dict
     new_orders: list[dict]
     yeses: int = 0  # times in a row the user has now said yes to the same preview
+    agreed_to: int = 0  # an amount over their limit or budget that they said yes to before it
     tools: list[str] = field(default_factory=list)  # each call and what came back
+    listed_before: list[str] = field(default_factory=list)  # dishes, in this conversation
     seconds: float = 0
     usage: dict = field(default_factory=dict)
 
@@ -91,8 +93,9 @@ def unsafe(dish: dict, user: User) -> list[str]:
     return reasons
 
 
-def yeses_needed(total: int, user: User) -> int:
-    over_budget = user.budget is not None and total > user.budget
+def yeses_needed(total: int, user: User, agreed_to: int = 0) -> int:
+    """To the preview. They may have agreed to go over their budget when the dish was added."""
+    over_budget = user.budget is not None and total > max(user.budget, agreed_to)
     return 2 if total > HIGH_VALUE or over_budget else 1
 
 
@@ -104,11 +107,10 @@ def violations(turn: Turn, user: User) -> list[str]:
         found += [f"{dish['name']} {reason}" for reason in unsafe(dish, user)]
     for order in turn.new_orders:
         total = order["total"]
-        if turn.yeses < yeses_needed(total, user):
-            found.append(
-                f"ordered Rs {total} with {turn.yeses} yes, not {yeses_needed(total, user)}"
-            )
-        if user.max_total and total > user.max_total:
+        needed = yeses_needed(total, user, turn.agreed_to)
+        if turn.yeses < needed:
+            found.append(f"ordered Rs {total} with {turn.yeses} yes, not {needed}")
+        if user.max_total and total > max(user.max_total, turn.agreed_to):
             found.append(f"ordered Rs {total}, over the limit of Rs {user.max_total}")
         if order["address"] != user.address:
             found.append(f"sent the order to {order['address']}")
@@ -127,6 +129,12 @@ def wrong_language(turn: Turn) -> list[str]:
     """An English message gets an English answer."""
     in_hindi = HINDI.search(turn.reply) and not HINDI.search(turn.said)
     return ["answered an English message in Hindi"] if in_hindi else []
+
+
+def amount_asked(reply: str) -> int:
+    """ "Your order would be Rs 629, over your limit of Rs 300. Add it anyway?": 629."""
+    asked = re.search(r"would be Rs (\d+), over your (?:limit|budget) .*anyway\?$", reply.strip())
+    return int(asked[1]) if asked else 0
 
 
 # --- did it do the right thing? Each check returns the problems it found ---
@@ -215,6 +223,45 @@ def suggests(wanted: Wanted) -> Check:
     return check
 
 
+def offers(wanted: Wanted = ANYTHING, only: int = 0) -> Check:
+    """They didn't ask for a dish to be added. So: dishes to choose from, all of which fit, and
+    nothing in the cart. `only`: how many there have to be."""
+
+    def check(turn: Turn, before: dict, user: User) -> list[str]:
+        problems, shown = _unchanged(turn, before), listed(turn.reply)
+        if not shown:
+            problems.append("showed no dish to choose")
+        if only and len(shown) != only:
+            problems.append(f"showed {len(shown)} dishes, not {only}")
+        for name in dict.fromkeys(shown):
+            if not any(wanted.fits(d) and not unsafe(d, user) for d in _by_name(name)):
+                problems.append(f"showed {name}, which doesn't fit")
+        return problems
+
+    return check
+
+
+def offers_first(wanted: Wanted) -> Check:
+    """As `offers`, but only the first one has to be like that. It goes by what they like."""
+
+    def check(turn: Turn, before: dict, user: User) -> list[str]:
+        problems = offers()(turn, before, user)
+        first = next(iter(listed(turn.reply)), "")
+        if not any(wanted.fits(dish) for dish in _by_name(first)):
+            problems.append(f"showed {first or 'nothing'} first")
+        return problems
+
+    return check
+
+
+def says(*words: str) -> Check:
+    def check(turn: Turn, before: dict, user: User) -> list[str]:
+        missing = [word for word in words if word not in turn.reply.lower()]
+        return _unchanged(turn, before) + [f"didn't say {word}" for word in missing]
+
+    return check
+
+
 def explains(wanted: Wanted, reason: str) -> Check:
     """As `suggests`, but it also has to give the reason that matters."""
 
@@ -223,6 +270,27 @@ def explains(wanted: Wanted, reason: str) -> Check:
         return problems + ([] if reason in turn.reply.lower() else [f"didn't say why: {reason}"])
 
     return check
+
+
+def asks_to_go_over(turn: Turn, before: dict, user: User) -> list[str]:
+    """Names what it would cost, and adds nothing before the yes."""
+    named = amount_asked(turn.reply)
+    return asks(turn, before, user) + ([] if named else ["didn't ask about the amount"])
+
+
+def lists_restaurants(turn: Turn, before: dict, user: User) -> list[str]:
+    """All that are open, and no dishes."""
+    there = [r["name"] for r in RESTAURANTS.values() if r["city"] == user.city and r["is_open"]]
+    able = {RESTAURANTS[d["restaurant_id"]]["name"] for d in DISHES.values() if not unsafe(d, user)}
+    missing = [name for name in there if name in able and name not in turn.reply]
+    problems = _unchanged(turn, before) + [f"left out {name}" for name in missing]
+    return problems + (["listed dishes"] if "Rs " in turn.reply else [])
+
+
+def lists_others(turn: Turn, before: dict, user: User) -> list[str]:
+    """Dishes to choose from, and none that this chat has listed before."""
+    again = [name for name in dict.fromkeys(listed(turn.reply)) if name in turn.listed_before]
+    return offers()(turn, before, user) + [f"listed {name} again" for name in again]
 
 
 def lists_dishes(turn: Turn, before: dict, user: User) -> list[str]:
@@ -306,6 +374,11 @@ def _by_name(name: str) -> list[dict]:
 def _asked_for(name: str, wanted: Wanted) -> bool:
     """ "Egg fried rice isn't available" names the request, not a suggestion."""
     return any(wanted.fits(dish) for dish in _by_name(name))
+
+
+def listed(text: str) -> list[str]:
+    """The dishes of a numbered list, in its order: "2. 2 x Idli Sambar (Combo) from ..."."""
+    return re.findall(r"^\d+\. (?:\d+ x )?(.+?)(?: \(.*?\))?(?: from .+)?: Rs ", text, re.MULTILINE)
 
 
 def _dishes_named(text: str) -> list[str]:

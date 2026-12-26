@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Button, Notice } from '../parts.tsx'
 import type { DishesControl } from '../useDishes.ts'
+import { link } from '../useRoute.ts'
 
 type Props = {
   title: string // of the browser's tab
@@ -51,6 +52,18 @@ export function NotYet({ food }: { food: DishesControl }) {
     )
   }
   return <Ghosts />
+}
+
+/** No dish at all, such as at night. */
+export function Nothing({ food }: { food: DishesControl }) {
+  return (
+    <p className="sub nothing" role="status">
+      {food.why ?? 'There is nothing you can order right now.'}{' '}
+      <a className="link" href={link.restaurants}>
+        See the restaurants
+      </a>
+    </p>
+  )
 }
 
 /** Where the dishes will be. */

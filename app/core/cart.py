@@ -139,6 +139,16 @@ async def remember_limits(
             cart.version += 1
 
 
+async def forget_earlier_limit(sessions: Sessions, user_id: int) -> None:
+    """A new chat: "under 300" was said in another one, maybe days ago, and about what they wanted
+    then. "No limit" stays, because that is about the dishes in the cart now."""
+    async with sessions() as session, session.begin():
+        cart = await lock_cart(session, user_id)
+        if cart.max_total not in (None, MAX_RUPEES):
+            cart.max_total = None
+            cart.version += 1
+
+
 async def restore_limit(sessions: Sessions, user_id: int) -> None:
     """Drop what was said about money for this order, so that the budget counts again."""
     async with sessions() as session, session.begin():
@@ -156,7 +166,8 @@ async def change_cart(
     enforce_hours: bool = False,
     hold_to_limit: bool = False,
 ) -> CartView:
-    """Add, set, remove (set 0) or swap a dish. Refused changes leave the items alone."""
+    """Add, set, remove (set 0) or swap a dish. Refused changes leave the items alone.
+    `hold_to_limit`: also refuse one that takes the order over the user's limit or budget."""
     if change.mode == "set" and change.quantity is None:
         raise AppError("INVALID_INPUT", "mode=set needs a quantity (0 removes the dish).")
     await remember_limits(sessions, user_id, change.exclude_allergens, change.max_total)

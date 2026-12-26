@@ -26,6 +26,7 @@ def check_name(given: str) -> str:
 
 
 def first_name(name: str) -> str:
-    """What to call them: "Asha" for "Asha Rao", and for "K. Asha" too."""
+    """What to call them: "Asha" for "Asha Rao", and for "K. Asha" and "asha" too."""
     words = name.split()
-    return next((word for word in words if len(word.strip(".")) > 1), name)
+    first = next((word for word in words if len(word.strip(".")) > 1), name)
+    return first.capitalize() if first.islower() else first

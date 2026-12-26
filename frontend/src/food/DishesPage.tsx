@@ -19,7 +19,7 @@ import {
 import Compare from './Compare.tsx'
 import { KindCard } from './DishCard.tsx'
 import OneDish from './OneDish.tsx'
-import Page, { NotYet } from './Page.tsx'
+import Page, { Nothing, NotYet } from './Page.tsx'
 import { fullRows } from './rows.ts'
 
 type Props = {
@@ -61,18 +61,18 @@ export default function DishesPage({ food, shop, browsing, onBrowse }: Props) {
           />
         ))}
       </h1>
-      {food.dishes ? (
+      {all.length === 0 && food.dishes ? (
+        <Nothing food={food} />
+      ) : food.dishes ? (
         <p className="sub" role="status">
           {kinds.length
             ? `${count(kinds.length, 'dish', 'dishes')}${wished ? (kinds.length === 1 ? ' fits' : ' fit') : ''} near you`
-            : wished
-              ? 'Nothing fits all of that.'
-              : 'Nothing near you suits you right now. Genie can say why.'}
+            : 'Nothing fits all of that.'}
         </p>
       ) : (
         <NotYet food={food} />
       )}
-      {wished && !kinds.length && <Looser dishes={all} wish={wish} onWish={(next) => onBrowse({ wish: next, opened: [] })} />}
+      {all.length > 0 && !kinds.length && <Looser dishes={all} wish={wish} onWish={(next) => onBrowse({ wish: next, opened: [] })} />}
       {wished && kinds.length === 1 && <Only dishes={found} shop={shop} by={by || 'price'} />}
       {wished && kinds.length > 1 && (
         <Group kinds={kinds} from={found} by={by} few={8} {...open('all')} />

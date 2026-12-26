@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { Shop } from '../food/Buy.tsx'
 import Picks from '../food/Picks.tsx'
-import type { Message, Profile } from '../types.ts'
+import type { Message, Order, Profile } from '../types.ts'
 import type { ChatControl } from '../useChat.ts'
 import type { DishesControl } from '../useDishes.ts'
 import { clock, firstName, news } from '../words.ts'
@@ -18,13 +18,14 @@ export type ChatProps = {
   food: DishesControl
   profile: Profile
   hasOrdered: boolean
+  usual: Order | null
   /** Another page is open. The chat stays as it is, with what was being typed. */
   hidden: boolean
 }
 
 const touch = window.matchMedia('(pointer: coarse)')
 
-export default function Chat({ chat, shop, food, profile, hasOrdered, hidden }: ChatProps) {
+export default function Chat({ chat, shop, food, profile, hasOrdered, usual, hidden }: ChatProps) {
   const { messages, busy } = chat
   const empty = messages.length === 0
   const lastReply = messages.findLast((message) => message.role === 'genie')
@@ -112,7 +113,7 @@ export default function Chat({ chat, shop, food, profile, hasOrdered, hidden }: 
       />
       {empty && (
         <>
-          <Ideas profile={profile} hasOrdered={hasOrdered} onTap={say} />
+          <Ideas profile={profile} hasOrdered={hasOrdered} usual={usual} onTap={say} />
           <div className="wide">
             <Picks food={food} shop={shop} />
             <p className="promise">Nothing is ordered until you say yes.</p>

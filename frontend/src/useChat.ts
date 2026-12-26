@@ -83,6 +83,8 @@ type Options = {
   user: number
   /** The cart may have changed. Done when the new one is here. */
   onCart: () => Promise<void>
+  /** The profile may have changed: they said that they can't have something. */
+  onProfile: () => void
   /** Genie placed, tracked or cancelled this order. */
   onOrder: (id: number) => void
   /** A turn ended. `quiet`: it came from a button on the bill. */
@@ -114,7 +116,7 @@ export type ChatControl = {
   hear: (order: Order) => void
 }
 
-export function useChat({ user, onCart, onOrder, onDone }: Options): ChatControl {
+export function useChat({ user, onCart, onProfile, onOrder, onDone }: Options): ChatControl {
   const [state, setState] = useState(() => load(user))
   const [busy, setBusy] = useState(false)
   const [settling, setSettling] = useState(false)
@@ -199,6 +201,7 @@ export function useChat({ user, onCart, onOrder, onDone }: Options): ChatControl
       }
       // An answer to the bill changes the cart and the question. They wait for each other.
       if (event.type === 'cart' && !answering) onCart()
+      if (event.type === 'memory') onProfile()
       if (event.type === 'order') {
         ordered = true
         show({ order: event.order_id })
@@ -209,6 +212,8 @@ export function useChat({ user, onCart, onOrder, onDone }: Options): ChatControl
       if (event.type === 'done') {
         if (event.awaiting_confirmation) waiting = previewed ? 'yes' : 'second yes'
         yesOrNo = event.yes_or_no
+        const asked = Object.entries(event.usage).map(([model, { calls }]) => [model, calls])
+        show({ ai: Object.fromEntries(asked) })
       }
       if (event.type === 'error') failure = new ApiError(event.code, event.message)
     }

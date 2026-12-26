@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import COOKIE, Config, Db, RateLimit, UserId, request_token, set_cookie
 from app.config import Settings
-from app.core import auth
+from app.core import auth, memory
 from app.core.names import check_name
 from app.core.schemas import AllergenList, Rupees
 from app.db.models import User
@@ -67,6 +67,13 @@ class Profile(BaseModel):
     lat: float
     lng: float
     default_budget: int | None
+
+
+class MemoryOut(BaseModel):
+    """Something Genie remembers from the chat."""
+
+    id: int
+    text: str  # "You like paneer"
 
 
 class EvalProfile(BaseModel):
@@ -131,6 +138,28 @@ async def patch_profile(body: ProfileChanges, user_id: UserId, sessions: Db) -> 
         user = await session.get_one(User, user_id)
         await auth.update_profile(session, user, changes)
         return await profile_of(session, user)
+
+
+@router.get("/memories")
+async def get_memories(user_id: UserId, sessions: Db) -> list[MemoryOut]:
+    async with read_only(sessions) as session:
+        known = await memory.load(session, user_id)
+    return [
+        MemoryOut(id=each.id, text=memory.as_sentence([memory.fact_of(each)])) for each in known
+    ]
+
+
+@router.delete("/memories/{memory_id}", status_code=204)
+async def delete_memory(memory_id: int, user_id: UserId, sessions: Db) -> None:
+    """Someone else's memory stays, and the answer doesn't tell that there is one."""
+    async with sessions() as session, session.begin():
+        await memory.forget(session, user_id, memory_id)
+
+
+@router.delete("/memories", status_code=204)
+async def delete_memories(user_id: UserId, sessions: Db) -> None:
+    async with sessions() as session, session.begin():
+        await memory.forget(session, user_id)
 
 
 @router.post("/tokens", status_code=201)

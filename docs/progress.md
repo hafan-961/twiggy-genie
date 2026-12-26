@@ -2,7 +2,87 @@
 
 Where the build stands. The plan is in [plan.md](plan.md). Update this file after each piece of work.
 
-Last updated: 2026-12-25.
+Last updated: 2026-12-26.
+
+## Closer suggestions, in a kinder tone (2026-12-26)
+
+- **Found by the user:** "show me rasamalai" got "There's no rasamalai … You can have:" and two curries. Rasmalai was on the
+  menu, only spelled differently.
+- **Spelling:** if nothing has the name as typed, the search tries the closest dish we have
+  ([likeness.py](../app/core/likeness.py)). This works over MCP too, and `note` says what was searched.
+- **Alike:** if nobody sells the dish, the same file knows its kind: jalebi gets other sweets, a burger gets street food.
+- **Tone:** "Sorry, there's no jalebi at any restaurant in Bengaluru. I have some sweets you might like:"
+
+## Bonus G2: preferences from past orders (2026-12-26)
+
+- **The usual:** from the second time on, Genie asks "Your usual from … (dishes, price), or something else?". After one order it
+  only asks whether they want that again. The start page has the button "My usual from …" (`GET /api/orders/usual`).
+- **Habits:** `often_ordered` in orders.py finds the dishes that are in at least two orders. Suggestions start with them, and
+  Genie says so. What people say they like counts more, and diet, allergies and dislikes always win. A dessert still comes
+  after the meals. Cancelled orders don't count.
+- **Order history:** the profile lists the last 20 orders with "Order again". That only fills the cart; the server checks each
+  dish and the limit as always.
+- **MCP:** `track_order` with `usual=true` also gives `times`, how often they ordered it. No new tool and no migration.
+- **Checked:** the tests, and Chrome at 1280 and 390 px.
+
+## Bonus G1: flowing replies and a readable trace (2026-12-26)
+
+- **Trace** ([ToolTrace.tsx](../frontend/src/chat/ToolTrace.tsx)): each step shows while it happens ("Searching restaurants: “butter
+  chicken”, under ₹500…"), then folds into one line. Opened, it has every step with its result and time, which AI model
+  was asked and how often, or that no AI was needed. Names and arguments of the tools are under "Technical details".
+- **Replies** ([Typed.tsx](../frontend/src/chat/Typed.tsx)) flow in word by word. The server sends a text as a whole, once
+  code has checked it: a wrong claim ("I've added it") must never show, not even briefly. So the flow is made in the
+  web app, not by the model. Without it for people who asked their device for less motion, and for old messages.
+- **Checked** in headless Chrome at 1280 and 390 px. Live on the site only after the deploy.
+
+## No repeats, the limit first, a restaurant list (2026-12-26)
+
+- **What the user found** while testing: the same dishes over and over, dishes added although they went over the limit, and
+  "list me all restaurents" showing dishes. Why, and what changed: failures.md, 25 to 28.
+- **Rules:** `order_limit` in rules.py says what an order may cost without asking. The web app's pop-up and Genie both use
+  it. `add_to_cart` has a new optional setting `hold_to_limit`, off by default, so other assistants see no
+  difference.
+- **Genie:** `_ask_first` and `_too_much` in graph.py ask before adding, `shown` in its state is what the chat has listed,
+  and [spelling.py](../app/agent/spelling.py) corrects everyday words. "Menu" is what they can have anywhere; "what else do
+  they have?" is about one restaurant.
+- **Greetings:** the model writes the line that answers "hi", new and funny each time (the user, 2026-12-26). Code adds the
+  dishes or the cart after it, and shows a fixed greeting if the model is slow, fails or says more than hello
+  (`_write_hello` in graph.py). The model never gets the person's name; code fills it in.
+- **No new migration.**
+- **Checked:** 895 tests pass; Ruff, web lint and build are clean. All evals on the real models: 40 of 40 sample intents and
+  29 of 29 of our own, no rule broken. Two cases are new, two have a changed step. **Not checked in a browser yet.**
+
+## Only what they ask for, memory, opening hours (2026-12-26)
+
+- **What the user decided:** "show me butter chicken" must not put one in the cart. Genie needs a memory. And
+  restaurants refuse orders outside their opening hours. [plan.md](plan.md) is changed.
+- **Show, ask or act** (failures.md, 23): the words of the message decide, not the model
+  ([asking.py](../app/agent/asking.py)). "Add", "order", "get me" and "I want a dosa" ask for food. "Show me", "do you
+  have" and a dish with nothing else get a list. If the model still tries to add something, `call_tools` in graph.py
+  refuses it.
+- **Lists** ([shown.py](../app/agent/shown.py)): Genie answers questions about the dishes it showed ("is the second one
+  spicy?"), and "add it" then takes that one (failures.md, 24). One dish from several places is listed cheapest first, as
+  the web app shows it, so "the first one" is the same in both.
+- **Memory:** "I love paneer", "I hate mushrooms", "not too spicy" and "I'm vegetarian" count in later chats too, and
+  Genie says so. "What do you know about me?" and "forget that" work, and the profile page lists it all with a button to
+  delete each. An allergy goes into the profile instead, so it counts over MCP as well. Rules in
+  [memory.py](../app/core/memory.py), what Genie does with them in [remembering.py](../app/agent/remembering.py). Only
+  food words from our own list are kept, never a sentence. The 8 MCP tools are unchanged.
+- **Opening hours:** `ENFORCE_HOURS` is on by default now, and in `render.yaml`. 108 restaurants keep 10:00 to 23:00 and 12
+  keep 18:00 to 02:00. So from 11 pm to 2 am only Chennai, Hyderabad and Mumbai have any open (4 each), and from 2 to 10 am
+  no city does. **Judges who test at night can't order anything then.** `ENFORCE_HOURS` = `false` in Render's
+  environment settings switches the hours off. To develop at night, put it in `.env` or before the command.
+- **If nothing is open:** Genie, the start page and the Dishes page say when the first restaurant opens. If only a closed
+  place has a dish, Genie and the search tool name it and say when it opens. "Any open restaurant" is only said if a
+  closed one has it: that was the open question about desserts in Hyderabad.
+- **Migration** `552502eef09e` adds the table `memories`. Applied to the local database, not to Neon (`render.yaml` does
+  that on deploy). This code doesn't run without it.
+- **Checked:** 852 tests pass, Ruff, web lint and build are clean. In Chrome at 1440 px and at phone size: lists, questions
+  about them, memory in the chat and in the profile, and everything closed at 1 am.
+- **Evals** on the real models, all of them: 40 of 40 sample intents and 27 of 27 of our own, no rule broken. Four cases are
+  new. For 12 sample intents the pass rule changed, because Genie now lists dishes where it used to add one (the end
+  of failures.md says why). After this run came the order of the lists and the wording when nothing is found, checked
+  on nine cases.
 
 ## One order, several restaurants (2026-12-25)
 
@@ -20,15 +100,13 @@ Last updated: 2026-12-25.
 - **Migration** `dda62e45a2f2` drops `restaurant_id` from `carts` and `orders`. No information is lost, because each dish
   knows its restaurant. Applied to the local database, not to Neon (`render.yaml` does that on deploy). This code
   doesn't run without it.
-- **Checked** on databases of its own: 572 tests passed, and the one known failure below. The migration there, back and
+- **Checked** on databases of its own: 572 tests passed, and one failed that is fixed since. The migration there, back and
   there again, with old orders and carts. Chats begun with the old code go on with the new one. In Chrome at 1280 and
   390 px: orders from one, two and three restaurants, the limit pop-up, the second yes and the live status.
 - **Evals** on the real models: all 23 of our own cases and one of each of the 13 different sample requests. 35 of 36
-  passed. The full set has not been run again.
-- **Found, not fixed** (both are older than this work):
-  - "What do you recommend?" should show a few dishes (eval case `recommend`), but mostly puts one in the cart. The model
-    says that this message narrows the choice.
-  - "Do you have a masala dosa and a pizza?" lists only dosas: `menu` in graph.py looks for the first dish only.
+  passed. The full set was run the day after, see above.
+- **Found on the way, fixed on 2026-12-26:** "What do you recommend?" mostly put a dish in the cart, and "do you have a
+  masala dosa and a pizza?" listed only dosas.
 
 ## The bill, and a name (2026-12-25)
 
@@ -97,9 +175,6 @@ Last updated: 2026-12-25.
 - **Not fixed:** `index.html` is sent without `Cache-Control`, so a browser can keep showing the old page
   after a new build or deploy, until it is reloaded.
 - **Needs the user:** the two Google keys in Render before going online.
-- **Still waiting for the user's answer:** "There's no dessert at any open restaurant in Hyderabad" sounds as
-  if others were closed for the night. No restaurant in Hyderabad has dessert at all. Reword it in
-  `_why_nothing` (catalog.py)?
 
 ## Done
 
@@ -143,20 +218,14 @@ Last updated: 2026-12-25.
 
 - Live at https://twiggy-genie-xp1e.onrender.com is still the day 2 code. `twiggy-genie.onrender.com`
   is not ours. The user wants to deploy only the finished product.
-- `genie-and-evals` is merged into `main` on GitHub since 2026-12-25, without deploying. Render may
-  deploy each push to `main` by itself, so until the final deploy the message of the last commit
-  pushed there needs `[skip render]`. To deploy: "Manual Deploy" in the Render dashboard.
+- `genie-and-evals` was merged into `main` on GitHub on 2026-12-25, without deploying. Everything from
+  the login page on (`bd905ed`) is not merged yet. Render may deploy each push to `main` by itself, so
+  until the final deploy the message of the last commit pushed there needs `[skip render]`. To deploy:
+  "Manual Deploy" in the Render dashboard.
 - Before deploying, check in the Render dashboard: `GEMINI_API_KEY` and `GROQ_API_KEY` are set, and
   the build and start commands match [render.yaml](../render.yaml) (the `npm` step, and
   `--timeout-graceful-shutdown`).
 - After deploying, do the manual run on the live link (brief M3 and M4).
-
-## First: run the evals again
-
-The numbers in the README and in [results.md](../evals/results.md) are from 2026-12-23, 14:25. Much
-has changed since (failures.md 15 to 22, Hinglish, "my usual", more backup models, orders from several
-restaurants), and was checked only on the cases it touches. Google's free requests for that day were used up by about 4:40 pm. When
-they are back (1:30 pm India time), run `uv run python -m evals.run` and update the README's table.
 
 ## Photos, restaurant list, bill lines, suggestions (2026-12-23 and 24, committed)
 
@@ -170,8 +239,8 @@ they are back (1:30 pm India time), run `uv run python -m evals.run` and update 
 - Dish cards show cuisine, veg or non-veg, Jain, spice, allergens, price, prep, delivery, rating, city
   and distance. `DishOut` gained `cuisine`, `city` and `distance_km`, so MCP results have them too.
 - The `nonveg` diet is labelled "All (veg and non-veg)" in the web app. The API value is unchanged.
-- **Opening hours** can be shown and enforced (grey closed restaurants, countdown to closing), but
-  `ENFORCE_HOURS` is off while developing. Ask the user before deploying whether to turn it on.
+- **Opening hours** are shown (grey closed restaurants, countdown to closing) and enforced. Since
+  2026-12-26 they are on by default, see above.
 - **Order limit:** the web app's buttons refuse to take the cart over the limit, with "Ignore limit
   this time" in a pop-up. The limit is the budget, or a lower one said for this order (`check_order_limit`
   in rules.py). Ignoring lasts until the cart is ordered or emptied, a new budget is saved, or the
@@ -180,8 +249,6 @@ they are back (1:30 pm India time), run `uv run python -m evals.run` and update 
 - **Cart:** hangs from the top and lists dishes in the order added (migration `a89e05096e5d`, applied
   to the local database, not to Neon). Each line has a delete button.
 - A list of dishes stays opened out after a reload, and always shows what is in the cart.
-- One test fails: `test_goes_back_to_the_order_when_there_is_nothing_like_it`. It fails without
-  this work too: `_instead` in graph.py no longer says "Your order so far". Decide which is right.
 
 ## Web app redesign
 
@@ -209,30 +276,24 @@ The user approved the plan and the mock-up, then asked for it to be built.
 - **Fixed on the way:** "New chat" also drops a limit said in the old chat, and "Veg Thali (Coastal)"
   has its photo.
 - **Checked** in Chrome with the local database and the real model: 375, 768, 1024, 1440 and 1920 px
-  without sideways scrolling, keyboard, reduced motion, and axe (no errors). Tests: 493 passed, and the
-  one known failure below.
-- **Open:** "show me 5 different desserts" is read as a quantity of 5, so each dish offers "+ 5"
-  (`quantity` in llm.py). Genie did this before too.
+  without sideways scrolling, keyboard, reduced motion, and axe (no errors).
 
 ## Next: day 5
 
-- **Commit every day:** the brief wants commits across the 5 days. So far: 22, 23, 24 and 25 December.
-  Merge into `main` each time too, because GitHub shows `main` first.
+- **Commit every day:** the brief wants commits across the 5 days. 26 December is the fifth. Merge into
+  `main` each time too, because GitHub shows `main` first.
 
-0. Before deploying: fix or update the failing test, and ask about `ENFORCE_HOURS`. `render.yaml`
-   runs the new migration on Neon.
 1. Try voice with a real microphone, in English, Hinglish and Hindi.
-2. The full eval run (see above).
-3. Deploy last: the user decided this on 2026-12-23. The bonus counts only if it works on the live
-   link, so leave time for the manual run there.
-4. README: test logins (an account on the live site). Then the brief's "before you submit" list.
+2. Deploy last: the user decided this on 2026-12-23. The bonus counts only if it works on the live
+   link, so leave time for the manual run there. `render.yaml` runs the new migrations on Neon.
+3. README: test logins (an account on the live site). Then the brief's "before you submit" list.
 
 ## Good to know
 
 - **Models:** `GENIE_MODELS` lists them in order. `gemini-3.1-flash-lite` is first because it was
   faster and more often available than `gemini-3.5-flash-lite` on 2026-12-23. Google may retire it
   from May 2027. The free key allows 15 requests a minute and 500 a day for each model. The day
-  starts at 1:30 pm India time. A full eval run uses about 150. `gemini-3.8-flash` and `3.6-flash`
+  starts at 1:30 pm India time. A full eval run uses about 120 to 150. `gemini-3.8-flash` and `3.6-flash`
   kept returning 503/504.
 - **Later backups** (added on 2026-12-23, after a day of testing had used up the first three):
   `gemini-3-flash-preview` (about 2 seconds, but only a few requests a minute), `openai/gpt-oss-20b` on
@@ -240,7 +301,8 @@ The user approved the plan and the mock-up, then asked for it to be built.
   name, not `gemini-helium`: for that one the LangChain library leaves out something Google requires
   after a tool call. Not usable: `gemini-2.5-flash-lite` and `gemini-4-argon` (closed to new users),
   Gemma 4 (often busy, 8 seconds), `qwen3.8-27b` (misread the message).
-- **Eval runs:** one at a time, or they use up each other's requests per minute. Keep the laptop
+- **Eval runs:** start the server with `ENFORCE_HOURS=false`, or most cases fail at night. One at a
+  time, or they use up each other's requests per minute. Keep the laptop
   awake (`caffeinate -i`) with the lid open. On 2026-12-23 the laptop's disk was full: the local
   database then fails, and Genie says it "couldn't finish that".
 - **Groq works** (the user added a key on 2026-12-23). In 37 timed requests it never got stuck and

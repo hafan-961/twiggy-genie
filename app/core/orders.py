@@ -29,6 +29,7 @@ from app.db.models import Cart, Confirmation, Dish, Order, OrderItem, Restaurant
 from app.db.session import Sessions, read_only
 
 CONFIRMATION_TTL = timedelta(minutes=10)
+MOST_HABITS = 3
 RECENT_ORDERS = 50  # enough to know what someone usually has
 LABEL_NOTE = "Allergen information is the restaurant's own labelling."
 
@@ -247,8 +248,20 @@ async def _own_order(
     return order
 
 
-async def _usual_order(session: AsyncSession, user_id: int, query: str | None) -> Order:
-    """From the restaurant they order from most, the dishes they have most. The latest wins a tie.
+async def often_ordered(session: AsyncSession, user_id: int) -> list[str]:
+    """The dishes that are in at least two of their orders, the most ordered first. "Butter Chicken
+    (Large)" and "(Regular)" are the same to them."""
+    mine = Order.user_id == user_id, Order.cancelled_at.is_(None)
+    latest = select(Order.id).where(*mine).order_by(Order.id.desc()).limit(RECENT_ORDERS)
+    rows = select(OrderItem.order_id, OrderItem.name).where(OrderItem.order_id.in_(latest))
+    each = {(order_id, rules.dish_kind(name)) for order_id, name in await session.execute(rows)}
+    times = Counter(kind for _, kind in sorted(each, reverse=True))
+    return [kind for kind, count in times.most_common(MOST_HABITS) if count > 1]
+
+
+async def _usual_order(session: AsyncSession, user_id: int, query: str | None) -> tuple[Order, int]:
+    """From the restaurant they order from most, the dishes they have most, and how often they had
+    exactly that. The latest wins a tie.
     `query` is a restaurant or a dish it must include."""
     user = await session.get_one(User, user_id)
     recent = await session.scalars(
@@ -286,7 +299,8 @@ async def _usual_order(session: AsyncSession, user_id: int, query: str | None) -
         favourite = max(visits[place] for place in places[order_id])
         return favourite, times[dishes[order_id]], order_id
 
-    return recent[max(orders, key=how_usual)]
+    usual = max(orders, key=how_usual)
+    return recent[usual], times[dishes[usual]]
 
 
 async def track_order(
@@ -300,11 +314,12 @@ async def track_order(
 ) -> OrderView:
     """The order with this id, or their latest, or with `usual` the one they place most often."""
     async with read_only(sessions) as session:
-        if usual:
-            order = await _usual_order(session, user_id, query)
-        else:
+        if not usual:
             order = await _own_order(session, user_id, order_id)
-        return await _order_view(session, order, step_seconds)
+            return await _order_view(session, order, step_seconds)
+        order, times = await _usual_order(session, user_id, query)
+        view = await _order_view(session, order, step_seconds)
+        return view.model_copy(update={"times": times})
 
 
 async def list_orders(

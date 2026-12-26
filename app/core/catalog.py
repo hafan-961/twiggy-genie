@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core import geo, rules
+from app.core import geo, likeness, rules
 from app.core.errors import AppError
 from app.core.schemas import (
     ClosedPlace,
@@ -33,10 +33,10 @@ from app.db.models import Cart, Dish, Restaurant, User
 DISHES_PER_HIT = 3
 SUGGESTIONS = 5
 CLOSED_SHOWN = 8
-SPICY = 4  # out of 5
-SWEET = (["sweet"], ["mithai"])  # as a whole search, these mean desserts
+SWEET = (["sweet"], ["mithai"], ["dessert"])  # as a whole search, these mean desserts
 # Words about the meal, not the dish: "jain food" is a search for "jain".
 FILLER = {"food", "dish", "dishes", "meal", "breakfast", "lunch", "dinner"}
+JOINED = 7  # letters. "Butterchicken" is two words, but there is no egg in a "Veg Gravy"
 
 
 def diner_for(user: User, extra_allergens: Iterable[str] = ()) -> rules.Diner:
@@ -155,7 +155,7 @@ def _search_text(dish: Dish, restaurant: Restaurant) -> str:
     labels = {
         "vegetarian": rules.diet_allows("veg", dish.veg_type, dish.jain_friendly),
         "jain": rules.diet_allows("jain", dish.veg_type, dish.jain_friendly),
-        "spicy": dish.spice_level >= SPICY,
+        "spicy": dish.spice_level >= rules.SPICY,
     }
     words = [dish.name, restaurant.cuisine, *(label for label, true in labels.items() if true)]
     return " ".join(words).lower()
@@ -171,7 +171,10 @@ def _names_place(query: str, restaurant: Restaurant) -> bool:
 
 def _has(text: str, word: str) -> bool:
     """Part of a word will do, but not part of a number: "Dosa Junction 7" isn't number 97."""
-    return bool(re.search(rf"\b{word}\b", text)) if word.isdigit() else _singular(word) in text
+    if word.isdigit():
+        return bool(re.search(rf"\b{word}\b", text))
+    word = _singular(word)
+    return word in text or len(word) >= JOINED and word in text.replace(" ", "")
 
 
 def _matches_query(query: str, dish: Dish, restaurant: Restaurant) -> bool:
@@ -242,7 +245,19 @@ def _is_to_taste(filters: SearchFilters, option: _Option) -> bool:
     )
 
 
-def _by_restaurant(options: list[_Option]) -> list[RestaurantHit]:
+def _is_as_asked(filters: SearchFilters, option: _Option) -> bool:
+    """Apart from the name: the diet, the limits and how spicy it should be."""
+    checks = (_is_right_diet, _is_within_limits, _is_to_taste)
+    return all(check(filters, option) for check in checks)
+
+
+def _by_restaurant(options: list[_Option], words: list[str]) -> list[RestaurantHit]:
+    """`words` are what they searched for. "Biryani" is also a cuisine, and such a restaurant sells
+    other dishes too, so what is called that comes first."""
+
+    def is_called_that(dish: DishOut) -> bool:
+        return all(_has(dish.name.lower(), word) for word in words)
+
     grouped: dict[str, list[_Option]] = defaultdict(list)
     for option in options:
         grouped[option.restaurant.id].append(option)
@@ -257,7 +272,8 @@ def _by_restaurant(options: list[_Option]) -> list[RestaurantHit]:
         # Different dishes first, so that three sizes of one don't hide the others.
         kinds = [rules.dish_kind(d.name) for d in distinct]
         size = [kinds[:i].count(kind) for i, kind in enumerate(kinds)]
-        varied = [distinct[i] for i in sorted(range(len(distinct)), key=size.__getitem__)]
+        rank = [(not is_called_that(dish), n) for dish, n in zip(distinct, size, strict=True)]
+        varied = [distinct[i] for i in sorted(range(len(distinct)), key=rank.__getitem__)]
         hits.append(
             RestaurantHit(
                 **_info(group[0].restaurant, True).model_dump(),
@@ -265,7 +281,11 @@ def _by_restaurant(options: list[_Option]) -> list[RestaurantHit]:
                 matching_dishes=varied[:DISHES_PER_HIT],
             )
         )
-    return sorted(hits, key=lambda h: (-h.rating, h.eta_minutes, h.id))
+
+    def order(hit: RestaurantHit) -> tuple:
+        return (not is_called_that(hit.matching_dishes[0]), -hit.rating, hit.eta_minutes, hit.id)
+
+    return sorted(hits, key=order)
 
 
 # --- when nothing matches: why, and what else there is ---
@@ -321,15 +341,44 @@ def _query_words(filters: SearchFilters) -> list[str]:
     return [_singular(word) for word in words if word not in FILLER]
 
 
+def _at_closed(filters: SearchFilters, closed: list[Restaurant]) -> list[_Option]:
+    """What the closed restaurants would have of it."""
+    options = (_Option(dish, place, 0, 0, None) for place in closed for dish in place.dishes)
+    return [option for option in options if _is_named(filters, option)]
+
+
+def _opens_first(options: list[_Option], now: datetime, has_it: str) -> str:
+    """ "Grill Co 43 has it, and opens at 10 am." If it's switched off, we can't say when."""
+    places = [option.restaurant for option in options if option.restaurant.is_open]
+    if not places:
+        return ""
+    opens, _, name = min((rules.next_change(r.open_hours, now), -r.rating, r.name) for r in places)
+    return f" {name} {has_it}, and opens at {rules.clock(opens)}."
+
+
 def _why_nothing(
-    filters: SearchFilters, diner: rules.Diner, closed: list[Restaurant], options: list[_Option]
+    filters: SearchFilters,
+    diner: rules.Diner,
+    closed: list[Restaurant],
+    options: list[_Option],
+    enforce_hours: bool,
+    now: datetime,
 ) -> tuple[NoMatch, str]:
     asked, city = (filters.query or "").strip(), diner.city
+
+    def is_closed(restaurant: Restaurant) -> tuple[NoMatch, str]:
+        how = rules.how_closed(restaurant, enforce_hours=enforce_hours, now=now)
+        return "closed", f"{how}."
+
     for restaurant in closed:
         if restaurant.name.lower() == asked.lower():
-            return "closed", f"{restaurant.name} is closed right now."
+            return is_closed(restaurant)
     if not options:
-        return "closed", f"No restaurant in {city} is open right now."
+        note = f"No restaurant in {city} is open right now."
+        opening = [rules.next_change(r.open_hours, now) for r in closed if r.is_open]
+        if enforce_hours and opening:
+            note += f" The first one opens at {rules.clock(min(opening))}."
+        return "closed", note
 
     if named := [o for o in options if _is_named(filters, o)]:
         place = bool(asked) and any(_names_place(asked, o.restaurant) for o in named)
@@ -337,20 +386,31 @@ def _why_nothing(
             anything = SearchFilters(query=filters.query, cuisine=filters.cuisine)
             return "unsuitable", f"There is {_described(anything, place)}, but {reason}."
         what = _described(filters, place)
-        checks = (_is_right_diet, _is_within_limits, _is_to_taste)
-        if fitting := [o for o in named if all(check(filters, o) for check in checks)]:
+        if fitting := [o for o in named if _is_as_asked(filters, o)]:
             return "limits", f"There is {what}, but {_ruled_out(diner, fitting)}."
         return "limits", f"There's no {what}."
 
-    cuisines = sorted({o.restaurant.cuisine for o in options})
-    if filters.cuisine and not any(_same_word(c, filters.cuisine) for c in cuisines):
+    for restaurant in closed:
+        if _names_place(asked, restaurant):  # "Grill Co", for "Grill Co 43"
+            return is_closed(restaurant)
+
+    cuisines = {o.restaurant.cuisine for o in options}
+    no_such_place = filters.cuisine and not any(_same_word(c, filters.cuisine) for c in cuisines)
+    later = _at_closed(SearchFilters(cuisine=filters.cuisine) if no_such_place else filters, closed)
+    # "No open restaurant" sounds as if a closed one had it. So only say that if it's true.
+    open_ = "open " if later else ""
+    fitting = [o for o in _safe(diner, later) if _is_as_asked(filters, o)]
+    if no_such_place:
         kind = "dessert" if _same_word(filters.cuisine, "Desserts") else filters.cuisine
-        only = ", ".join(cuisines)
-        return "unavailable", f"There's no {kind} restaurant open in {city}, only {only}."
-    note = f"There's no {_what(filters)} at any open restaurant in {city}."
+        cuisines |= set() if later else {restaurant.cuisine for restaurant in closed}
+        only = ", ".join(sorted(cuisines))
+        note = f"There's no {kind} restaurant {open_}in {city}, only {only}."
+        return "unavailable", note + _opens_first(fitting, now, "is one")
+    note = f"There's no {_what(filters)} at any {open_}restaurant in {city}."
+    note += _opens_first(fitting, now, "has it")
     # Nobody sells "chicken 65", but the real obstacle is that this diner can't have chicken.
     for word in _query_words(filters):
-        alike = [o for o in options if word in o.dish.name.lower()]
+        alike = [o for o in options if _has(o.dish.name.lower(), word)]
         if alike and (reason := _ruled_out(diner, alike)):
             note += f" There is other {word} here, but {reason}."
             break
@@ -365,12 +425,16 @@ def _closest(
     words = _query_words(filters)
 
     def shared(option: _Option) -> int:
-        return sum(word in option.dish.name.lower() for word in words)
+        name = option.dish.name.lower()  # but there is no "ice" cream in "rice"
+        starts = [word for word in words if re.search(rf"\b{re.escape(word)}", name)]
+        return len(starts) or sum(len(word) >= JOINED and _has(name, word) for word in words)
 
     alike: list[_Option] = []
     if filters.query or filters.cuisine:
         alike = [o for o in options if _is_named(filters, o)] or [o for o in options if shared(o)]
     cuisines = {o.restaurant.cuisine for o in alike}
+    if not alike and (kind := likeness.kind_of(filters.query or "")):
+        cuisines = {kind}  # nobody sells jalebi, so other sweets come closest
     light = _same_word(filters.cuisine or "", "Healthy")
     hottest = 0 if light else (5 if filters.max_spice is None else filters.max_spice)
 
@@ -453,6 +517,24 @@ async def dishes(
     return [_at_place(option) for option in _safe(diner, options)]
 
 
+def _spelled_right(
+    filters: SearchFilters, options: list[_Option], closed: list[Restaurant]
+) -> tuple[SearchFilters, str | None]:
+    """ "Rasamalai" is what someone else writes as "Rasmalai". Only if nothing has the name as it is
+    written. Also says so, in words."""
+    query = (filters.query or "").strip()
+    places = [*{o.restaurant.id: o.restaurant for o in options}.values(), *closed]
+    dishes = [dish for place in places for dish in place.dishes]
+    asked = SearchFilters(query=query)
+    if not query or any(_is_named(asked, o) for o in options) or _at_closed(asked, closed):
+        return filters, None
+    right = likeness.spelled_right(query, (rules.dish_kind(dish.name) for dish in dishes))
+    fixed = SearchFilters(query=right)
+    if not right or not any(_is_named(fixed, o) for o in [*options, *_at_closed(fixed, closed)]):
+        return filters, None
+    return filters.model_copy(update={"query": right}), f"This is for {right}, not {query}."
+
+
 async def search(
     session: AsyncSession,
     diner: rules.Diner,
@@ -466,15 +548,15 @@ async def search(
         filters = filters.model_copy(update={"query": "dessert"})
     now = now or datetime.now(rules.INDIA)
     closed, options = await _in_city(session, diner, enforce_hours, now)
+    filters, spelling = _spelled_right(filters, options, closed)
     safe = _safe(diner, options)
-    checks = (_is_named, _is_right_diet, _is_within_limits, _is_to_taste)
-    found = [o for o in safe if all(check(filters, o) for check in checks)]
+    found = [o for o in safe if _is_named(filters, o) and _is_as_asked(filters, o)]
     warnings = diner.allergens.warnings
     shut = _closed_places(filters, diner, closed, enforce_hours, now)
     if found:
-        hits = _by_restaurant(found)[: filters.limit]
-        return SearchResult(restaurants=hits, closed=shut, warnings=warnings)
-    reason, note = _why_nothing(filters, diner, closed, options)
+        hits = _by_restaurant(found, _query_words(filters))[: filters.limit]
+        return SearchResult(restaurants=hits, note=spelling, closed=shut, warnings=warnings)
+    reason, note = _why_nothing(filters, diner, closed, options, enforce_hours, now)
     return SearchResult(
         restaurants=[],
         reason=reason,

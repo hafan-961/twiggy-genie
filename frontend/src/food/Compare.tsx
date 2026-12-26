@@ -18,6 +18,8 @@ const SHOWN: Record<By, (dish: Dish) => string> = {
   time: minutes,
   rating: stars,
 }
+/** What Genie sorts a list by */
+const SAID = { price: 'price', eta_minutes: 'time', rating: 'rating' } as const
 
 type Props = {
   dishes: Dish[] // of one kind
@@ -27,11 +29,13 @@ type Props = {
   heading: 'h1' | 'h2'
 }
 
-export default function Compare({ dishes, shop, said, by: start = 'price', heading }: Props) {
+export default function Compare({ dishes, shop, said, by: asked, heading }: Props) {
+  const start = asked ?? SAID[said?.sort ?? 'price']
   const [by, setBy] = useState<By>(start)
   const [all, setAll] = useState(heading === 'h1') // a page has room for all of them
   const Heading = heading
-  const sorted = onePerPlace(dishes, by)
+  // "The first one", said in the chat, has to be the first one here. So keep Genie's order.
+  const sorted = said?.sort && by === start ? dishes : onePerPlace(dishes, by)
   const levels = dishes.map((dish) => dish.spice_level).sort()
   const spices = [...new Set([levels[0], levels[levels.length - 1]].map(spiceWords))]
   const spice = spices.length > 1 ? `${spices[0]} to ${spices[1].toLowerCase()}` : undefined

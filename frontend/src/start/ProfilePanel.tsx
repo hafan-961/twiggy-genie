@@ -1,13 +1,15 @@
-// The profile, in a drawer on the right: name, food rules, address and budget, a token for other
-// assistants, and the way out.
+// The profile, in a drawer on the right: name, food rules, address and budget, what Genie remembers,
+// a token for other assistants, and the way out.
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, problemOf } from '../api.ts'
 import { PROVIDERS } from '../options.ts'
 import { Button, Dialog, IconButton, Notice } from '../parts.tsx'
-import type { NewProfile, Problem, Profile } from '../types.ts'
+import type { NewProfile, Order, Problem, Profile } from '../types.ts'
 import { inWords } from '../words.ts'
 import AssistantToken from './AssistantToken.tsx'
 import { missing, stillWrong, toSend, type ProfileErrors } from './food.ts'
+import Memories from './Memories.tsx'
+import PastOrders from './PastOrders.tsx'
 import { DeliveryFields, FoodFields, NameField } from './ProfileFields.tsx'
 
 export type ProfileField = 'diet' | 'address' | 'budget'
@@ -18,6 +20,7 @@ type Props = {
   field: ProfileField | null
   onClose: () => void
   onSaved: (profile: Profile) => void
+  onAgain: (order: Order) => void
   onLogOut: () => void
 }
 
@@ -34,7 +37,7 @@ export default function ProfilePanel({ field, onClose, ...rest }: Props) {
   )
 }
 
-function Panel({ profile, onClose, onSaved, onLogOut }: Omit<Props, 'field'>) {
+function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'field'>) {
   const saved: NewProfile = { ...profile, default_budget: profile.default_budget ?? '' }
   const [form, setForm] = useState(saved)
   const [errors, setErrors] = useState<ProfileErrors>({})
@@ -101,6 +104,8 @@ function Panel({ profile, onClose, onSaved, onLogOut }: Omit<Props, 'field'>) {
           </Button>
         </div>
       </form>
+      <PastOrders onAgain={onAgain} />
+      <Memories />
       <AssistantToken />
       <p>
         Dish photos are from Wikimedia Commons.{' '}

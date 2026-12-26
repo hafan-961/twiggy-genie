@@ -2,6 +2,8 @@
 
 import asyncio
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
 import pytest
@@ -66,9 +68,9 @@ def app(sessions):
     return create_app(settings, login_transport=fake_providers.TRANSPORT)
 
 
-@pytest_asyncio.fixture(scope="session")
-async def server_url(app):
-    """The real app on a real port."""
+@asynccontextmanager
+async def running(app) -> AsyncIterator[str]:
+    """The real app on a real port. Gives its address."""
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
     task = asyncio.create_task(server.serve())
     while not server.started:
@@ -77,6 +79,12 @@ async def server_url(app):
     yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
     server.should_exit = True
     await task
+
+
+@pytest_asyncio.fixture(scope="session")
+async def server_url(app):
+    async with running(app) as url:
+        yield url
 
 
 @pytest.fixture

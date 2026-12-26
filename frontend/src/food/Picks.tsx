@@ -5,12 +5,12 @@ import { count } from '../words.ts'
 import type { Shop } from './Buy.tsx'
 import { onePerKind, picks } from './choose.ts'
 import DishCard from './DishCard.tsx'
-import { NotYet } from './Page.tsx'
+import { Nothing, NotYet } from './Page.tsx'
 import { fullRows } from './rows.ts'
 
 export default function Picks({ food, shop }: { food: DishesControl; shop: Shop }) {
   const { dishes } = food
-  if (dishes?.length === 0) return null // Genie says why, if you ask
+  if (dishes?.length === 0) return <Nothing food={food} />
   const { heading, chosen } = picks(dishes ?? [])
   const spans = fullRows(chosen.length, [3, 3, 1])
   return (

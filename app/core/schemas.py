@@ -200,3 +200,4 @@ class OrderView(BaseModel):
     )
     status_note: str | None = Field(description="Explains the demo clock; empty once cancelled")
     cancellable: bool
+    times: int | None = Field(None, description="With usual=true: how often they ordered this")
