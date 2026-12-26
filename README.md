@@ -235,12 +235,13 @@ uv run ruff check .
 | Auth and profiles, commerce API, MCP server, guardrails | Done |
 | Login with Google, Facebook and X | Written, and tested against stand-ins for the three. Shown once their keys are set |
 | Genie web agent: streaming chat, dish cards, tool trace, live bill, login page, profile | Done |
+| Talking with Genie: tap Talk once, then just speak. Whisper (Groq) listens, a human voice from Sarvam (or Deepgram) answers, and you can interrupt. Without their keys, or when a free limit is used up, the browser's own speech takes over | Done |
 | Bonus G1: replies flow in word by word. Each tool call shows live, in plain words, with its result, its time and whether AI was used | Done |
-| Backup models for Genie | Done: two models on Groq and three more from Google. OpenRouter is written, but tested only against a stand-in |
+| Backup models for Genie | Done: two models on Groq and three more from Google. Two free ones on OpenRouter come last |
 | Live order tracking in the chat and on the bill | Done |
 | Evals | Done: [results](#evals) |
 | Preference memory (bonus G2) | Done: Genie asks "Your usual from Tadka Cafe 73 (1 x Butter Chicken, Rs 341)?", and puts dishes you order often first. Past orders with "Order again" are in the profile. Also "order my usual", "same as last time", and what you say you like, don't like or can't eat. It counts in later chats, and you can see and delete it in your profile |
-| Hinglish | Done, also in Hindi letters. Allergies, price limits, yes and no are understood in code too, not only by the model |
+| Hinglish | Done, also in Hindi letters. Genie answers in the language of the message. Allergies, price limits, yes and no are understood in code too, not only by the model |
 | Voice ordering | Done, with the browser's own speech: tap the microphone, speak, and Genie reads its reply aloud. Tested in Chrome with a simulated microphone. Safari and Edge offer the same speech feature but are not tested, and Firefox shows no microphone |
 | Deployment | Live at https://twiggy-genie-xp1e.onrender.com (config in [render.yaml](render.yaml)) |
 

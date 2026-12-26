@@ -9,7 +9,8 @@ from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
 from app.agent.fallback import AllModelsBusy
-from app.agent.graph import Turn, build_graph, wants_yes_or_no
+from app.agent.graph import Turn, add_usage, build_graph, wants_yes_or_no
+from app.agent.hindi import Translator, language_to_use
 from app.agent.llm import Model
 from app.agent.tools import connect
 from app.core.memory import Memories
@@ -76,8 +77,18 @@ class Genie:
         self._running.add(task)
         task.add_done_callback(self._running.discard)
         task.add_done_callback(lambda _: events.put_nowait(None))
+        language = language_to_use(message, [])  # until the graph has looked at the chat so far
+        hindi = Translator(self._model, language) if language != "English" else None
         while event := await events.get():
-            yield event
+            if event["type"] == "language":
+                hindi = Translator(self._model, event["language"])
+            elif not hindi:
+                yield event
+            else:
+                for each in await hindi.turn(event):
+                    if each["type"] == "done" and hindi.used:
+                        each["usage"] = add_usage(each["usage"], hindi.used)
+                    yield each
 
     async def _turn(
         self, token: str, conversation_id: str, message: str, memories: Memories, name: str, emit

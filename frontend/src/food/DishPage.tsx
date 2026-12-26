@@ -25,7 +25,7 @@ export default function DishPage({ food, shop, id, kind, by }: Props) {
   const only = one ?? (places(same) === 1 ? same[0] : undefined)
   if (same.length === 0) {
     return (
-      <Page title="Dish">
+      <Page title="Dish" closes>
         <h1 tabIndex={-1}>{food.dishes ? "You can't order this right now" : 'One moment…'}</h1>
         {food.dishes ? (
           <p className="sub">
@@ -41,7 +41,7 @@ export default function DishPage({ food, shop, id, kind, by }: Props) {
     )
   }
   return (
-    <Page title={kindOf(same[0])}>
+    <Page title={kindOf(same[0])} closes>
       {only ? (
         <OneDish dish={only} shop={shop} places={places(same)} heading="h1" />
       ) : (

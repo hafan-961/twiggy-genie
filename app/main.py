@@ -16,12 +16,13 @@ from starlette.routing import Route
 from app.agent.fallback import build_model
 from app.agent.genie import Genie
 from app.agent.llm import Model
-from app.api import account, chat, shop, social
+from app.api import account, chat, shop, social, voice
 from app.api.deps import new_rate_limit_store
 from app.config import Settings
 from app.core.errors import AppError
 from app.db.session import create_engine_and_sessions
 from app.mcp_server.server import build_mcp
+from app.voice import Voice
 
 # HTTP status for each error code; rule refusals not listed here are 409 Conflict.
 STATUS = {
@@ -32,6 +33,7 @@ STATUS = {
     "UNKNOWN_CITY": 422,
     "RATE_LIMITED": 429,
     "GENIE_UNAVAILABLE": 503,
+    "VOICE_UNAVAILABLE": 503,
 }
 
 # Built by `npm run build` in frontend/.
@@ -63,6 +65,7 @@ def create_app(
             yield
             if genie:
                 await genie.close()
+            await app.state.voice.close()
         await engine.dispose()
 
     app = FastAPI(title="Twiggy", lifespan=lifespan)
@@ -70,12 +73,14 @@ def create_app(
     app.state.sessions = sessions
     app.state.genie = genie
     app.state.login_transport = login_transport
+    app.state.voice = Voice(settings)
     app.state.rate_limits = new_rate_limit_store()
     app.add_exception_handler(AppError, app_error_response)
     app.include_router(account.router)
     app.include_router(social.router)
     app.include_router(shop.router)
     app.include_router(chat.router)
+    app.include_router(voice.router)
 
     @app.get("/health")
     async def health() -> dict[str, str]:

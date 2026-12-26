@@ -41,6 +41,8 @@ from app.agent.asking import (
     asks_to_swap,
     says_for_how_many,
 )
+from app.agent.hindi import language_to_use
+from app.agent.hinglish import is_ours
 from app.agent.llm import Model, Request, Usage
 from app.agent.spelling import put_right
 from app.agent.tools import MODEL_TOOLS, REPLY, McpTools, ToolResult, as_text
@@ -167,7 +169,7 @@ def _to(runtime: Run, words: str) -> str:
     return f"{words}, {runtime.context.name}" if runtime.context.name else words
 
 
-def _add_usage(total: dict, used: Usage) -> dict:
+def add_usage(total: dict, used: Usage) -> dict:
     """Count one more call. Per model, because a fallback may have a different price."""
     one_call = {"calls": 1, **{key: value for key, value in used.items() if key != "model"}}
     before = total.get(used["model"], {})
@@ -216,14 +218,15 @@ def _hello(state: State, runtime: Run) -> str:
     return "" if met else f"{_to(runtime, 'Happy to help')}."
 
 
-async def _write_hello(state: State, runtime: Run, usage: dict) -> tuple[str, dict]:
-    """A new greeting every time, by the model, and the usage. Empty if it's too slow or says more
-    than hello: what is in the cart, and what they can have, is for code to say."""
+async def _write_hello(state: State, runtime: Run, language: str) -> tuple[str, dict]:
+    """A new greeting every time, by the model, and the usage. Empty if it's too slow, in
+    another language, or says more than hello: what is in the cart, and what they can have, is for
+    code to say."""
     name = runtime.context.name
     said = [m["text"].split("\n")[0] for m in state.get("history", []) if m["role"] == "assistant"]
     prompt = prompts.GREET.format(
         style=random.choice(prompts.GREETING_STYLES),
-        language="the language of their message",
+        language=prompts.LANGUAGES[language],
         # The model never gets the name: people choose it themselves.
         name=" Write NAME where their name goes, once." if name else "",
         when=datetime.now(rules.INDIA).strftime("It is %A, %-I %p"),
@@ -235,12 +238,13 @@ async def _write_hello(state: State, runtime: Run, usage: dict) -> tuple[str, di
             answer, used = await runtime.context.model.act(messages, [REPLY])
     except Exception as error:  # a greeting is no reason to fail
         logger.warning("No greeting from the model (%s)", type(error).__name__)
-        return "", usage
+        return "", {}
     words = answer.tool_calls[0]["args"].get("text") if answer.tool_calls else answer.text
+    ours = is_ours(re.sub(r"\bNAME\b", "", str(words or "")), language)
     words = " ".join(str(words or "").replace("NAME", name).split())
     words = words if words[-1:] in "!.…" or not words[-1:].isalnum() else f"{words}!"
-    fine = 0 < len(words) <= 200 and not re.search(r"[?₹]|\d|\bRs\b", words)
-    return words if fine and not claims_a_change(words) else "", _add_usage(usage, used)
+    fine = ours and 0 < len(words) <= 200 and not re.search(r"[?₹]|\d|\bRs\b", words)
+    return words if fine and not claims_a_change(words) else "", add_usage({}, used)
 
 
 def _which(items: list[dict]) -> str:
@@ -284,6 +288,9 @@ async def begin(state: State) -> dict:
 
 async def route(state: State, runtime: Run) -> dict:
     tools = runtime.context.tools
+    earlier = [said["text"] for said in state.get("history", []) if said["role"] == "user"]
+    if (language := language_to_use(state["message"], earlier)) != "English":
+        runtime.context.emit({"type": "language", "language": language})  # see hindi.py
     message = put_right(state["message"])
     offered = state["offered"]
     pending, off_diet = offered["pending"], offered.get("pending_diet")
@@ -342,7 +349,7 @@ async def route(state: State, runtime: Run) -> dict:
     # What they asked for before this message
     last = (offer or {}).get("request") or state.get("request") or {}
     if greets := is_greeting(message):
-        fresh["hello"], fresh["usage"] = await _write_hello(state, runtime, {})
+        fresh["hello"], fresh["usage"] = await _write_hello(state, runtime, language)
     if offer and not greets:
         options = offer["options"]
         only = options[0] if len(options) == 1 else None
@@ -403,7 +410,8 @@ async def route(state: State, runtime: Run) -> dict:
                 earlier="\n".join(earlier) or "none", message=state["message"]
             ),
         )
-        fresh["usage"] = _add_usage({}, used)
+        fresh["usage"] = add_usage({}, used)
+        request.language = language  # code decides, not the model
         if request.intent in ("suggest", "more", "restaurants"):
             wish, request.intent = request.intent, "menu"
         if request.restaurant and not is_a_name(request.restaurant):
@@ -1212,7 +1220,7 @@ async def agent(state: State, runtime: Run) -> dict:
     return {
         "scratch": [*state["scratch"], answer],
         "rounds": rounds,
-        "usage": _add_usage(state["usage"], used),
+        "usage": add_usage(state["usage"], used),
     }
 
 
@@ -1600,13 +1608,18 @@ async def _model_call(state: State, runtime: Run, name: str, args: dict) -> Tool
     return await tools.call(name, **args)
 
 
-def _check_reply(words: str, changed: bool, should_add: bool) -> ToolResult:
+def _check_reply(words: str, language: str, changed: bool, should_add: bool) -> ToolResult:
     """Whether the user may see this reply. If not, the model is told why and tries again."""
     if claims_a_change(words) and not changed:
         return ToolResult(
             code="NOTHING_CHANGED",
             message="You haven't changed the cart, so don't say you have. Call add_to_cart if the "
             "user asked for this dish, or reply differently.",
+        )
+    if not is_ours(words, language, or_english=True):
+        return ToolResult(
+            code="WRONG_LANGUAGE",
+            message=f"Reply again, in {prompts.LANGUAGES[language]}. Use no other language.",
         )
     if should_add:
         return ToolResult(
@@ -1632,12 +1645,15 @@ async def call_tools(state: State, runtime: Run) -> dict:
     told = any("LIMIT_EXCEEDED" in str(m.content) for m in scratch if m.type == "tool")
     update: dict[str, Any] = {"next": "agent"}
     replies: list[str] = []
+    language = state["request"]["language"]
     finished = True
     for call in scratch[-1].tool_calls:
         name, args = call["name"], dict(call["args"])
         words = str(args.pop("text" if name == "reply" else "say", None) or "").strip()
         if name == "reply":
-            result = _check_reply(words, changed, should_add and bool(seen) and not changed)
+            result = _check_reply(
+                words, language, changed, should_add and bool(seen) and not changed
+            )
         else:
             now = state | {"cart": cart, "seen": seen}
             result = await _model_call(now, runtime, name, args)
@@ -1656,6 +1672,8 @@ async def call_tools(state: State, runtime: Run) -> dict:
             cart = result.data
             changed = True
             runtime.context.emit({"type": "cart"})
+            if words and not is_ours(words, language, or_english=True):
+                words = _what_changed(state["cart"], cart)
         if result.code == "NOTHING_FITS":
             nothing.append(result)
 
@@ -1680,6 +1698,8 @@ async def call_tools(state: State, runtime: Run) -> dict:
             question = _ask_first(now, runtime, {"items": lines}, total, instead_of, then)
             return {"scratch": scratch, "cart": cart, "changed": changed, **question}
 
+    # It got its second chance.
+    again = sum("WRONG_LANGUAGE" in str(m.content) for m in scratch if m.type == "tool") > 1
     # Our own first look covers every restaurant, so then nothing fits for sure. Later on, the model
     # may have searched for something else although the menu it was given has what they want.
     request, first = state["request"], state["rounds"] == 0
@@ -1703,7 +1723,7 @@ async def call_tools(state: State, runtime: Run) -> dict:
                     f"\nLEFT_OUT: The user also named {' and '.join(left)}. Add it now, or say why "
                     "not. They have read your reply, so don't repeat it."
                 )
-        elif state["rounds"] >= MAX_ROUNDS:
+        elif state["rounds"] >= MAX_ROUNDS or again:
             sorry = "Sorry, I couldn't work that out. Could you put it another way?"
             update |= {"reply": _say(state, runtime, sorry), "next": "checkout"}
     return {

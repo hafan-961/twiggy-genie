@@ -1,6 +1,7 @@
 // How things are said on screen.
+import { HINDI } from './hindi.ts'
 import { ALLERGENS } from './options.ts'
-import type { Status, VegType } from './types.ts'
+import type { Language, Status, VegType } from './types.ts'
 
 export const rupees = (amount: number) => `₹${amount.toLocaleString('en-IN')}`
 
@@ -75,7 +76,8 @@ export const orderTitle = (status: Status) =>
   STEPS.find((step) => step.status === status)?.title ?? 'Cancelled'
 
 /** A new step, as the chat tells it. `restaurant`: or restaurants, "Chaat Hub 1 and Spice Point 50". */
-export function news(status: Status, restaurant: string, id: number) {
+export function news(status: Status, restaurant: string, id: number, language?: Language) {
+  if (language) return HINDI[language].news(status, restaurant, id)
   return {
     PLACED: `Order ${id} is placed.`,
     ACCEPTED: `${restaurant} accepted your order.`,

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError, problemOf, whenSignedOut } from './api.ts'
+import { Diet } from './food/placePhotos.ts'
 import Ordering from './Ordering.tsx'
 import { Button, Logo, Notice } from './parts.tsx'
 import Start from './start/Start.tsx'
@@ -66,5 +67,9 @@ export default function App() {
     )
   }
   if (profile === null) return <Start note={note} onSignedIn={setProfile} />
-  return <Ordering key={profile.id} profile={profile} onSaved={setProfile} onLogOut={logOut} />
+  return (
+    <Diet value={profile.diet}>
+      <Ordering key={profile.id} profile={profile} onSaved={setProfile} onLogOut={logOut} />
+    </Diet>
+  )
 }

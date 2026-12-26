@@ -224,6 +224,10 @@
   .page .one {
     @apply mt-3;
   }
+  .page .close {
+    @apply sticky top-2 z-10 mt-2 -mb-2 ml-auto bg-white;
+    border: 1.5px solid var(--color-edge);
+  }
   @container talk (max-width: 759px) {
     .one {
       @apply grid-cols-1;
@@ -376,22 +380,58 @@
   .wish {
     @apply flex flex-wrap items-baseline gap-x-3 gap-y-1;
     & .pick {
-      @apply relative cursor-pointer text-beet;
-      border-bottom: 2.5px solid currentColor;
-      &:hover {
-        @apply text-beet-deep;
-      }
-      &:has(:focus-visible) {
-        outline: 3px solid var(--color-beet);
-        outline-offset: 4px;
+      @apply relative;
+      & button {
+        @apply text-left text-beet;
+        border-bottom: 2.5px solid currentColor;
+        &:hover {
+          @apply text-beet-deep;
+        }
+        &:focus-visible {
+          outline-offset: 4px;
+        }
       }
       & .icon {
         @apply mb-0.5 ml-1.5 inline;
       }
-      /* The browser's own list opens on top of the words. */
-      & select {
-        @apply absolute inset-0 w-full cursor-pointer text-base tracking-normal opacity-0;
+    }
+    & .options {
+      @apply absolute z-10 grid w-max overflow-y-auto overscroll-contain rounded-[18px] bg-white p-1.5 text-lg leading-6 font-[560] tracking-normal text-ink;
+      top: calc(100% + 10px);
+      left: 0;
+      min-width: 100%;
+      max-width: calc(100vw - 24px);
+      border: 1.5px solid var(--color-line);
+      box-shadow: 0 14px 34px rgb(42 15 28 / 0.16);
+      animation: options 0.14s ease-out;
+      & [role='option'] {
+        @apply flex min-h-[46px] cursor-pointer items-center gap-2 rounded-xl pt-px pr-5 pl-3;
+        &.at {
+          @apply bg-beet-tint;
+        }
+        &[aria-selected='true'] {
+          @apply font-[680] text-beet;
+        }
       }
+      & .tick {
+        @apply grid w-5 flex-none place-items-center;
+      }
+      & .icon {
+        @apply m-0 block;
+      }
+      /* Colours of our own are gone in this mode. */
+      @media (forced-colors: active) {
+        & .at {
+          outline: 2px solid Highlight;
+          outline-offset: -2px;
+        }
+      }
+    }
+  }
+  @keyframes options {
+    from {
+      transform: translateY(-6px);
+      opacity: 0;
     }
   }
   .course {

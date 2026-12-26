@@ -188,8 +188,13 @@ def _strict(schema: dict) -> dict:
 class OpenAIStyleModel:
     """Any service with OpenAI's chat completions API, such as Groq or OpenRouter."""
 
-    def __init__(self, base_url: str, api_key: str, model: str, options: dict):
+    def __init__(
+        self, base_url: str, api_key: str, model: str, options: dict, explains: bool = False
+    ):
+        """`explains`: the service only holds the answer to the schema, and doesn't show it to the
+        model. So we do, or it has to guess what the fields mean."""
         self.name = model
+        self._explains = explains
         self._options = options
         self._http = httpx.AsyncClient(
             base_url=base_url,
@@ -225,6 +230,9 @@ class OpenAIStyleModel:
             "strict": True,
             "schema": _strict(Request.model_json_schema()),
         }
+        if self._explains:
+            fields = json.dumps(schema["schema"], ensure_ascii=False)
+            system = f"{system}\n\nAnswer with JSON that fits this schema:\n{fields}"
         answer, usage = await self._ask(
             [SystemMessage(system), HumanMessage(conversation)],
             response_format={"type": "json_schema", "json_schema": schema},

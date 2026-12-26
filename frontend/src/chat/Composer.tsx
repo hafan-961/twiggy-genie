@@ -2,7 +2,9 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { Icon } from '../parts.tsx'
 import { useWide } from '../useWide.ts'
-import { canListen, LANGUAGES, useListening } from '../voice.ts'
+import type { TalkControl } from '../talk/useTalk.ts'
+import { canListen, LANGUAGES, prepareVoice, useListening } from '../voice.ts'
+import TalkBar from './TalkBar.tsx'
 
 const MOST = 1000 // letters in one message. The server reads no more.
 
@@ -14,11 +16,12 @@ type Props = {
   empty: boolean
   /** Genie is reading a reply aloud. */
   speaking: boolean
+  talk: TalkControl
   onHush: () => void
   onSend: (text: string, how: { spoken: boolean }) => void
 }
 
-export default function Composer({ box, busy, empty, speaking, onHush, onSend }: Props) {
+export default function Composer({ box, busy, empty, speaking, talk, onHush, onSend }: Props) {
   const wide = useWide()
   const [draft, setDraft] = useState('')
   const [language, setLanguage] = useState(navigator.language.startsWith('hi') ? 'hi-IN' : 'en-IN')
@@ -50,11 +53,19 @@ export default function Composer({ box, busy, empty, speaking, onHush, onSend }:
   function listen(language: string) {
     stop()
     setTried(true)
+    void prepareVoice()
     voice.start(language)
   }
 
   const ask = empty ? 'Dish, mood or budget' : 'Ask for something else'
   const reading = wide ? 'Genie is reading aloud' : 'Reading…'
+  if (talk.step !== 'off') {
+    return (
+      <div className="compose">
+        <TalkBar talk={talk} />
+      </div>
+    )
+  }
   return (
     <div className="compose">
       <form
@@ -141,13 +152,33 @@ export default function Composer({ box, busy, empty, speaking, onHush, onSend }:
         )}
         {!listening && (
           <>
-            {canListen && !speaking && <span className="line" />}
+            {!speaking && (
+              <button
+                type="button"
+                className="btn converse"
+                title="Talk with Genie, without tapping again"
+                aria-disabled={busy || undefined}
+                onClick={() => {
+                  if (busy) return
+                  stop()
+                  setTried(false)
+                  talk.start(language)
+                }}
+              >
+                Talk
+              </button>
+            )}
             <button className="send" aria-label="Send" title="Send" aria-disabled={!ready}>
               <Icon name="up" />
             </button>
           </>
         )}
       </form>
+      {!tried && talk.problem && (
+        <p className="under" role="alert">
+          {talk.problem}
+        </p>
+      )}
       {tried && voice.problem && (
         <p className="under" role="alert">
           {voice.problem}

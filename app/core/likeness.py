@@ -63,6 +63,11 @@ def kind_of(query: str) -> str | None:
     return None
 
 
+def _sound(word: str) -> str:
+    """Endings that sound alike: Whisper writes "rasmale" for a Rasmalai."""
+    return re.sub(r"(?:[ae]?[iy]|ee|e)$", "i", word)
+
+
 def spelled_right(query: str, names: Iterable[str]) -> str | None:
     """The query with the spelling of these dishes. None if it isn't like any of them."""
     names = sorted({name.lower() for name in names})
@@ -76,6 +81,8 @@ def spelled_right(query: str, names: Iterable[str]) -> str | None:
         if len(word) > 4 and word.isalpha():
             cutoff = KNOWN_WORD if word in _KIND_OF else ONE_WORD
             alike = difflib.get_close_matches(word, known, n=1, cutoff=cutoff)
+            if not alike and word not in _KIND_OF:
+                alike = [name for name in known if _sound(name) == _sound(word)][:1]
         found += alike or [word]
     changed = " ".join(found)
     return changed if changed != " ".join(query.lower().split()) else None

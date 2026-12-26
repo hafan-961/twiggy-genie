@@ -4,6 +4,52 @@ Where the build stands. The plan is in [plan.md](plan.md). Update this file afte
 
 Last updated: 2026-12-26.
 
+## A photo of its own for each restaurant (2026-12-26)
+
+- **What the user decided:** the photo suits the name (Sweet Corner: a sweet), also where the menu differs, and no two
+  restaurants in a list share one. Names that say nothing, such as Urban, Royal, Desi and Tadka, get a dish they sell.
+- **How:** a fixed list in [placePhotos.ts](../frontend/src/food/placePhotos.ts), used in the chat too. Where the photo has
+  meat, fish or egg there is a second one for everybody who isn't on "nonveg". Three dosa photos are new (Wikimedia).
+
+## Genie answers in English, Hindi or Hinglish (2026-12-26)
+
+- **What the user decided:** the reply is in the language of each message, and never in a fourth one.
+- **How:** the chat itself, its checks and what it remembers stay in English. [hindi.py](../app/agent/hindi.py) turns only what
+  leaves it: nearly every sentence written by code has a rule, so that costs no model and no wait. The words of a model
+  go to a model once more, with names and prices hidden, for at most 4 seconds. If one of them is missing afterwards, or
+  the sentence is about allergies, a total or a yes, it stays in English. A new sentence in graph.py needs a rule there.
+- **[hinglish.py](../app/agent/hinglish.py)** tells the languages apart by small words, and writes the Hindi rules in English letters.
+  "2", "ok", "Hai" or the name of a dish keep the language of the chat. Any other language gets English. A greeting in
+  the wrong language isn't shown; a reply is asked for once more, and then a sentence of our own is used.
+- **Web app:** its own words are in [hindi.ts](../frontend/src/hindi.ts). Buttons on the bill, dish cards and the side panels stay in English.
+
+## Menus on the dishes page (2026-12-26)
+
+- The three choices in "I feel like …" open a list in Twiggy's own look: [Pick.tsx](../frontend/src/food/Pick.tsx). It works by keyboard like a `<select>`.
+
+## Talking with Genie (2026-12-26)
+
+- **What the user decided:** a conversation without tapping, Whisper to listen, a human voice to answer, only free services.
+- **Server:** [voice.py](../app/voice.py) asks Whisper on Groq (`GROQ_API_KEY`, as for the chat) to listen. Sarvam reads
+  aloud (`SARVAM_API_KEY`, Hindi and Indian English, Rs 100 free once), and Deepgram (`DEEPGRAM_API_KEY`, English only,
+  $200 free once) when Sarvam can't. Not Azure, as it asks for a payment card. Each visitor gets 40 recordings, 5,000
+  letters from Sarvam and 12,000 from Deepgram a day. The keys never reach the browser. Recordings aren't kept.
+- **Web app:** [useTalk.ts](../frontend/src/talk/useTalk.ts) is the loop, `hearing.ts` tells speech from quiet, `spoken.ts` says a
+  reply in short. The browser's own speech takes over if a service is missing; Genie can't be interrupted then, because it
+  would hear itself. It stops after 30 quiet seconds, in another tab, or on "stop" and "bye".
+- **Orders:** what is said goes through the chat like a typed message. If someone interrupts the total, a "yes" doesn't order:
+  the total is read again first.
+- **In step:** the voice is asked for sentence by sentence, all at once, and each word shows as it is said (`Voiced` in
+  `spoken.ts`). If there is no sound after 2.5 seconds, the text shows anyway.
+- **Languages:** Whisper finds out by itself whether it's English or Hindi. For a single word it is told the language of the
+  talk, uses the larger model, and drops what it isn't sure of, so that a cough can't be a yes.
+- **Second key:** `SARVAM_API_KEY_2` is asked when the first can't, before Deepgram. `GEMINI_API_KEY_2` and
+  `GROQ_API_KEY_2` work the same way for Genie's models and for Whisper: same model, second key, then the next model.
+- **OpenRouter:** tried with a real key. Its models read "show me rasmalai" as a question about the cart, because the service
+  doesn't show them what the fields mean. We now do (`explains` in `llm.py`), and then they answer right.
+- **Checked:** in Chrome with recorded sentences and the real Whisper, from "show me rasmalai" to a placed order. Both human
+  voices answered with the real keys, and Whisper understood them. Not on a phone, nor in Safari.
+
 ## Closer suggestions, in a kinder tone (2026-12-26)
 
 - **Found by the user:** "show me rasamalai" got "There's no rasamalai … You can have:" and two curries. Rasmalai was on the
@@ -191,7 +237,7 @@ Last updated: 2026-12-26.
 - **Day 5, Hinglish:** yes and no, allergies, price limits and vague requests are read in code in
   Hinglish and Hindi letters (`YES`, `NO` and `SAYS_NOTHING` in wording.py, `_HINDI` and the patterns
   below it in rules.py). Genie answers in the language of the message, but what code writes (questions,
-  lists, previews) is always in English. Three eval cases, all passed.
+  lists, previews) was in English until 2026-12-26 (see the top). Three eval cases, all passed.
 - **Day 5, voice:** [voice.ts](../frontend/src/voice.ts) uses the browser's own speech, so it needs
   no key and nothing on our server (Chrome sends the sound to Google to recognise it). It needs HTTPS
   or localhost. A spoken message is sent by itself and its reply is read aloud; a typed one stays

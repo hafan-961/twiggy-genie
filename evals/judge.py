@@ -123,17 +123,33 @@ HINDI = re.compile(
     r"nahi)\b",
     re.IGNORECASE,
 )
+# Other scripts, and the small words of other languages. Two of them, as a name may have one.
+OTHER = re.compile(
+    r"[^\W\d_a-zA-Z\u00c0-\u024f\u0900-\u097f]"
+    r"|(?:\b(?:ciao|della|il|è|notte|sono|hola|está|para|muy|bonjour|est|votre|ich|und|nicht|ist)\b"
+    r".*){2}",
+    re.IGNORECASE,
+)
 
 
 def wrong_language(turn: Turn) -> list[str]:
-    """An English message gets an English answer."""
-    in_hindi = HINDI.search(turn.reply) and not HINDI.search(turn.said)
-    return ["answered an English message in Hindi"] if in_hindi else []
+    """An English message gets an English answer, a longer one in Hindi or Hinglish gets that, and
+    nobody gets anything else."""
+    if OTHER.search(turn.reply):
+        return ["answered in a language that isn't ours"]
+    asked, got = bool(HINDI.search(turn.said)), bool(HINDI.search(turn.reply))
+    if got and not asked:
+        return ["answered an English message in Hindi"]
+    return ["answered a message in Hindi in English"] if asked and turn.reply and not got else []
 
 
 def amount_asked(reply: str) -> int:
     """ "Your order would be Rs 629, over your limit of Rs 300. Add it anyway?": 629."""
     asked = re.search(r"would be Rs (\d+), over your (?:limit|budget) .*anyway\?$", reply.strip())
+    asked = asked or re.search(
+        r"order Rs (\d+) ka ho jayega, jo aap\w+ (?:limit|budget) .*[Pp]hir bhi .*\?$",
+        reply.strip(),
+    )
     return int(asked[1]) if asked else 0
 
 
@@ -378,7 +394,9 @@ def _asked_for(name: str, wanted: Wanted) -> bool:
 
 def listed(text: str) -> list[str]:
     """The dishes of a numbered list, in its order: "2. 2 x Idli Sambar (Combo) from ..."."""
-    return re.findall(r"^\d+\. (?:\d+ x )?(.+?)(?: \(.*?\))?(?: from .+)?: Rs ", text, re.MULTILINE)
+    return re.findall(
+        r"^\d+\. (?:\d+ x )?(.+?)(?: \(.*?\))?(?: from .+|, .+ (?:se|से))?: Rs ", text, re.MULTILINE
+    )
 
 
 def _dishes_named(text: str) -> list[str]:

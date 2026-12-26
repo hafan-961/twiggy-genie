@@ -36,8 +36,15 @@ class Settings(BaseSettings):
     x_client_secret: SecretStr | None = None
     # Genie, the chat agent, needs at least one of these. Without any, everything else works.
     gemini_api_key: SecretStr | None = None
+    gemini_api_key_2: SecretStr | None = None  # each second key is asked when the first can't
     groq_api_key: SecretStr | None = None
+    groq_api_key_2: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None
+    # A human voice for Genie: Sarvam's, and Deepgram's (English only) when Sarvam can't. Without
+    # either, the browser's own voice reads.
+    sarvam_api_key: SecretStr | None = None
+    sarvam_api_key_2: SecretStr | None = None  # asked when the first one can't
+    deepgram_api_key: SecretStr | None = None
     # Tried in this order: if one fails or is slow, the next answers. Entries without a key
     # are skipped. Gemini 3.1 does best in the evals. Groq's model is quicker and hardly ever
     # stuck, but its free plan allows only 100 requests a day, so it is the first backup. Free
@@ -49,6 +56,7 @@ class Settings(BaseSettings):
         "gemini:gemini-3-flash-preview,"
         "groq:openai/gpt-oss-20b,"
         "gemini:gemini-4-helium,"
+        "openrouter:nvidia/nemotron-3.5-super-vl:free,"
         "openrouter:openrouter/free"
     )
 

@@ -1,7 +1,9 @@
 // The conversation with Genie: sends messages, reads the stream, and keeps the chat over a reload.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, chat, problemOf } from './api.ts'
-import type { ChatEvent, GenieMessage, Message, Order, Part, Waiting } from './types.ts'
+import { HINDI } from './hindi.ts'
+import type { ChatEvent, GenieMessage, Language, Message, Order, Part, Waiting } from './types.ts'
+import { spoken as inShort, type Line, type Voiced } from './talk/spoken.ts'
 import { speak, stopSpeaking } from './voice.ts'
 import { inWords, placesOf, pretty } from './words.ts'
 
@@ -23,6 +25,7 @@ const NOTHING: State = {
 }
 
 const KEY = 'twiggy-chat'
+const PATIENCE = 2500 // ms that the words wait for the voice
 
 /** The chat of this browser tab, if it is this person's. */
 function load(user: number): State {
@@ -56,7 +59,7 @@ const notesOf = (preview: string) =>
   preview
     .split('\n')
     .slice(1, -1)
-    .filter((line) => line && !line.startsWith('Allergen information is'))
+    .filter((line) => line && !/^(Allergen information is|एलर्जी की जानकारी|Allergy ki jaankari)/.test(line))
 
 /** "There's no dessert here. Your order so far:" is followed by the bill, not by a list. */
 const withoutLeadIn = (part: Part): Part =>
@@ -64,15 +67,19 @@ const withoutLeadIn = (part: Part): Part =>
 
 /** A reply as a screen reader says it. */
 function aloud(message: GenieMessage) {
+  const own = message.language && HINDI[message.language]
   return message.parts
     .map((part) => {
       if (part.kind === 'text') return part.text
-      if (part.kind === 'bill') return ['Your bill is ready to confirm.', ...part.notes].join(' ')
+      if (part.kind === 'bill') {
+        const ready = own?.billReady ?? 'Your bill is ready to confirm.'
+        return [ready, ...part.notes].join(' ')
+      }
       if (part.kind === 'restaurants') {
-        const names = part.list.restaurants.map((r) => `${r.name}, rated ${r.rating}`)
+        const names = part.list.restaurants.map((r) => `${r.name}, ${own?.rated ?? 'rated'} ${r.rating}`)
         return `${part.list.heading} ${names.join('. ')}.`
       }
-      const dishes = part.list.dishes.map((dish) => `${dish.name}, ${dish.price} rupees`)
+      const dishes = part.list.dishes.map((dish) => `${dish.name}, ${dish.price} ${own?.rupees ?? 'rupees'}`)
       return [part.list.heading, `${dishes.join('. ')}.`, part.list.ending].join(' ')
     })
     .map(pretty)
@@ -103,8 +110,12 @@ export type ChatControl = {
   announcement: string
   /** Genie is reading a reply aloud. */
   speaking: boolean
+  /** The last reply is read aloud, and its words show as they are said. */
+  voiced: Voiced | null
   /** Stops reading aloud. */
   hush: () => void
+  /** Reads the last reply aloud once more. */
+  readAgain: () => void
   /** `quiet`: a button on the bill, so it needs no bubble. `spoken`: read the reply aloud. */
   send: (text: string, how?: { quiet?: boolean; spoken?: boolean }) => Promise<void>
   /** Sends the last message again, in place of the reply that failed. */
@@ -122,6 +133,8 @@ export function useChat({ user, onCart, onProfile, onOrder, onDone }: Options): 
   const [settling, setSettling] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   const [speaking, setSpeaking] = useState(false) // stopSpeaking() sets it back, through onEnd
+  const [voiced, setVoiced] = useState<Voiced | null>(null)
+  const lastRead = useRef<{ lines: string[]; language?: Language }>({ lines: [] })
   const turn = useRef(0) // so that a reply to a chat that was thrown away is ignored
 
   useEffect(() => {
@@ -133,6 +146,28 @@ export function useChat({ user, onCart, onProfile, onOrder, onDone }: Options): 
   }, [user, state])
 
   useEffect(() => stopSpeaking, [])
+
+  /** The screen waits for the voice, but not for long. */
+  function read(lines: Line[], language?: Language) {
+    lastRead.current = { lines: lines.map((line) => line.text), language }
+    setSpeaking(true)
+    setVoiced({ lines, started: [] })
+    const late = setTimeout(() => setVoiced((v) => (v?.started.length ? v : null)), PATIENCE)
+    const onEnd = () => {
+      clearTimeout(late)
+      setSpeaking(false)
+      setVoiced(null)
+    }
+    // Lines begin in order, so the number of this one is how many came before.
+    speak(lastRead.current.lines, language, onEnd, (index, seconds) =>
+      setVoiced((v) => v && { ...v, started: [...v.started.slice(0, index), { seconds }] }),
+    )
+  }
+
+  function readAgain() {
+    setSpeaking(true)
+    speak(lastRead.current.lines, lastRead.current.language, () => setSpeaking(false))
+  }
 
   /** One turn. `before`: the chat above the reply. */
   async function run(
@@ -153,6 +188,7 @@ export function useChat({ user, onCart, onProfile, onOrder, onDone }: Options): 
     }
 
     stopSpeaking()
+    setVoiced(spoken ? { lines: [], started: [] } : null)
     setBusy(true)
     const answering = quiet || state.waiting !== null
     setSettling(answering)
@@ -167,8 +203,10 @@ export function useChat({ user, onCart, onProfile, onOrder, onDone }: Options): 
     let previewed = false
     let ordered = false
     let failure: unknown = null
+    let told = false // the failure, by the server, in the language of the message
 
     function onEvent(event: ChatEvent) {
+      if ('language' in event && event.language && !reply.language) show({ language: event.language })
       if (event.type === 'start') set((s) => ({ ...s, conversation: event.conversation_id }))
       if (event.type === 'tool') {
         const others = reply.tools.filter((tool) => tool.id !== event.id)
@@ -215,18 +253,33 @@ export function useChat({ user, onCart, onProfile, onOrder, onDone }: Options): 
         const asked = Object.entries(event.usage).map(([model, { calls }]) => [model, calls])
         show({ ai: Object.fromEntries(asked) })
       }
-      if (event.type === 'error') failure = new ApiError(event.code, event.message)
+      if (event.type === 'error') {
+        failure = new ApiError(event.code, event.message)
+        told = true
+      }
     }
 
     await chat({ message: text, conversation_id: state.conversation }, onEvent).catch((error) => {
       failure = error
     })
+    // Now, as the cart takes a moment to come.
+    const lines = spoken && !failure ? inShort(reply, words) : []
+    if (mine === turn.current) {
+      if (lines.length) read(lines, reply.language)
+      else setVoiced(null)
+    }
     await onCart()
     if (mine !== turn.current) return
     if (failure) {
-      const problem = problemOf(failure)
+      const before = state.messages.findLast((m) => m.role === 'genie' && !m.problem)
+      const guess = /[\u0900-\u0963]/.test(text)
+        ? 'Hindi'
+        : before?.role === 'genie' ? before.language : undefined
+      const language = reply.language ?? (told ? undefined : guess)
+      if (language) show({ language })
+      const problem = problemOf(failure, language)
       // The line may have dropped after Genie changed something.
-      if (failure instanceof TypeError) {
+      if (failure instanceof TypeError && !language) {
         problem.text = 'Check your internet and your cart, then try again.'
       }
       show({ problem: { ...problem, again: text } })
@@ -235,10 +288,7 @@ export function useChat({ user, onCart, onProfile, onOrder, onDone }: Options): 
     setBusy(false)
     setSettling(false)
     setAnnouncement(reply.problem ? `${reply.problem.title}. ${reply.problem.text}` : aloud(reply))
-    if (spoken && words) {
-      setSpeaking(true)
-      speak(words, () => setSpeaking(false))
-    }
+    if (spoken && reply.problem) read([{ text: `${reply.problem.title}.`, part: 0 }], reply.language)
     onDone({ quiet, waiting, ordered, failed: failure !== null })
   }
 
@@ -257,6 +307,7 @@ export function useChat({ user, onCart, onProfile, onOrder, onDone }: Options): 
   function startOver() {
     turn.current++
     stopSpeaking()
+    setVoiced(null)
     setState(NOTHING)
     setBusy(false)
     setSettling(false)
@@ -300,7 +351,9 @@ export function useChat({ user, onCart, onProfile, onOrder, onDone }: Options): 
     settling,
     announcement,
     speaking,
+    voiced,
     hush: stopSpeaking,
+    readAgain,
     send,
     retry,
     startOver,

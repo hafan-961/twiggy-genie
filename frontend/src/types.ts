@@ -155,7 +155,7 @@ export type ToolEvent = {
 export type ChatEvent =
   | ToolEvent
   | { type: 'start'; conversation_id: string }
-  | { type: 'token'; text: string }
+  | { type: 'token'; text: string; language?: Language }
   | ({ type: 'dishes' } & DishList) // the next token is the same list as text
   | ({ type: 'restaurants' } & RestaurantList) // and here too
   | { type: 'cart' }
@@ -167,7 +167,10 @@ export type ChatEvent =
       yes_or_no: boolean
       usage: Record<string, { calls: number }> // by model
     }
-  | { type: 'error'; code: string; message: string }
+  | { type: 'error'; code: string; message: string; language?: Language }
+
+/** What Genie answered in. Hinglish is Hindi in English letters. */
+export type Language = 'Hindi' | 'Hinglish'
 
 /** What went wrong, and why. */
 export type Problem = { title: string; text: string }
@@ -185,6 +188,7 @@ export type GenieMessage = {
   tools: ToolEvent[]
   ai?: Record<string, number> // how often each model was asked. Known at the end
   order?: number // the order this reply placed, tracked or cancelled
+  language?: Language // not there for English
   problem?: Problem & { again: string } // again: what to send to try once more
 }
 

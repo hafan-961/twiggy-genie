@@ -64,9 +64,6 @@
       @apply mx-auto mt-3.5 flex flex-wrap justify-center gap-2.5;
       width: calc(100% - 2 * var(--side));
     }
-    & .promise {
-      @apply py-6 text-center text-[15.500px] leading-5 text-smoke;
-    }
 
     /* --- what was said --- */
     & .lane {
@@ -173,6 +170,10 @@
       }
     }
 
+    & .unsaid {
+      opacity: 0; /* Genie says it in a moment */
+    }
+
     /* --- the message box --- */
     & .box {
       --row: 46px; /* one line of text, and as high as every button */
@@ -267,6 +268,28 @@
         background: var(--color-beet);
       }
     }
+    & .talking {
+      @apply items-center;
+      border-color: var(--color-beet);
+      & p {
+        @apply min-w-0 flex-1 truncate;
+      }
+      & .wave i {
+        transform-origin: center;
+        transition: transform 0.2s;
+        transform: scaleY(0.35);
+      }
+      &.hearing .wave i,
+      &.speaking .wave i {
+        animation: sway 0.5s ease-in-out infinite alternate;
+      }
+      & .wave i:nth-child(even) {
+        animation-delay: -0.3s !important;
+      }
+      &.thinking .wave {
+        opacity: 0.4;
+      }
+    }
     & .under {
       @apply pt-2;
     }
@@ -294,5 +317,10 @@
 @keyframes flow {
   from {
     opacity: 0;
+  }
+}
+@keyframes sway {
+  to {
+    transform: scaleY(1);
   }
 }

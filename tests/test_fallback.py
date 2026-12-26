@@ -135,6 +135,16 @@ def test_uses_the_models_that_have_a_key_in_order():
         names(genie_models="gpt-oss-120b")
 
 
+async def test_the_second_key_answers_when_the_first_is_out_of_requests():
+    keys = {"gemini_api_key": "g", "gemini_api_key_2": "g2", "groq_api_key_2": "q2"}
+    model = build_model(Settings(_env_file=None, genie_models="gemini:a,groq:b", **keys))
+    assert [m.name for m in model.models] == ["a", "a", "b"]
+    first, second = Scripted("same", RuntimeError("429")), Scripted("same")
+    model = FallbackModel([first, second])
+    assert [await answered_by(model) for _ in range(2)] == ["same", "same"]
+    assert (first.calls, second.calls) == (1, 2)  # the first one rests, the second doesn't
+
+
 # --- services with OpenAI's API ---
 
 
@@ -169,6 +179,16 @@ async def test_reads_a_message_with_a_strict_schema(service):
     assert schema["strict"] is True
     assert set(schema["schema"]["required"]) == set(Request.model_fields)
     assert schema["schema"]["additionalProperties"] is False
+
+
+async def test_tells_a_model_about_the_fields_if_its_service_does_not(service):
+    service.message = {"content": HELLO.model_dump_json()}
+    await service.understand("Read this", "hi")
+    service._explains = True
+    await service.understand("Read this", "hi")
+    short, long = [sent["messages"][0]["content"] for sent in service.requests]
+    assert short == "Read this"
+    assert long.startswith("Read this\n") and "asks for food, as in" in long
 
 
 async def test_calls_tools_after_another_model_started_the_turn(service):
