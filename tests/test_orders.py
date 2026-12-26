@@ -223,6 +223,17 @@ async def test_an_allergy_stated_in_chat_sticks_to_the_cart(url, new_token):
     assert cart["limits"]["allergens"] == ["gluten", "peanut"]
 
 
+@pytest.mark.parametrize("said", ["peanut, wheat", "Cereals containing gluten", "tree-nuts"])
+async def test_an_allergy_in_other_words_blocks_the_dish(url, new_token, said):
+    token = await new_token()
+    await refused(
+        url, token, "add_to_cart", "ALLERGEN_BLOCKED", dish_id=UPMA, exclude_allergens=[said]
+    )
+    # Also if it was saved in the profile like that.
+    token = await new_token(allergens=[said])
+    await refused(url, token, "add_to_cart", "ALLERGEN_BLOCKED", dish_id=UPMA)
+
+
 async def test_a_new_allergy_blocks_what_is_already_in_the_cart(url, new_token):
     token = await new_token()
     await ok(url, token, "add_to_cart", dish_id=UPMA)

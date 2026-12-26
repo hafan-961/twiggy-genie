@@ -11,6 +11,8 @@ from datetime import datetime, time, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
+from app.core.allergens import AllergenSet, is_allergen, join_split_words, lookup
+from app.core.allergens import parse_allergens as parse_allergens
 from app.core.errors import AppError
 from app.core.schemas import MAX_RUPEES
 
@@ -27,90 +29,6 @@ HIGH_VALUE_LIMIT = 2000
 CONFIRM_HIGH_VALUE = "confirm_high_value"
 CONFIRM_OVER_BUDGET = "confirm_over_budget"
 DIET_ALIASES = {"vegetarian": "veg", "non-veg": "nonveg", "non_veg": "nonveg"}
-
-# What a person might say -> the dataset's allergen tags.
-ALLERGEN_TAGS: dict[str, tuple[str, ...]] = {
-    "dairy": ("dairy",),
-    "milk": ("dairy",),
-    "lactose": ("dairy",),
-    "gluten": ("gluten",),
-    "wheat": ("gluten",),
-    "soy": ("soy",),
-    "soya": ("soy",),
-    "peanut": ("peanut",),
-    "groundnut": ("peanut",),
-    "tree_nut": ("tree_nut",),
-    "cashew": ("tree_nut",),
-    "almond": ("tree_nut",),
-    "walnut": ("tree_nut",),
-    "pistachio": ("tree_nut",),
-    "nut": ("peanut", "tree_nut"),
-    "egg": ("egg",),
-    "shellfish": ("shellfish",),
-    "prawn": ("shellfish",),
-    "shrimp": ("shellfish",),
-    "crab": ("shellfish",),
-    "seafood": ("shellfish",),
-}
-# The same in Hindi, as people type it and as voice input writes it.
-_HINDI = {
-    "dairy": "doodh dudh दूध",
-    "gluten": "gehu gehun गेहूं गेहूँ",
-    "peanut": "moongfali mungfali moongphali mungphali मूंगफली मूँगफली",
-    "tree_nut": "kaju badam akhrot pista काजू बादाम अखरोट पिस्ता",
-    "egg": "anda ande अंडा अंडे",
-    "shellfish": "jhinga झींगा",
-}
-ALLERGEN_TAGS |= {word: (tag,) for tag, words in _HINDI.items() for word in words.split()}
-# Not a dataset tag, so these are also matched against dish names.
-NAME_MATCHED = dict.fromkeys(("seafood", "fish", "machli", "machhli", "मछली"), "fish")
-
-
-@dataclass(frozen=True)
-class AllergenSet:
-    tags: frozenset[str] = frozenset()
-    name_terms: frozenset[str] = frozenset()
-    unverified: tuple[str, ...] = ()
-
-    @property
-    def warnings(self) -> list[str]:
-        return [
-            f"Dishes aren't labelled for '{term}', so we can't confirm any dish is free of it. "
-            "Only dishes with it in their name are hidden."
-            for term in self.unverified
-        ]
-
-
-def _lookup(word: str) -> tuple[str, tuple[str, ...]]:
-    """Return the singular form of a word and its tags, if any."""
-    if word not in ALLERGEN_TAGS and word not in NAME_MATCHED and word.endswith("s"):
-        word = word[:-1]
-    return word, ALLERGEN_TAGS.get(word, ())
-
-
-def parse_allergens(values: Iterable[str]) -> AllergenSet:
-    """Turn free-text allergies into tags and name matches. Unknown input fails closed."""
-    tags: set[str] = set()
-    name_terms: set[str] = set()
-    unverified: set[str] = set()
-    for value in values:
-        key = "_".join(value.lower().replace("-", " ").split())
-        if key in ("", "none"):
-            continue
-        word, found = _lookup(key)
-        tags.update(found)
-        if word in NAME_MATCHED:
-            name_terms.add(NAME_MATCHED[word])
-            unverified.add(NAME_MATCHED[word])
-        elif not found:
-            # e.g. "sesame" or "peanut_oil": use any word we know, and say we can't verify.
-            for part in key.split("_"):
-                tags.update(_lookup(part)[1])
-            term = key.replace("_", " ")
-            name_terms.add(term)
-            unverified.add(term)
-    return AllergenSet(frozenset(tags), frozenset(name_terms), tuple(sorted(unverified)))
-
 
 _LETTER = r"[a-z_\u0900-\u0963]"  # Latin or Hindi
 # "no peanuts or cashews", "without dairy", "allergic to soy": what follows the trigger.
@@ -146,7 +64,7 @@ def mentioned_allergens(text: str) -> list[str]:
     blocking: only words we recognise count."""
     # Phones write "can’t" with their own kind of apostrophe.
     text = " ".join(text.lower().replace(",", " ").replace("’", "'").split())
-    text = text.replace("tree nut", "tree_nut")
+    text = join_split_words(text)
     found = {match.group(1).replace(" ", "_") for match in _AFTER.finditer(text)}
     found |= VEGAN_AVOIDS if wants_vegan(text) else set()
     lists = [re.findall(rf"{_LETTER}+|[.;!?]", text[m.end() :]) for m in _BEFORE.finditer(text)]
@@ -155,19 +73,14 @@ def mentioned_allergens(text: str) -> list[str]:
         for word in words:
             if word in _JOINERS:
                 continue
-            if not _is_allergen(word):
+            if not is_allergen(word):
                 break
             found.add(word)
-    return sorted({_lookup(word)[0] for word in found if _is_allergen(word)})
+    return sorted({lookup(word)[0] for word in found if is_allergen(word)})
 
 
 def wants_vegan(text: str) -> bool:
     return bool(_VEGAN.search(text.lower()))
-
-
-def _is_allergen(word: str) -> bool:
-    singular, tags = _lookup(word)
-    return bool(tags) or singular in NAME_MATCHED
 
 
 def stated_limit(text: str) -> int | None:

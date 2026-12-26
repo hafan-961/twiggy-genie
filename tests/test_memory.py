@@ -47,6 +47,8 @@ def said(told: Told) -> str:
         ("I'm lactose intolerant", "avoid dairy"),
         ("I can't eat eggs", "avoid egg"),
         ("I can’t have gluten", "avoid gluten"),
+        ("I'm allergic to cheese and shell fish", "avoid dairy, avoid shellfish"),
+        ("I'm allergic to paneer tikka", "avoid paneer tikka"),
         ("I'm allergic to mushrooms", "avoid mushroom"),  # restaurants have no label for it
         ("I don't eat fish", "avoid fish"),
         # Hinglish and Hindi
