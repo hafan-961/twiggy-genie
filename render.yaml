@@ -24,8 +24,20 @@ services:
         sync: false # for Genie, the chat; set in the dashboard
       - key: GROQ_API_KEY
         sync: false # optional backup for Genie
+      - key: GEMINI_API_KEY_2 # optional, asked when the first can't
+        sync: false
+      - key: GROQ_API_KEY_2 # optional, the same
+        sync: false
       - key: OPENROUTER_API_KEY
         sync: false # optional backup for Genie
+      # Genie's voice: Sarvam first, and Deepgram for English when Sarvam can't.
+      # Without them the browser's own voice reads. Whisper, which listens, uses GROQ_API_KEY.
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY_2 # optional, asked when the first can't
+        sync: false
+      - key: DEEPGRAM_API_KEY
+        sync: false
       # Orders only within opening hours, India time. Nearly all restaurants are closed from 11 pm
       # to 10 am: "false" lets people order at any hour.
       - key: ENFORCE_HOURS

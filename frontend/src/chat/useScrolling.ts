@@ -1,5 +1,6 @@
 // Where the chat is scrolled to: at its end when something new comes, unless you went up to read.
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import type { Voiced } from '../talk/spoken.ts'
 import type { Message } from '../types.ts'
 
 /** Is the end in sight? `height`: of what you see. A few pixels less still count. */
@@ -7,7 +8,13 @@ const atEnd = (area: HTMLElement, height = area.clientHeight) =>
   area.scrollHeight - area.scrollTop - height < 40
 
 /** Returns the ref for the element that scrolls. Its first child holds everything in it. */
-export function useScrolling(messages: Message[], busy: boolean, hidden: boolean) {
+export function useScrolling(
+  messages: Message[],
+  answering: boolean,
+  hidden: boolean,
+  voiced: Voiced | null, // the answer still grows while it is read aloud
+) {
+  const busy = answering || voiced !== null
   const ref = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const running = useRef(false) // Genie is answering
@@ -31,7 +38,7 @@ export function useScrolling(messages: Message[], busy: boolean, hidden: boolean
       ours.current = area.scrollTop
     }
     if (!busy) follow.current = atEnd(area)
-  }, [messages, busy, hidden])
+  }, [messages, busy, hidden, voiced])
 
   // You scrolled or opened something, or the keyboard or the bill took some room
   useEffect(() => {

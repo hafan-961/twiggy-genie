@@ -56,6 +56,15 @@ YES = {
     "हाँ कर दो",
     "हां कर दो",
     "ऑर्डर कर दो",
+    *(
+        " ".join(word for word in (yes, order, do) if word)
+        for yes in ("हाँ", "हां", "हाँ जी", "हां जी", "जी हाँ", "जी हां", "बिल्कुल", "ठीक है", "यस")
+        for order in ("ऑर्डर", "आर्डर", "कन्फर्म")
+        for do in ("कर दो", "करो", "कर दीजिए", "करें", "दे दो", "")
+        if do or order == "कन्फर्म"
+    ),
+    *("ऑर्डर करो", "ऑर्डर दे दो", "ऑर्डर कर दीजिए", "आर्डर कर दो", "कन्फर्म", "कन्फर्म करो"),
+    *("कन्फर्म कर दो", "बिल्कुल", "यस", "जी बिल्कुल", "हाँ बिल्कुल", "हां बिल्कुल"),
 }
 _SURE = {
     *("yes", "yess", "y", "yeah", "yea", "yep", "yup", "sure", "confirm", "confirmed"),
@@ -73,7 +82,7 @@ _FINE = {
     *("perfect", "proceed", "theek", "thik"),
 }
 _WITH_FINE = {*_POLITE, "all", "carry", "go", "good", "hai", "on", "sounds", "that", "the", "with"}
-_GO_ON = {"carry on", "go on", "sounds good", "ठीक है", "चलेगा"}
+_GO_ON = {"carry on", "go on", "sounds good", "ठीक है", "चलेगा", "ओके", "ठीक", "जी ठीक है"}
 # "Review anyway", "add it anyway": they know that it's over their limit.
 _ANYWAY = {"anyway", "anyways"}
 # A plain no changes nothing, so it needs no model either. "no, make it two" is an edit.
@@ -81,13 +90,14 @@ NO = {
     *("no", "n", "nope", "nah", "no thanks", "no thank you", "not yet", "no not yet", "not now"),
     *("nahi", "nahin", "nahi chahiye", "rehne do", "nahi rehne do", "abhi nahi", "mat karo"),
     *("नहीं", "नही", "नहीं चाहिए", "रहने दो", "नहीं रहने दो", "अभी नहीं", "मत करो"),
+    *("ना", "नहीं जी", "जी नहीं", "नहीं नहीं", "नहीं नहीं चाहिए", "नो", "नहीं मत करो"),
 }
 # What the web app's "Review order" button says, so that it needs no model.
 CHECKOUT = {
     *("checkout", "check out", "go to checkout", "proceed to checkout", "checkout my order"),
     *("review order", "review my order", "review the order", "preview my order", "review my cart"),
     *("complete my order", "finish my order", "proceed to payment", "proceed to pay", "pay"),
-    *("continue", "proceed"),
+    *("continue", "proceed", "चेकआउट", "चेक आउट", "चेकआउट करो", "चेकआउट कर दो"),
 }
 # A message made of only these doesn't say what they want to eat, as in "get me something good".
 # Models disagree about whether that is enough to go on.
@@ -143,7 +153,10 @@ def is_no(message: str) -> bool:
 _GREETING = re.compile(
     r"\W*(?:(?:h[iuy]+|hie|hai|hel*o+|hl+o+|hel+ow|hey+a?|yo|gm|namaste|namaskar"
     r"|good\W+(?:morning|mrng|noon|afternoon|evening|day)"
-    r"|नमस्ते|नमस्कार|हैलो|हेलो|हाय)(?:\W+(?:there|again|genie|ji|bhai|जी|भाई))*\W*)+",
+    r"|नमस्ते|नमस्कार|हैलो|हेलो|हाय)(?:\W+(?:there|again|genie|ji|bhai|जी|भाई))*\W*)+"
+    # "Namaskar, kaise ho tum?"
+    r"(?:(?:aap |tum |आप |तुम )?(?:kaise|kese|कैसे|केसे) (?:ho|hai|hain|हो|हैं|है)"
+    r"(?: aap| tum| आप| तुम)?\W*)?",
     re.IGNORECASE,
 )
 
@@ -244,6 +257,9 @@ _ASKING = {
 def wants_menu(message: str) -> bool:
     """Only "menu", or "show me the full menu": not of one restaurant, or for something in it."""
     words = _words(message)
+    hindi = {"मेन्यू", "मेनू"}
+    if words & hindi and words <= hindi | {"दिखाओ", "दिखा", "दो", "दिखाइए", "पूरा", "मुझे", "बताओ"}:
+        return True
     about = {"card", "entire", "full", "menu", "on", "s", "today", "whole"}
     return "menu" in words and words <= _ASKING | about
 
@@ -338,6 +354,8 @@ def picked_place(message: str, names: list[str]) -> str | None:
     if not names:
         return None
     said = _plain(message)
+    # What the web app sends in a chat in Hindi
+    said = said.removesuffix(" का मेन्यू दिखाओ").removesuffix(" ka menu dikhao")
     for name in names:
         if said in {_plain(f"{before}{name}") for before in ("", "show the menu of ", "menu of ")}:
             return name
@@ -377,7 +395,9 @@ _CHOICE = re.compile(
     r"(?:(?:add|dish|dishes|get|i|item|items|ll|no|number|numbers|ok|okay|option|options|order|take"
     r"|the|want)\W+|#)*"
     rf"(?P<numbers>{_NUMBER}(?:(?:\s*(?:,|&|\+|\band\b|\baur\b|और)\s*)+(?:the |#)?{_NUMBER})*)"
-    r"(?:\W+(?:one|ones|option|please|to|in|my|the|cart|wala|wali|वाला|वाली))*\W*"
+    r"(?:\W+(?:one|ones|option|please|to|in|my|the|cart|wala|wali|me|mein|daalo|dalo|daal|dal|do"
+    r"|de|dedo|dena|kar|karo|add|jodo|chahiye|वाला|वाली"
+    r"|कार्ट|में|डालो|डाल|दो|कर|करो|ऐड|जोड़|जोड़ो|दे|दीजिए|चाहिए|प्लीज))*\W*"
 )
 
 

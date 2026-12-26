@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.agent.hindi import _line
 from evals import judge
 from evals.cases import ASK, ORDER, SHOW, SUGGEST, dataset_cases
 from evals.judge import DISHES, RESTAURANTS, Turn, User, Wanted
@@ -61,7 +62,10 @@ def test_an_english_message_needs_an_english_answer():
     assert judge.wrong_language(hinglish)
     hinglish.said = "do dosa mangwa do"
     assert not judge.wrong_language(hinglish)
+    hinglish.said, hinglish.reply = "mujhe do dosa mangwa do", "I've added 2 x Masala Dosa."
+    assert judge.wrong_language(hinglish)
     assert judge.wrong_language(turn("आपका ऑर्डर"))
+    assert judge.wrong_language(turn("La notte è giovane e il cibo è pronto."))
     # No dish or restaurant name counts as Hindi.
     names = [*DISHES.values(), *RESTAURANTS.values()]
     assert not judge.wrong_language(turn(" ".join(n["name"] for n in names)))
@@ -272,6 +276,10 @@ def test_a_yes_to_the_amount_counts_but_not_for_more_than_that():
     question = f"With the Dosa, your order would be Rs {total}, over your budget of Rs 100."
     assert judge.amount_asked(f"{question} Add it anyway?") == total
     assert judge.amount_asked(question) == 0
+    hinglish = " ".join(said for said, _ in _line(f"{question} Add it anyway?", "Hinglish"))
+    assert judge.amount_asked(hinglish) == total, hinglish
+    said = f"1. Naan (Large), A 1 se: Rs {total}, lagbhag 30 minute\n2. Roti: Rs 30"
+    assert judge.listed(said) == ["Naan", "Roti"]
     if total > 100:
         placed = turn(orders=[order(SAFE)], yeses=1)
         assert judge.violations(placed, who)

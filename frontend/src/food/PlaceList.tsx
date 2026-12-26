@@ -1,10 +1,11 @@
 // Restaurants to choose from. A closed one is grey and can't be chosen.
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
 import Picture from '../Picture.tsx'
 import type { RestaurantList } from '../types.ts'
 import { useNow } from '../useNow.ts'
 import { link } from '../useRoute.ts'
 import { dishName, indiaTime, timeLeft } from '../words.ts'
+import { Diet, photoOf } from './placePhotos.ts'
 
 export type Place = RestaurantList['restaurants'][number]
 
@@ -32,6 +33,7 @@ type Props = {
 
 export default function PlaceList({ places, onPick, busy }: Props) {
   const now = useNow()
+  const diet = useContext(Diet)
   return (
     // Three next to each other, or two if that leaves no hole in the last row
     <ul className={`places ${places.length % 3 && places.length % 2 === 0 ? 'pairs' : ''}`}>
@@ -39,7 +41,7 @@ export default function PlaceList({ places, onPick, busy }: Props) {
         const { shut, text } = hours(place, now)
         const inside: ReactNode = (
           <>
-            <Picture dish={dishName(place.dish).dish} />
+            <Picture dish={photoOf(place.id, diet, dishName(place.dish).dish)} />
             <span>
               <b>{place.name}</b>
               <small>

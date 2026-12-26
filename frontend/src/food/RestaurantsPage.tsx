@@ -69,7 +69,7 @@ export function RestaurantPage({ id, food, shop }: { id: string; food: DishesCon
   const dishes = (food.dishes ?? []).filter((dish) => dish.restaurant_id === id)
   if (dishes.length === 0) {
     return (
-      <Page title="Restaurant">
+      <Page title="Restaurant" closes>
         <h1 tabIndex={-1}>{food.dishes ? "You can't order here right now" : 'One moment…'}</h1>
         {food.dishes ? (
           <p className="sub">
@@ -89,7 +89,7 @@ export function RestaurantPage({ id, food, shop }: { id: string; food: DishesCon
   const shown = all ? kinds : kinds.slice(0, FEW)
   const spans = fullRows(shown.length, [3, 3, 1])
   return (
-    <Page title={restaurant_name}>
+    <Page title={restaurant_name} closes>
       <h1 tabIndex={-1}>{restaurant_name}</h1>
       <p className="sub">
         {cuisine}, {distance_km} km away. {count(kinds.length, 'dish suits', 'dishes suit')} you, the

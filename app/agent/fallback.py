@@ -56,8 +56,8 @@ class FallbackModel:
 
     def __init__(self, models: list[Model]):
         self.models = models
-        self._resting_until: dict[str, float] = {}
-        self._silent: Counter[str] = Counter()  # times in a row
+        self._resting_until: dict[Model, float] = {}
+        self._silent: Counter[Model] = Counter()  # times in a row
 
     async def understand(self, system: str, conversation: str) -> tuple[Request, Usage]:
         return await self._first_answer(lambda model: model.understand(system, conversation))
@@ -68,12 +68,12 @@ class FallbackModel:
     async def _first_answer[T](self, ask: Callable[[Model], Awaitable[T]]) -> T:
         order = sorted(self.models, key=self._is_resting)  # stays in order otherwise
         rounds = max(ROUNDS, len(order) + 1)
-        failed: set[str] = set()
+        failed: set[Model] = set()
         running: dict[asyncio.Future[T], Model] = {}
         try:
             for number in range(1, rounds + 1):
                 # First one model, then two, and so on, without those that failed.
-                models = [model for model in order[:number] if model.name not in failed]
+                models = [model for model in order[:number] if model not in failed]
                 if not models and not running and number > len(order):
                     await asyncio.sleep(PAUSE_SECONDS)
                     models = order
@@ -91,11 +91,11 @@ class FallbackModel:
                     for task in done:
                         model = running.pop(task)
                         if error := task.exception():
-                            failed.add(model.name)
+                            failed.add(model)
                             self._rest(model, f"{type(error).__name__}: {error}"[:200])
                         else:
-                            self._silent[model.name] = 0
-                            self._resting_until.pop(model.name, None)
+                            self._silent[model] = 0
+                            self._resting_until.pop(model, None)
                             return task.result()
             raise AllModelsBusy
         finally:
@@ -104,16 +104,16 @@ class FallbackModel:
 
     def _was_silent(self, models: set[Model]) -> None:
         for model in models:
-            self._silent[model.name] += 1
-            if self._silent[model.name] >= SILENT_TOO_OFTEN:
-                self._rest(model, f"silent {self._silent[model.name]} times in a row")
+            self._silent[model] += 1
+            if self._silent[model] >= SILENT_TOO_OFTEN:
+                self._rest(model, f"silent {self._silent[model]} times in a row")
 
     def _is_resting(self, model: Model) -> bool:
-        return self._resting_until.get(model.name, 0) > time.monotonic()
+        return self._resting_until.get(model, 0) > time.monotonic()
 
     def _rest(self, model: Model, why: str) -> None:
         logger.warning("%s didn't answer (%s)", model.name, why)
-        self._resting_until[model.name] = time.monotonic() + REST_SECONDS
+        self._resting_until[model] = time.monotonic() + REST_SECONDS
 
 
 def build_model(settings: Settings) -> FallbackModel | None:
@@ -126,14 +126,20 @@ def build_model(settings: Settings) -> FallbackModel | None:
                 f"GENIE_MODELS: '{entry.strip()}' should look like gemini:MODEL, groq:MODEL or "
                 "openrouter:MODEL"
             )
-        secret = getattr(settings, f"{service}_api_key")
-        if not (key := secret.get_secret_value() if secret else ""):
-            continue
-        if service == "gemini":
-            models.append(GeminiModel(key, model))
-        else:
-            address, options = SERVICES[service]
-            models.append(OpenAIStyleModel(address, key, model, options))
+        # The same model with the second key comes right after the first: limits are per account.
+        for secret in (
+            getattr(settings, f"{service}_api_key"),
+            getattr(settings, f"{service}_api_key_2", None),
+        ):
+            if not (key := secret.get_secret_value() if secret else ""):
+                continue
+            if service == "gemini":
+                models.append(GeminiModel(key, model))
+            else:
+                address, options = SERVICES[service]
+                models.append(
+                    OpenAIStyleModel(address, key, model, options, service == "openrouter")
+                )
     if not models:
         return None
     logger.info("Genie uses %s", ", then ".join(model.name for model in models))

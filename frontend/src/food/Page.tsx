@@ -1,15 +1,17 @@
 // A page to browse, in place of the chat. The chat stays as it was.
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
-import { Button, Notice } from '../parts.tsx'
+import { Button, Icon, Notice } from '../parts.tsx'
 import type { DishesControl } from '../useDishes.ts'
-import { link } from '../useRoute.ts'
+import { close, link } from '../useRoute.ts'
 
 type Props = {
   title: string // of the browser's tab
+  /** Opened from another page, so it has a cross to go back there. */
+  closes?: boolean
   children: ReactNode
 }
 
-export default function Page({ title, children }: Props) {
+export default function Page({ title, closes, children }: Props) {
   const area = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     // Back brings you to where you were on the page.
@@ -37,7 +39,14 @@ export default function Page({ title, children }: Props) {
         }, 150)
       }}
     >
-      <div className="wide">{children}</div>
+      <div className="wide">
+        {closes && (
+          <button type="button" className="icon-btn close" aria-label="Close" title="Close" onClick={close}>
+            <Icon name="cross" />
+          </button>
+        )}
+        {children}
+      </div>
     </main>
   )
 }

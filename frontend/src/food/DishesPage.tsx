@@ -1,6 +1,6 @@
 // Every dish near you, to browse: all of them by cuisine, or the ones that fit a wish.
 import { useRef } from 'react'
-import { Button, Icon } from '../parts.tsx'
+import { Button } from '../parts.tsx'
 import type { Dish } from '../types.ts'
 import type { DishesControl } from '../useDishes.ts'
 import { count } from '../words.ts'
@@ -20,6 +20,7 @@ import Compare from './Compare.tsx'
 import { KindCard } from './DishCard.tsx'
 import OneDish from './OneDish.tsx'
 import Page, { Nothing, NotYet } from './Page.tsx'
+import Pick from './Pick.tsx'
 import { fullRows } from './rows.ts'
 
 type Props = {
@@ -91,42 +92,6 @@ export default function DishesPage({ food, shop, browsing, onBrowse }: Props) {
           </section>
         ))}
     </Page>
-  )
-}
-
-/** A choice in the middle of the sentence. */
-function Pick({
-  name,
-  value,
-  choices,
-  onPick,
-}: {
-  name: string
-  value: number
-  choices: { label: string; useful: boolean }[]
-  onPick: (choice: number) => void
-}) {
-  return (
-    <label className="pick">
-      {/* The select lies on top of these words, so that it is as wide as them. */}
-      <span aria-hidden="true">
-        {choices[value].label}
-        <Icon name="down" size={22} />
-      </span>
-      <select
-        aria-label={name}
-        value={value}
-        onChange={(event) => onPick(Number(event.target.value))}
-      >
-        {choices.map(({ label, useful }, index) =>
-          useful || index === 0 || index === value ? (
-            <option key={label} value={index}>
-              {label}
-            </option>
-          ) : null,
-        )}
-      </select>
-    </label>
   )
 }
 

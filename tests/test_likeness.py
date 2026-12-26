@@ -12,7 +12,7 @@ NAMES = {dish_kind(dish["name"]) for dish in DISHES.values()}
 @pytest.mark.parametrize(
     "typed, meant",
     [
-        *[(typed, "rasmalai") for typed in ("rasamalai", "rasa malai", "Rasmalaai")],
+        *[(typed, "rasmalai") for typed in ("rasamalai", "rasa malai", "Rasmalaai", "rasmale")],
         *[("gulab jamoon", "gulab jamun"), ("buttur chiken", "butter chicken")],
         *[("biriyani", "biryani"), ("masal dosa", "masala dosa"), ("vada pao", "vada pav")],
         # Another dish, or one of ours as it is

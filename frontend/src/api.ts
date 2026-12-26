@@ -1,5 +1,6 @@
 // Calls to the server. The login cookie is sent automatically.
-import type { ChatEvent, Problem } from './types.ts'
+import { HINDI } from './hindi.ts'
+import type { ChatEvent, Language, Problem } from './types.ts'
 import { pretty } from './words.ts'
 
 /** The server said no. `code` is stable, `message` is for people. */
@@ -91,7 +92,12 @@ const PROBLEMS: Record<string, Problem> = {
 }
 
 /** Any error as a title and a reason. */
-export function problemOf(error: unknown): Problem {
+export function problemOf(error: unknown, language?: Language): Problem {
+  if (language) {
+    const { problems, dropped } = HINDI[language]
+    if (error instanceof TypeError) return dropped
+    return problems[error instanceof ApiError ? error.code : ''] ?? problems.TURN_FAILED
+  }
   // The browser's own words for a lost connection are "network error" or "Failed to fetch".
   if (error instanceof TypeError) {
     return {

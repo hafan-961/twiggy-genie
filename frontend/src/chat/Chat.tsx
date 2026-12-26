@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { Shop } from '../food/Buy.tsx'
 import Picks from '../food/Picks.tsx'
-import type { Message, Order, Profile } from '../types.ts'
+import type { Language, Message, Order, Profile } from '../types.ts'
 import type { ChatControl } from '../useChat.ts'
 import type { DishesControl } from '../useDishes.ts'
 import { clock, firstName, news } from '../words.ts'
+import { useTalk } from '../talk/useTalk.ts'
 import Composer from './Composer.tsx'
 import Ideas from './Ideas.tsx'
+import Question from './Question.tsx'
 import Reply from './Reply.tsx'
 import { useScrolling } from './useScrolling.ts'
 
@@ -27,9 +29,10 @@ const touch = window.matchMedia('(pointer: coarse)')
 
 export default function Chat({ chat, shop, food, profile, hasOrdered, usual, hidden }: ChatProps) {
   const { messages, busy } = chat
+  const talk = useTalk(chat)
   const empty = messages.length === 0
   const lastReply = messages.findLast((message) => message.role === 'genie')
-  const area = useScrolling(messages, busy, hidden)
+  const area = useScrolling(messages, busy, hidden, chat.voiced)
   const box = useRef<HTMLTextAreaElement>(null)
   const you = firstName(profile.name)
 
@@ -75,13 +78,17 @@ export default function Chat({ chat, shop, food, profile, hasOrdered, usual, hid
         {/* This element stays, so that its size can be watched. */}
         <div>
           <h1 className={empty ? 'question' : 'sr-only'}>
-            {empty ? `What are you hungry for${you && `, ${you}`}?` : 'Your chat with Genie'}
+            {empty ? <Question key={String(hidden)} name={you} /> : 'Your chat with Genie'}
           </h1>
           {!empty && (
             <div className="lane wide">
               {messages.map((message, index) => {
                 if (message.role === 'user') return <Said key={index} text={message.text} />
-                if (message.role === 'order') return <Updates key={index} {...message} />
+                if (message.role === 'order') {
+                  const before = messages.slice(0, index).findLast((m) => m.role === 'genie')
+                  const language = before?.role === 'genie' ? before.language : undefined
+                  return <Updates key={index} {...message} language={language} />
+                }
                 return (
                   <Reply
                     key={index}
@@ -108,6 +115,7 @@ export default function Chat({ chat, shop, food, profile, hasOrdered, usual, hid
         busy={busy}
         empty={empty}
         speaking={chat.speaking}
+        talk={talk}
         onHush={chat.hush}
         onSend={say}
       />
@@ -116,7 +124,6 @@ export default function Chat({ chat, shop, food, profile, hasOrdered, usual, hid
           <Ideas profile={profile} hasOrdered={hasOrdered} usual={usual} onTap={say} />
           <div className="wide">
             <Picks food={food} shop={shop} />
-            <p className="promise">Nothing is ordered until you say yes.</p>
           </div>
         </>
       )}
@@ -134,12 +141,17 @@ function Said({ text }: { text: string }) {
 }
 
 /** An order on its way, live. */
-function Updates({ id, restaurant, steps }: Extract<Message, { role: 'order' }>) {
+function Updates({
+  id,
+  restaurant,
+  steps,
+  language,
+}: Extract<Message, { role: 'order' }> & { language?: Language }) {
   return (
     <div className="updates">
       {steps.map(({ status, at }) => (
         <p key={status}>
-          {news(status, restaurant, id)} <time dateTime={at}>{clock(at)}</time>
+          {news(status, restaurant, id, language)} <time dateTime={at}>{clock(at)}</time>
         </p>
       ))}
     </div>

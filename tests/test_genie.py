@@ -1102,7 +1102,7 @@ async def test_asks_one_question_when_unclear(new_chat, message, request_, quest
     assert question not in reply
 
 
-@pytest.mark.parametrize("message", ["hi", "Good morning, Genie!", "नमस्ते"])
+@pytest.mark.parametrize("message", ["hi", "Good morning, Genie!", "namaste"])
 async def test_a_greeting_is_answered_with_picks_and_no_model(new_chat, message):
     chat = await new_chat(**STRICT)
     reply, events = await chat.send(message)
@@ -1364,22 +1364,28 @@ async def test_yes_and_no_in_hinglish_and_hindi(new_chat, yes, no):
     await chat.order_food(d, message="ek dosa mangwa do")
     asked = len(chat.model.prompts)
     reply, _ = await chat.send(no)
-    assert "haven't placed anything" in reply and await chat.orders() == []
+    assert "koi order nahi diya" in reply or "कोई ऑर्डर नहीं दिया" in reply
+    assert await chat.orders() == []
     await chat.send("order karo", {"intent": "checkout"})
     reply, _ = await chat.send(yes)
-    assert "is placed" in reply and len(await chat.orders()) == 1
+    assert "ho gaya hai" in reply or "हो गया है" in reply
+    assert len(await chat.orders()) == 1
     assert len(chat.model.prompts) == asked  # neither needed the model
 
     reply, _ = await chat.send("bhook lagi hai, kuch accha khila do", {"intent": "order"})
-    assert f"Would you like 1 x {d['name']}" in reply  # vague, so it asks
+    assert f"1 x {d['name']} phir se chahiye" in reply  # vague, so it asks
 
 
 async def test_the_model_is_told_one_language_to_answer_in(new_chat):
     chat = await new_chat()
-    for language, others in [("English", "Hinglish"), ("Hinglish", "Hindi letters")]:
-        order = {"intent": "order", "dishes": ["dosa"], "language": language}
-        await chat.send("add a dosa", order)
-        system = chat.model.prompts[-1][0].content
+    # Words decide, whatever the model thinks.
+    for message, language, others in [
+        ("add a dosa", "English", "Hinglish"),
+        ("ek dosa mangwa do", "Hinglish", "Hindi letters"),
+    ]:
+        await chat.send(message, {"intent": "order", "dishes": ["dosa"], "language": "Hindi"})
+        systems = [prompt[0].content for prompt in chat.model.prompts]
+        system = [text for text in systems if "Talk in one to three" in text][-1]
         assert f"short sentences, in {language}" in system and others not in system
 
 

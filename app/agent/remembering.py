@@ -27,7 +27,7 @@ _FORGET = re.compile(
     r"(?!\w)(?P<what>.*)"
 )
 _IT = re.compile(r"\W*(?:(?:all (?:of )?)?(?:it|that|this|please|again|now)\W*)*")
-_ALL = re.compile(r"\b(?:everything|all|sab)\b")
+_ALL = re.compile(r"\b(?:everything|all|sab)\b|सब")
 # Then it is about them for sure, and not about the cart.
 _ABOUT_THEM = re.compile(
     r"\b(?:me|memor(?:y|ies)|preferences?|tastes?|likes?|love|hate|prefer|told|said)\b"
@@ -141,6 +141,7 @@ def to_forget(
     """Which of the facts a message takes back. None if it isn't about what we remember: "forget
     the limit" is about this order, and "forget the naan" about the naan in the cart."""
     text = " ".join(message.lower().replace("’", "'").split())
+    text = re.sub(r"^(sab kuch|सब कुछ) (bhool jao|भूल जाओ)", r"\2 \1", text)
     match = _FORGET.fullmatch(text)
     if not match or rules.limits_taken_back(text) or _ALSO_WANTS.search(match["what"]):
         return None
