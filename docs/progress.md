@@ -2,7 +2,68 @@
 
 Where the build stands. The plan is in [plan.md](plan.md). Update this file after each piece of work.
 
-Last updated: 2026-12-26.
+Last updated: 2026-12-27.
+
+## The address decides the delivery time (2026-12-27)
+
+- [areas.py](../app/core/areas.py) finds the area named in an address in our own list of 517 places
+  ([areas.txt](../app/core/areas.txt), from OpenStreetMap, whose licence asks for the credit in the profile). No address goes to
+  a map service. `lat` and `lng` sent over the API still win. Eval users count from the middle of the city, as before.
+- An area we don't know also counts from the middle of the city, and the profile says so. That includes long roads on their own,
+  Hindi letters, most typing mistakes, and Noida, Gurugram, Ghaziabad and Faridabad.
+- Accounts from before keep the middle of the city until their profile is saved once more. No migration.
+- Least sure points: NIBM, Amanora, Kadubeesanahalli, Bowenpally, Balanagar, Greater Kailash 2.
+- `frontend/dist` isn't built with this yet.
+
+## Allergies in anyone's words (2026-12-27)
+
+- "Shell fish", "soybeans", "treenuts", "cheese", "peanut, dairy" as one text, food-law names and small typing mistakes now block
+  the same dishes as the labels. The words are in [allergens.py](../app/core/allergens.py), and every way in uses them: profile,
+  test token, search, cart and Genie. Allergies are kept and shown by the name on the label.
+- A word we don't know, or only guess, still gives the warning that dishes aren't labelled for it.
+- **On purpose:** "no cheese" or "no bread" in the chat now hides all dairy or gluten for that order. "Paneer" is only matched by
+  name, with the warning, as "no paneer" is mostly a wish.
+
+## Checked against the whole brief (2026-12-27)
+
+Everything but voice, on the code of 2026-12-26 with the uncommitted changes.
+
+- **Passes:** 1,050 tests and Ruff. All 8 tools work in 11 MCP clients. No order went through without a bill first and a
+  valid confirmation id. Filters, ETA, lifecycle, users kept apart, live tracking and the tool trace are right.
+- **Evals:** 40 of 40 samples, 27 of 29 of our own, 0 violations. Only backup models answered, as the main one had no requests
+  left. `yes-and-more` lost a quantity, and in `menu-please` "hu" counts as Hinglish.
+
+Open, the most urgent first:
+
+1. **Live site:** still the day 2 code, so `/` gives 404 and there is no Genie.
+2. **Opening hours:** 15 ordering tasks like the hidden tests all pass with `ENFORCE_HOURS=false`. With the hours on, 6 passed
+   at 00:41, and `add_to_cart D0001` was refused. The user has to decide whether to turn them off while judges test.
+3. **README:** no test login, and the MCP part names only localhost, not the live `/mcp`. The eval table isn't from the run
+   in `evals/results.md`, and `run.py` has no price for gpt-oss-20b. It says that only the chat needs a model key, but the
+   web app can't order without one either.
+4. ~~Allergies in other words~~: fixed on 2026-12-27, see above.
+5. **Genie, yes and no** ([wording.py](../app/agent/wording.py)): "2 kar do", "order 2" and "yes, 2 please" order the old quantity. "yes, go
+   ahead and place the order" and "haan bhai" only show the bill again, but "order now?" orders. "one more please" and
+   "nothing else" show a list.
+6. **Genie, the cart** ([graph.py](../app/agent/graph.py)): "what veg dishes do you have?" removes the meat dishes. "Swap the paneer" without
+   any paneer swaps another dish. A checkout with a new quantity loses it. "The usual without the rice" adds the rice.
+7. **Genie, untrue sentences:** a dish removed for egg was then said not to mention egg. A model's text can name another dish
+   than the one added, or show raw JSON. "Maybe a salad" was saved as a food to avoid.
+8. **Search:** a text of 3,000 letters blocks the server for 7 seconds, as `query` has no longest length. "panner" and "idly" find
+   nothing. Of two dishes with one name, the dearer one can hide the cheaper.
+9. ~~Address and delivery time~~: fixed on 2026-12-27, see above.
+10. **Web app:** the cart doesn't show changes made over MCP until the tab is opened again. A restaurant's page shows one size
+    of each dish. A budget of 500.50 is saved as 50050.
+11. **Smaller:** over Rs 2,000, `place_order` takes both flags in the very first call. One 429 ends a whole eval run. Two
+    sign-ups with one email at the same moment give a 500. Ten logins at once need about 800 MB. ARCHITECTURE.md still
+    says that Genie always answers in English.
+
+## The total, and then one yes (2026-12-26)
+
+- "What's the total?" or "कुल कितना हुआ?" while the bill waits made Genie forget the bill, so the yes after it only showed it
+  again. Now that question, and looking at the cart, shows a fresh bill, and one yes orders. `asks_total` in
+  [wording.py](../app/agent/wording.py) needs no model. A yes still only counts for the bill just shown, so after any other
+  question the bill comes back first.
 
 ## A photo of its own for each restaurant (2026-12-26)
 
@@ -26,6 +87,20 @@ Last updated: 2026-12-26.
 ## Menus on the dishes page (2026-12-26)
 
 - The three choices in "I feel like …" open a list in Twiggy's own look: [Pick.tsx](../frontend/src/food/Pick.tsx). It works by keyboard like a `<select>`.
+
+## Next: test everything, then deploy (2026-12-26, the last day)
+
+All work is on GitHub in `main` (pull request 3), with `[skip render]`. The live site still runs the day 2 code.
+
+1. **Full evals** (`evals/`): rerun late on 2026-12-26, but not on the main model. Free limits: Gemini about 500 requests a
+   day per model, Whisper about 100 recordings a day.
+2. **By hand:** a real phone, Safari, a live microphone, how Hinglish sounds, and interrupting Genie.
+3. **Known:** "show me dosa" once listed other dishes when a backup model answered; not looked into.
+4. **Offered, not decided:** chat limits per user (15 a minute, 100 a day) and 60 a minute per address, in place of 20 a
+   minute per address.
+5. **Render, by the user:** the keys in `render.yaml`, and the Google login keys. Then deploy when the user says so (migrations
+   run by themselves), and test login, chat, voice and an order on the live site.
+6. **Before submitting:** the free ping that keeps Render awake.
 
 ## Talking with Genie (2026-12-26)
 

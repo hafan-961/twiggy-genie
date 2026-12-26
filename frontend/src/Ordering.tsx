@@ -100,7 +100,8 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
       ...[...(cart.view?.limits.allergens ?? []), ...chat.avoid].map(asLabelled),
     ]),
   ]
-  const food = useDishes(avoid, [profile.diet, profile.city, profile.address].join())
+  const rules = [profile.diet, profile.city, profile.lat, profile.lng].join()
+  const food = useDishes(avoid, rules)
 
   // The bill next to the page opens by itself for the first dish, and closes when there is nothing
   // left on it. Until then it stays as you put it.
@@ -280,7 +281,7 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
           <DishPage key={rest.join()} food={food} shop={shop} kind={rest[0]} by={rest[1]} />
         )}
         {page === 'dish' && <DishPage key={rest[0]} food={food} shop={shop} id={rest[0]} />}
-        {page === 'restaurants' && !rest[0] && <RestaurantsPage avoid={avoid} />}
+        {page === 'restaurants' && !rest[0] && <RestaurantsPage avoid={avoid} rules={rules} />}
         {page === 'restaurants' && rest[0] && (
           <RestaurantPage key={rest[0]} id={rest[0]} food={food} shop={shop} />
         )}

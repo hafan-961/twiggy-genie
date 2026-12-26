@@ -66,6 +66,9 @@ class Profile(BaseModel):
     address: str
     lat: float
     lng: float
+    # What delivery times count from. Neither: a lat and lng that were given.
+    area: str | None  # "Koramangala", if the address names an area that we know
+    from_centre: bool  # the middle of the city
     default_budget: int | None
 
 
@@ -90,8 +93,14 @@ class TokenOut(BaseModel):
 
 
 async def profile_of(session: AsyncSession, user: User) -> Profile:
-    fields = {name: getattr(user, name) for name in Profile.model_fields if name != "providers"}
-    return Profile(**fields, providers=await auth.providers_of(session, user.id))
+    area, from_centre = await auth.counted_from(session, user)
+    known = {name: getattr(user, name) for name in Profile.model_fields if hasattr(user, name)}
+    return Profile(
+        **known,
+        providers=await auth.providers_of(session, user.id),
+        area=area,
+        from_centre=from_centre,
+    )
 
 
 async def log_in(

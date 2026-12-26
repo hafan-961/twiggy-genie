@@ -58,7 +58,7 @@ Database access is async throughout, using psycopg 3, so Genie calling `/mcp` in
 - **Open:** `is_open: false` is always blocked. Outside its opening hours (India time) a restaurant takes no orders either (the user, 2026-12-26). `ENFORCE_HOURS=false` turns only the hours off, to develop or show it at night.
 - **ETA:** the slowest dish decides: its prep time + straight-line distance to its restaurant at 20 km/h.
 - **Name:** required when someone signs up on the web, editable in the profile (the user, 2026-12-25). Genie calls them by their first name.
-- **Address and budget:** both required when someone signs up on the web, editable in the profile (the user, 2026-12-25). Eval users come without an address, so theirs is the centre of the city's restaurants.
+- **Address and budget:** both required when someone signs up on the web, editable in the profile (the user, 2026-12-25). The area named in the address decides where delivery times count from (2026-12-27): looked up in our own list, `app/core/areas.txt`, never at a map service. If we don't know the area, it is the centre of the city's restaurants, and the profile says so. Eval users come without an address, so theirs is that centre too.
 - **Memory:** Genie remembers what someone says about their taste ("I love paneer") and goes by it in later chats (the user, 2026-12-26). Only foods from our own word list are kept, never a sentence. An allergy said this way goes into the profile, so the server enforces it. A taste only changes what comes first; it never blocks a dish.
 - **Descriptions:** never returned by any tool.
 

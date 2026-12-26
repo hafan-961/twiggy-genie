@@ -19,7 +19,12 @@ type Props = {
   known: Dish[]
 }
 
-export default function DishCards({ dishes, shop, said, known }: Props) {
+export default function DishCards({ dishes: offered, shop, said, known }: Props) {
+  // They may have changed their address since, and with it the way and the time.
+  const dishes = offered.map((dish) => {
+    const now = known.find(({ id }) => id === dish.id)
+    return now ? { ...dish, distance_km: now.distance_km, eta_minutes: now.eta_minutes } : dish
+  })
   // Whether "Show more" was used is kept for the tab, so that a reload doesn't fold the list up.
   const opened = `all-dishes ${dishes.map((dish) => dish.id).join()}`
   const [all, setAll] = useState(
