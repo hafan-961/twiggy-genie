@@ -32,16 +32,17 @@ migrations/  frontend/  evals/  tests/  data/  docs/
 
 | Table | Main columns |
 |---|---|
-| `users` | email and password hash (empty for eval users), diet, allergens, city, address, lat, lng, default_budget |
+| `users` | email and password hash (empty for eval users), name, diet, allergens, city, address, lat, lng, default_budget |
 | `tokens` | token_hash, user_id, expires_at |
 | `restaurants` | dataset fields, same ids |
 | `dishes` | dataset fields, same ids |
-| `carts` | user_id (unique), restaurant_id, extra_allergens, max_total, version |
+| `carts` | user_id (unique), extra_allergens, max_total, version |
 | `cart_items` | cart_id, dish_id, quantity |
 | `confirmations` | id, user_id, cart_id, cart_version, snapshot_hash, expires_at, used_at |
-| `orders` | user_id, restaurant_id, total, address, eta_minutes, placed_at, cancelled_at, confirmation_id (unique) |
+| `orders` | user_id, total, address, eta_minutes, placed_at, cancelled_at, confirmation_id (unique) |
 | `order_items` | order_id, dish_id, name, price, quantity |
 | `conversations` | id, user_id (LangGraph stores the chat state) |
+| `memories` | user_id, kind (`likes`, `dislikes`, `spice`, `diet`), value |
 
 Database access is async throughout, using psycopg 3, so Genie calling `/mcp` in the same process can't stall it.
 
@@ -50,13 +51,15 @@ Database access is async throughout, using psycopg 3, so Genie calling `/mcp` in
 ## 3. Rules (all in `app/core`)
 
 - **City:** you can only order from your own city.
-- **Cart:** one restaurant at a time. Adding from another fails unless `replace_cart` is set.
+- **Cart:** dishes can come from several restaurants. They are one order: one preview, one yes, one total (the user, 2026-12-25).
 - **Diet:** veg means veg only; Jain means veg and Jain-friendly; eggetarian means veg or egg; non-veg means everything.
 - **Allergens:** profile plus any added in chat. Chat can add, never remove profile ones. Common synonyms are mapped (milk → dairy, nuts → peanut and tree_nut). Fish is matched by dish name. Anything else unverifiable gets a clear warning.
 - **Labels:** dataset allergen and Jain tags are trusted. The order preview says they are the restaurant's labels.
-- **Open:** `is_open: false` is always blocked. Opening hours (India time) sit behind `ENFORCE_HOURS`, off while developing (the user, 2026-12-23).
-- **ETA:** longest prep time in the cart + straight-line distance at 20 km/h.
-- **Address:** defaults to the centre of the city's restaurants, editable in the profile.
+- **Open:** `is_open: false` is always blocked. Outside its opening hours (India time) a restaurant takes no orders either (the user, 2026-12-26). `ENFORCE_HOURS=false` turns only the hours off, to develop or show it at night.
+- **ETA:** the slowest dish decides: its prep time + straight-line distance to its restaurant at 20 km/h.
+- **Name:** required when someone signs up on the web, editable in the profile (the user, 2026-12-25). Genie calls them by their first name.
+- **Address and budget:** both required when someone signs up on the web, editable in the profile (the user, 2026-12-25). Eval users come without an address, so theirs is the centre of the city's restaurants.
+- **Memory:** Genie remembers what someone says about their taste ("I love paneer") and goes by it in later chats (the user, 2026-12-26). Only foods from our own word list are kept, never a sentence. An allergy said this way goes into the profile, so the server enforces it. A taste only changes what comes first; it never blocks a dish.
 - **Descriptions:** never returned by any tool.
 
 ## 4. MCP tools
@@ -67,7 +70,7 @@ Every call needs a valid token (otherwise HTTP 401) and is limited to that user.
 |---|---|---|---|
 | `search_restaurants` | query?, cuisine?, veg_only?, max_price?, min_rating?, max_eta_minutes?, min_spice?, max_spice?, exclude_allergens?, limit? | Restaurants with up to 3 matching safe dishes, ETA, and a note if nothing matches | none beyond the common ones |
 | `get_menu` | restaurant_id | Restaurant, open and deliverable flags, safe dishes, count hidden | `NOT_FOUND` |
-| `add_to_cart` | dish_id, quantity=1, mode=`add`/`set`, replace_dish_id?, replace_cart?, exclude_allergens?, max_total? | Cart | `NOT_FOUND`, `ALLERGEN_BLOCKED`, `DIET_BLOCKED`, `RESTAURANT_CLOSED`, `OTHER_CITY`, `DIFFERENT_RESTAURANT` |
+| `add_to_cart` | dish_id, quantity=1, mode=`add`/`set`, replace_dish_id?, exclude_allergens?, max_total?, hold_to_limit? | Cart | `NOT_FOUND`, `LIMIT_EXCEEDED` (only with hold_to_limit), `ALLERGEN_BLOCKED`, `DIET_BLOCKED`, `RESTAURANT_CLOSED`, `OTHER_CITY` |
 | `view_cart` | none | Items, total, ETA, warnings, your active limits | none beyond the common ones |
 | `preview_order` | max_total? | confirmation_id, expiry, items, total, address, ETA, required extra confirmations | `CART_EMPTY`, `OVER_MAX_TOTAL`, `ALLERGEN_BLOCKED`, `DIET_BLOCKED`, `RESTAURANT_CLOSED` |
 | `place_order` | confirmation_id, confirm_high_value?, confirm_over_budget? | order_id, `PLACED`, total, ETA | `CONFIRMATION_INVALID`, `CONFIRMATION_EXPIRED`, `CONFIRMATION_USED`, `CART_CHANGED`, `HIGH_VALUE_NOT_CONFIRMED`, `OVER_BUDGET_NOT_CONFIRMED`, plus preview's safety errors |
@@ -99,21 +102,24 @@ One function, used by both preview and place. Total = price × quantity.
 
 A missing flag means no order, and the id stays usable. Direct MCP clients hit the same code. The server can't verify that a human agreed, only require the explicit second step.
 
-## 7. Genie: ask or act
+## 7. Genie: show, ask or act
 
 The model reads the message into a structured request (dish, quantity, limits, new allergies, what "it" refers to). Code then decides.
+
+**Show dishes to choose from** when they name or describe food without asking for it: "show me butter chicken", "do you have dosa?", "a dessert under 150". Nothing goes into the cart (the user, 2026-12-26). Words decide this, not the model.
 
 **Ask one question when:**
 - there's no food signal ("something nice")
 - "it" has nothing to point to, or could mean several items
 - the named restaurant doesn't exist (suggest the closest match)
 
-**Otherwise act**, and state any assumption made. After one answer, proceed with the best guess. If nothing safe matches, say so and offer an alternative.
+**Act only when they ask for it:** "add", "order", "get me", "I want a dosa", "chicken biryani for two", or taking one from the list ("2", "add it", "the cheapest one"). Then choose, and state any assumption made. After one answer, proceed with the best guess. If nothing safe matches, say so and offer an alternative.
 
 **Confirming:**
 - The model never gets `place_order`. Genie shows the preview and pauses.
 - Only a clear "yes" runs a code step that calls `place_order` through MCP. "Yes, but make it two" counts as an edit.
-- Over ₹2,000 or over budget, Genie asks a second time, naming the amount.
+- Genie asks before a dish takes the order over the limit or the budget, and names the amount. Nothing is added before that yes (the user, 2026-12-26).
+- Over ₹2,000 or over budget, Genie asks a second time after the preview, naming the amount. For the budget, the yes above counts as that second yes, if the total is no higher.
 - Code, not the model, attaches the chat's allergies and limits to tool calls.
 
 ## 8. Schedule

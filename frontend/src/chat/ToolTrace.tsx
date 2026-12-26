@@ -1,7 +1,8 @@
-// What Genie did for one reply: a single line, which opens for the details.
+// What Genie did for one reply. Each step shows up while it happens. After that it's a single line,
+// which opens for the steps in plain words, and those for the technical details.
 import { Icon } from '../parts.tsx'
 import type { ToolEvent } from '../types.ts'
-import { inWords, pretty } from '../words.ts'
+import { allergenName, count, inWords, pretty, rupees } from '../words.ts'
 
 type Words = { todo: string; doing: string; done: string }
 const say = (todo: string, doing: string, done: string): Words => ({ todo, doing, done })
@@ -27,7 +28,7 @@ function wordsFor({ name, args }: ToolEvent) {
 const ANSWERS = new Set([
   'NOT_FOUND',
   'OVER_MAX_TOTAL',
-  'DIFFERENT_RESTAURANT',
+  'LIMIT_EXCEEDED',
   'ALLERGEN_BLOCKED',
   'DIET_BLOCKED',
   'RESTAURANT_CLOSED',
@@ -70,12 +71,65 @@ const outcome = ({ summary = 'no answer' }: ToolEvent) =>
     .replace('(s)', 's')
     .replace(/\b1 (item|restaurant)s/, '1 $1')
 
-export default function ToolTrace({ tools, working }: { tools: ToolEvent[]; working: boolean }) {
+/** What it looked for: "butter chicken, under ₹300, without peanuts". */
+function wanted({ name, args }: ToolEvent) {
+  if (name !== 'search_restaurants') return ''
+  const avoid = (args.exclude_allergens as string[] | undefined) ?? []
+  const spice = args.min_spice ? 'spicy' : args.max_spice !== undefined && 'mild'
+  return [
+    args.query && `“${args.query}”`,
+    args.cuisine,
+    spice,
+    args.jain_only ? 'Jain' : args.veg_only && 'vegetarian',
+    args.max_price && `under ${rupees(Number(args.max_price))}`,
+    args.max_eta_minutes && `within ${args.max_eta_minutes} minutes`,
+    avoid.length > 0 && `without ${inWords(avoid.map(allergenName))}`,
+  ]
+    .filter(Boolean)
+    .join(', ')
+}
+
+const seconds = (ms: number) => `${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)} s`
+
+function Step({ tool }: { tool: ToolEvent }) {
+  const running = tool.status === 'running'
+  const failed = tool.status === 'error' && !answered(tool)
+  const what = wanted(tool)
+  return (
+    <li className={running ? 'running' : ''}>
+      {running ? <i className="dot" /> : <Icon name={failed ? 'cross' : 'tick'} size={14} />}
+      <span>
+        <b>{running ? wordsFor(tool).doing : told(tool)}</b>
+        {what && `: ${what}`}
+        {running ? '…' : <small>{outcome(tool)}</small>}
+      </span>
+      {tool.ms !== undefined && <time>{seconds(tool.ms)}</time>}
+    </li>
+  )
+}
+
+/** Whether a model had a part in it, or fixed rules did it all. */
+function byWhom(ai: Record<string, number>) {
+  const models = Object.entries(ai).map(([model, calls]) => `${model} (${count(calls, 'call', 'calls')})`)
+  return models.length ? `AI used: ${inWords(models, 'and')}` : 'No AI needed: fixed rules answered this.'
+}
+
+type Props = { tools: ToolEvent[]; ai?: Record<string, number>; working: boolean }
+
+export default function ToolTrace({ tools, ai, working }: Props) {
   // Genie looks at the cart before everything else, so that says nothing.
   const others = tools.filter((tool) => tool.name !== 'view_cart')
   if (working) {
-    const now = others[others.length - 1]
-    return <p className="trace">{now ? wordsFor(now).doing : 'Thinking'}…</p>
+    if (!others.some(({ status }) => status === 'running')) {
+      // Between two steps, the model is reading or choosing.
+      return (
+        <div>
+          <p className="trace">Thinking…</p>
+          {others.length > 0 && <Steps tools={others} />}
+        </div>
+      )
+    }
+    return <Steps tools={others} />
   }
   if (tools.length === 0) return <p className="trace">Genie</p>
   const line = inOneLine(others.length ? others : tools)
@@ -91,16 +145,24 @@ export default function ToolTrace({ tools, working }: { tools: ToolEvent[]; work
         {line}
         <Icon name="down" size={14} />
       </summary>
-      <ol className="steps">
+      <Steps tools={tools} />
+      {ai && <p className="by">{byWhom(ai)}</p>}
+      <details className="raw">
+        <summary>Technical details</summary>
         {tools.map((tool) => (
-          <li key={tool.id}>
-            {told(tool)}: {outcome(tool)}
-            <code>
-              {tool.name} {JSON.stringify(tool.args)}
-            </code>
-          </li>
+          <code key={tool.id}>
+            {tool.name} {JSON.stringify(tool.args)}
+          </code>
         ))}
-      </ol>
+      </details>
     </details>
   )
 }
+
+const Steps = ({ tools }: { tools: ToolEvent[] }) => (
+  <ol className="steps">
+    {tools.map((tool) => (
+      <Step key={tool.id} tool={tool} />
+    ))}
+  </ol>
+)

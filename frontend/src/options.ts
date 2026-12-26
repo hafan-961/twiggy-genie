@@ -1,4 +1,4 @@
-import type { VegType } from './types.ts'
+import type { Provider, VegType } from './types.ts'
 
 export const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']
 export const DIETS: { id: string; name: string; short: string; mark?: VegType }[] = [
@@ -18,6 +18,7 @@ export const ALLERGENS: [string, string][] = [
   ['shellfish', 'Shellfish'],
   ['fish', 'Fish'],
 ]
+export const PROVIDERS: Record<Provider, string> = { google: 'Google', facebook: 'Facebook', x: 'X' }
 /** An order above this gets a second question. The server enforces it (HIGH_VALUE_LIMIT). */
 export const BIG_ORDER = 2000
 export const MOST_OF_ONE_DISH = 50

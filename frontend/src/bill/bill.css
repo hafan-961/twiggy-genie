@@ -90,7 +90,7 @@
     }
     & .lines .picture {
       @apply size-[58px];
-      &:has(+ .name + .many) {
+      &:has(+ .name + :is(.many, small)) {
         @apply row-span-2;
       }
     }
@@ -111,10 +111,13 @@
         @apply h-9 w-10 rounded-lg;
       }
     }
+    & small {
+      @apply block text-[15px] leading-[18px] text-haldi-smoke;
+    }
     & .many {
       @apply flex items-center;
       & small {
-        @apply mr-auto text-[15px] leading-[18px] text-haldi-smoke;
+        @apply mr-auto;
       }
     }
     & .delete {

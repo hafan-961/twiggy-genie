@@ -1,6 +1,8 @@
 // Shapes the server sends (see app/core/schemas.py and app/agent/graph.py), and the chat's own.
 
-export type FoodValues = {
+/** What everyone is asked once, as it stands in the form. */
+export type NewProfile = {
+  name: string
   diet: string
   city: string
   allergens: string[]
@@ -8,13 +10,28 @@ export type FoodValues = {
   default_budget: string | number
 }
 
+export type Provider = 'google' | 'facebook' | 'x'
+
 export type Profile = {
-  email: string
+  id: number
+  name: string // empty for an account from before it was asked
+  email: string | null // Facebook and X don't always give one
+  providers: Provider[] // what they log in with, besides a password
   diet: string
   city: string
   allergens: string[]
   address: string
   default_budget: number | null
+}
+
+/** Something Genie remembers from the chats: "You like paneer". */
+export type Memory = { id: number; text: string }
+
+/** What the login page has to show. `pending`: someone who came back from Google, Facebook or X, and
+ * has no account that goes with it yet. */
+export type LoginOptions = {
+  providers: Provider[]
+  pending: { provider: Provider; email: string | null; name: string; has_account: boolean } | null
 }
 
 export type VegType = 'veg' | 'egg' | 'nonveg'
@@ -39,11 +56,12 @@ export type Dish = {
 }
 
 /** Dishes Genie offers. The last three go along when one is added, so that what was said in the
- * chat counts there too. */
+ * chat counts there too. `sort`: what comes first, if it isn't what suits them best. */
 export type DishList = {
   heading: string
   ending: string
   dishes: Dish[]
+  sort?: 'price' | 'eta_minutes' | 'rating' | null // not in chats from before 26 December 2026
   quantity: number
   exclude_allergens: string[]
   max_total: number | null
@@ -68,6 +86,8 @@ export type RestaurantList = {
 export type CartItem = {
   dish_id: string
   name: string
+  restaurant_id: string
+  restaurant_name: string
   quantity: number
   price: number
   line_total: number
@@ -76,8 +96,6 @@ export type CartItem = {
 }
 
 export type CartView = {
-  restaurant_id: string | null
-  restaurant_name: string | null
   items: CartItem[]
   total: number
   eta_minutes: number | null
@@ -97,7 +115,6 @@ export type CartView = {
 export type CartChange = {
   dish_id: string
   quantity: number // the new number, 0 to remove
-  replace_cart?: boolean
   exclude_allergens?: string[]
   max_total?: number | null
 }
@@ -115,11 +132,11 @@ export type StatusChange = { status: Status; at: string }
 export type Order = {
   order_id: number
   status: Status
-  restaurant_name: string
-  items: { dish_id: string; name: string; quantity: number; price: number }[]
+  items: Pick<CartItem, 'dish_id' | 'name' | 'restaurant_name' | 'quantity' | 'price'>[]
   total: number
   address: string
   eta_minutes: number
+  placed_at: string
   timeline: StatusChange[]
   seconds_to_delivery: number // on the demo's sped-up clock
   cancellable: boolean
@@ -132,6 +149,7 @@ export type ToolEvent = {
   args: Record<string, unknown>
   status: 'running' | 'done' | 'error'
   summary?: string
+  ms?: number // how long it took
 }
 
 export type ChatEvent =
@@ -141,8 +159,14 @@ export type ChatEvent =
   | ({ type: 'dishes' } & DishList) // the next token is the same list as text
   | ({ type: 'restaurants' } & RestaurantList) // and here too
   | { type: 'cart' }
+  | { type: 'memory' } // Genie learned or forgot something. An allergy goes into the profile.
   | { type: 'order'; order_id: number }
-  | { type: 'done'; awaiting_confirmation: boolean; yes_or_no: boolean }
+  | {
+      type: 'done'
+      awaiting_confirmation: boolean
+      yes_or_no: boolean
+      usage: Record<string, { calls: number }> // by model
+    }
   | { type: 'error'; code: string; message: string }
 
 /** What went wrong, and why. */
@@ -159,6 +183,7 @@ export type GenieMessage = {
   role: 'genie'
   parts: Part[]
   tools: ToolEvent[]
+  ai?: Record<string, number> // how often each model was asked. Known at the end
   order?: number // the order this reply placed, tracked or cancelled
   problem?: Problem & { again: string } // again: what to send to try once more
 }

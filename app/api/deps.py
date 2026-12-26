@@ -4,7 +4,7 @@ import time
 from collections import defaultdict, deque
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, Response
 
 from app.config import Settings
 from app.core import auth
@@ -32,6 +32,21 @@ def request_token(request: Request) -> str | None:
     if scheme.lower() == "bearer" and value:
         return value.strip()
     return request.cookies.get(COOKIE)
+
+
+def set_cookie(
+    response: Response, name: str, value: str, settings: Settings, *, max_age: int, path: str = "/"
+) -> None:
+    """One that scripts can't read and other sites can't send along."""
+    response.set_cookie(
+        name,
+        value,
+        max_age=max_age,
+        path=path,
+        httponly=True,
+        samesite="lax",
+        secure=settings.public_url.startswith("https"),
+    )
 
 
 async def current_user_id(request: Request, sessions: Db) -> int:

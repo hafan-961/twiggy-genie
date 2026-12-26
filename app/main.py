@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -15,7 +16,7 @@ from starlette.routing import Route
 from app.agent.fallback import build_model
 from app.agent.genie import Genie
 from app.agent.llm import Model
-from app.api import account, chat, shop
+from app.api import account, chat, shop, social
 from app.api.deps import new_rate_limit_store
 from app.config import Settings
 from app.core.errors import AppError
@@ -43,7 +44,12 @@ async def app_error_response(_: Request, error: AppError) -> JSONResponse:
     )
 
 
-def create_app(settings: Settings | None = None, model: Model | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    model: Model | None = None,
+    login_transport: httpx.AsyncBaseTransport | None = None,
+) -> FastAPI:
+    """Tests pass a scripted model, and a stand-in for Google, Facebook and X."""
     settings = settings or Settings()
     engine, sessions = create_engine_and_sessions(settings.database_url)
     mcp = build_mcp(settings, sessions)
@@ -63,9 +69,11 @@ def create_app(settings: Settings | None = None, model: Model | None = None) -> 
     app.state.settings = settings
     app.state.sessions = sessions
     app.state.genie = genie
+    app.state.login_transport = login_transport
     app.state.rate_limits = new_rate_limit_store()
     app.add_exception_handler(AppError, app_error_response)
     app.include_router(account.router)
+    app.include_router(social.router)
     app.include_router(shop.router)
     app.include_router(chat.router)
 

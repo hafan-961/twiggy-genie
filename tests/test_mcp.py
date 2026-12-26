@@ -69,6 +69,14 @@ async def test_allergy_added_to_the_cart_applies_to_the_menu(url, new_token):
     assert not any("gluten" in d["allergens"] for d in result["dishes"])
 
 
+async def test_a_change_over_the_limit_is_only_refused_on_request(url, new_token):
+    async with client(url, await new_token()) as session:
+        dish = {"dish_id": "D0001", "max_total": 1}
+        refused = await session.call_tool("add_to_cart", dish | {"hold_to_limit": True})
+        assert refused.isError and refused.content[0].text.startswith("LIMIT_EXCEEDED: ")
+        assert not (await session.call_tool("add_to_cart", dish)).isError
+
+
 async def test_rule_errors_reach_the_client_with_a_code(url, new_token):
     async with client(url, await new_token()) as session:
         result = await session.call_tool("get_menu", {"restaurant_id": "R999"})

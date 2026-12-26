@@ -1,12 +1,17 @@
-// The first screen. Most people start as a guest. Logging in and creating an account are one tap
-// away, and keep whatever is already filled in.
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+// The first screen: log in or create an account, on a bill next to a wish and the dish it brings.
+// Whoever is new is asked everything at once. Whatever is filled in stays when they switch.
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, problemOf } from '../api.ts'
+import { PROVIDERS } from '../options.ts'
 import { Button, Logo, Notice } from '../parts.tsx'
-import type { FoodValues, Problem, Profile } from '../types.ts'
+import type { LoginOptions, NewProfile, Problem, Profile } from '../types.ts'
+import { tidyAddress, whyBack } from './arrival.ts'
 import { Field, PasswordField } from './Field.tsx'
-import { toSend } from './food.ts'
-import { AddressAndBudget, FoodFields } from './FoodFields.tsx'
+import { missing, stillWrong, toSend, type ProfileErrors } from './food.ts'
+import { genieSays } from './genieSays.ts'
+import { DeliveryFields, FoodFields, NameField } from './ProfileFields.tsx'
+import SocialButtons from './SocialButtons.tsx'
+import Wishes from './Wishes.tsx'
 
 type Props = {
   /** Why they are here again, or empty. */
@@ -14,91 +19,111 @@ type Props = {
   onSignedIn: (profile: Profile) => void
 }
 
-type Way = 'guest' | 'login' | 'create'
-const WAYS: Record<Way, { title: string; button: string; working: string; link: string }> = {
-  guest: {
-    title: 'What do you eat?',
-    button: 'Start ordering',
-    working: 'Setting up…',
-    link: 'Start as a guest',
-  },
-  login: { title: 'Log in', button: 'Log in', working: 'Logging in…', link: 'Log in' },
+/** connect: they came back from Google, Facebook or X with an email that already has an account
+ * here. If it has none, they go on with "create". */
+type View = 'login' | 'create' | 'connect'
+const VIEWS: Record<View, { title: string; button: string; working: string }> = {
+  login: { title: 'Log in', button: 'Log in', working: 'Logging in…' },
   create: {
-    title: 'Create an account',
+    title: 'Create your account',
     button: 'Create account',
     working: 'Creating your account…',
-    link: 'Create an account',
+  },
+  connect: {
+    title: 'You already have an account',
+    button: 'Connect and log in',
+    working: 'Connecting…',
   },
 }
 
-type Form = FoodValues & { email: string; password: string }
+type Form = NewProfile & { email: string; password: string }
 const EMPTY: Form = {
   email: '',
   password: '',
+  name: '',
   diet: '', // they have to choose: a wrong guess would hide or offer the wrong food
   allergens: [],
   city: 'Bengaluru',
   address: '',
   default_budget: '',
 }
-type Errors = Partial<Record<'email' | 'password' | 'diet', string>>
+type Errors = ProfileErrors & { email?: string; password?: string }
 
 const TAKEN = 'That email already has an account.'
+const EXPIRED = 'That took too long, so please log in again.'
 
-/** What we can tell without asking the server. In the order of the fields. */
-function check(way: Way, { email, password, diet }: Form): Errors {
-  const errors: Errors = {}
-  if (way !== 'guest' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
+/** What we can tell without asking the server. `social`: they come from Google, Facebook or X. */
+function check(view: View, form: Form, social: boolean): Errors {
+  const errors: Errors = view === 'create' ? missing(form) : {}
+  if (!social && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())) {
     errors.email = 'Enter an email address, like name@example.com.'
   }
-  if (way === 'login' && !password) errors.password = 'Enter your password.'
-  if (way === 'create' && password.length < 8) errors.password = 'Use at least 8 characters.'
-  if (way !== 'login' && !diet) {
-    errors.diet = 'Choose what you eat first, so I only show food that suits you.'
-  }
+  if (view === 'create') {
+    if (!social && form.password.length < 8) errors.password = 'Use at least 8 characters.'
+  } else if (!form.password) errors.password = 'Enter your password.'
   return errors
 }
 
-/** 32 characters that nobody can guess. */
-const random = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('')
-
-/** A guest is an account like any other, with a made-up email and a password nobody keeps. */
-function signIn(way: Way, form: Form) {
+function signIn(view: View, form: Form, social: boolean) {
+  const post = (path: string, body: unknown) => api<Profile>(path, { method: 'POST', body })
   const { email, password } = form
-  if (way === 'login') {
-    return api<Profile>('/auth/login', { method: 'POST', body: { email, password } })
-  }
-  const account =
-    way === 'guest'
-      ? { email: `guest-${random()}@guest.invalid`, password: random() }
-      : { email, password }
-  return api<Profile>('/auth/signup', { method: 'POST', body: { ...account, ...toSend(form) } })
+  if (view === 'login') return post('/auth/login', { email, password })
+  if (view === 'connect') return post('/auth/connect', { password })
+  if (social) return post('/auth/finish', toSend(form))
+  return post('/auth/signup', { email, password, ...toSend(form) })
 }
 
 export default function Start({ note, onSignedIn }: Props) {
-  const [way, setWay] = useState<Way>('guest')
+  const [options, setOptions] = useState<LoginOptions | null>(null) // null: still asking
+  const [view, setView] = useState<View>('login')
   const [form, setForm] = useState(EMPTY)
   const [errors, setErrors] = useState<Errors>({})
   const [problem, setProblem] = useState<Problem | null>(null)
   const [busy, setBusy] = useState(false)
-  const change = (changed: Partial<Form>) => setForm({ ...form, ...changed })
+  const [why, setWhy] = useState(() => note || whyBack())
+  const change = (changed: Partial<Form>) => {
+    setForm({ ...form, ...changed })
+    setErrors(stillWrong(errors, changed))
+  }
+  const pending = options?.pending ?? null
 
-  function go(next: Way) {
-    setWay(next)
-    setErrors({})
+  useEffect(() => {
+    tidyAddress()
+    api<LoginOptions>('/auth/options')
+      .catch((): LoginOptions => ({ providers: [], pending: null })) // email still works
+      .then((found) => {
+        setOptions(found)
+        if (!found.pending) return
+        const { name, has_account } = found.pending
+        setForm((before) => ({ ...before, name }))
+        setView(has_account ? 'connect' : 'create')
+      })
+  }, [])
+
+  function go(next: View, wrong: Errors = {}) {
+    setView(next)
+    setErrors(wrong)
     setProblem(null)
+    setWhy('')
   }
 
-  // Another form came up: start at its heading, not where the link was.
+  const page = useRef<HTMLElement>(null)
+  // Another form came up: start at its heading. Not where the link was.
   const heading = useRef<HTMLHeadingElement>(null)
-  const shown = useRef(way)
+  const shown = useRef(view)
   useEffect(() => {
-    if (shown.current !== way) heading.current?.focus()
-    shown.current = way
-  }, [way])
+    if (shown.current === view) return
+    shown.current = view
+    heading.current?.focus()
+  }, [view])
+
+  /** They would rather not go on as who Google, Facebook or X says they are. */
+  const anotherWay = useCallback((reason = '') => {
+    api('/auth/pending', { method: 'DELETE' }).catch(() => {}) // it runs out by itself, too
+    setOptions((all) => all && { ...all, pending: null })
+    go('login')
+    setWhy(reason)
+  }, [])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -106,116 +131,181 @@ export default function Start({ note, onSignedIn }: Props) {
     /** Says what is wrong, and goes to the first field that is. */
     const refuse = (found: Errors) => {
       setErrors(found)
-      fields.querySelector<HTMLInputElement>(`[name=${Object.keys(found)[0]}]`)?.focus()
+      firstOf(fields, found)?.focus()
     }
     setProblem(null)
-    const found = check(way, form)
+    const found = check(view, form, pending !== null)
     if (Object.keys(found).length) return refuse(found)
     setErrors({})
     setBusy(true)
     try {
-      onSignedIn(await signIn(way, form))
+      onSignedIn(await signIn(view, form, pending !== null))
     } catch (error) {
       setBusy(false)
       const code = error instanceof ApiError ? error.code : ''
       // Logging in with fewer than 8 characters is INVALID_INPUT: the server doesn't look those up.
-      const mismatch = code === 'BAD_LOGIN' || (way === 'login' && code === 'INVALID_INPUT')
+      const mismatch = code === 'BAD_LOGIN' || (view === 'login' && code === 'INVALID_INPUT')
       if (mismatch) {
-        refuse({ password: "That email and password don't match. Check both and try again." })
+        refuse({
+          password:
+            view === 'connect'
+              ? "That isn't this account's password. Check it and try again."
+              : "That email and password don't match. Check both and try again.",
+        })
       } else if (code === 'EMAIL_TAKEN') refuse({ email: TAKEN })
+      else if (code === 'SIGNUP_EXPIRED') anotherWay(EXPIRED)
       else setProblem(problemOf(error))
     }
   }
 
-  const { title, button, working } = WAYS[way]
-  const h2 = (
-    <h2 ref={heading} tabIndex={-1}>
-      {title}
-    </h2>
+  const { title, button, working } = VIEWS[view]
+  const creating = view === 'create'
+  const link = (text: string, onClick: () => void) => (
+    <Button kind="quiet" onClick={onClick}>
+      {text}
+    </Button>
   )
-  const others = (Object.keys(WAYS) as Way[]).filter((each) => each !== way)
+  const another = link('Log in another way', () => anotherWay())
+  const social = !pending && options && options.providers.length > 0 && (
+    <SocialButtons providers={options.providers} />
+  )
+  const or = social && <p className="or">{creating ? 'or with your email' : 'or'}</p>
+  const email = !pending && (
+    <div>
+      <Field
+        name="email"
+        label="Email"
+        type="email"
+        autoComplete={creating ? 'email' : 'username'}
+        maxLength={254}
+        value={form.email}
+        error={errors.email}
+        onChange={(event) => change({ email: event.target.value })}
+      />
+      {errors.email === TAKEN && (
+        <Button className="instead" onClick={() => go('login')}>
+          Log in instead
+        </Button>
+      )}
+    </div>
+  )
+  const password = !(creating && pending) && (
+    <PasswordField
+      hint={creating ? 'At least 8 characters' : undefined}
+      autoComplete={creating ? 'new-password' : 'current-password'}
+      value={form.password}
+      error={errors.password}
+      onChange={(event) => change({ password: event.target.value })}
+    />
+  )
+  const profile = { value: form, errors, onChange: change }
+  const main = (
+    <>
+      {problem && (
+        <div role="alert">
+          <Notice {...problem} />
+        </div>
+      )}
+      <Button kind="main" type="submit" busy={busy && working}>
+        {button}
+      </Button>
+    </>
+  )
   return (
-    <main className="start">
-      <div className="hero">
-        <Logo size={44} onDark />
-        <div>
-          <h1>
-            Twiggy <span>Genie</span>
-          </h1>
-          <p>
-            Say what you feel like eating. I find it, fill your cart, and order only when you say
-            yes.
-          </p>
-        </div>
-      </div>
-      {/* noValidate: we say what is wrong ourselves, next to the field. */}
-      <form noValidate onSubmit={submit}>
-        {note && way !== 'create' && (
-          <p role="alert" className="why">
-            {note}
-          </p>
-        )}
-        {way !== 'guest' && (
-          <>
-            {h2}
-            <div>
-              <Field
-                name="email"
-                label="Email"
-                type="email"
-                autoComplete={way === 'login' ? 'username' : 'email'}
-                maxLength={254}
-                value={form.email}
-                error={errors.email}
-                onChange={(event) => change({ email: event.target.value })}
-              />
-              {errors.email === TAKEN && (
-                <Button className="instead" onClick={() => go('login')}>
-                  Log in instead
-                </Button>
+    <main className={`start ${creating ? 'creating' : ''}`} ref={page}>
+      {/* First, so that the keyboard gets here before the tiffin. */}
+      <div className="card">
+        {options && (
+          // Every form is a new bill. noValidate: we say what is wrong ourselves, next to the field.
+          <form key={view} className="slip" noValidate onSubmit={submit}>
+            <header>
+              <div className="brand-row">
+                <Logo size={34} />
+                <h1>Twiggy Genie</h1>
+              </div>
+              <h2 ref={heading} tabIndex={-1}>
+                {title}
+              </h2>
+              {why && (
+                <p role="alert" className="why">
+                  {why}
+                </p>
               )}
-            </div>
-            <PasswordField
-              hint={way === 'create' ? 'At least 8 characters' : undefined}
-              autoComplete={way === 'login' ? 'current-password' : 'new-password'}
-              value={form.password}
-              error={errors.password}
-              onChange={(event) => change({ password: event.target.value })}
-            />
-          </>
+              {view === 'login' && !why && <p className="says">Welcome back. What are we eating today?</p>}
+              {creating && <p className="says">{genieSays(form)}</p>}
+            </header>
+            {view === 'login' && (
+              <>
+                {email}
+                {password}
+                {main}
+                {or}
+                {social}
+                <div className="others">New here? {link('Create an account', () => go('create'))}</div>
+              </>
+            )}
+            {view === 'connect' && pending && (
+              <>
+                <p>
+                  It uses <b>{pending.email}</b>. Enter its password once, and from then on you can
+                  log in with {PROVIDERS[pending.provider]}.
+                </p>
+                {password}
+                {main}
+                <div className="others">
+                  {link('Make a new account', () => go('create'))}
+                  {another}
+                </div>
+              </>
+            )}
+            {creating && (
+              <>
+                <div className="you">
+                  {social}
+                  {or}
+                  {pending && <NewWith {...pending} />}
+                  <NameField {...profile} />
+                  {email}
+                  {password}
+                  {pending && <DeliveryFields {...profile} />}
+                </div>
+                <div className="food">
+                  <FoodFields {...profile} />
+                </div>
+                {!pending && (
+                  <div className="where">
+                    <DeliveryFields {...profile} />
+                  </div>
+                )}
+                <footer>
+                  {main}
+                  <div className="others">
+                    {pending ? another : <>Already have an account? {link('Log in', () => go('login'))}</>}
+                  </div>
+                </footer>
+              </>
+            )}
+          </form>
         )}
-        {way !== 'login' && (
-          <FoodFields
-            title={way === 'guest' ? h2 : undefined}
-            value={form}
-            dietError={errors.diet}
-            onChange={change}
-          />
-        )}
-        {way === 'create' && <AddressAndBudget value={form} onChange={change} />}
-        {problem && (
-          <div role="alert">
-            <Notice {...problem} />
-          </div>
-        )}
-        <div>
-          <Button kind="main" type="submit" busy={busy && working}>
-            {button}
-          </Button>
-          {way === 'guest' && (
-            <p className="below">No email needed. This guest account stays in this browser.</p>
-          )}
-        </div>
-        <div className="others">
-          <Button kind="quiet" onClick={() => go(others[0])}>
-            {WAYS[others[0]].link}
-          </Button>
-          or
-          <Button kind="quiet" onClick={() => go(others[1])}>
-            {WAYS[others[1]].link}
-          </Button>
-        </div>
-      </form>
+      </div>
+      <Wishes page={page} />
     </main>
+  )
+}
+
+/** The first field on the screen with something wrong. */
+const firstOf = (form: HTMLFormElement, wrong: Errors) =>
+  [...form.elements].find(
+    (field): field is HTMLInputElement => field instanceof HTMLInputElement && field.name in wrong,
+  )
+
+/** Who Google, Facebook or X says they are. Not everyone shares an email. */
+function NewWith({ provider, email, has_account }: NonNullable<LoginOptions['pending']>) {
+  const name = PROVIDERS[provider]
+  if (!email || has_account) return <p>You'll log in with {name}, no email needed.</p>
+  return (
+    <p>
+      You'll log in with {name}, as <b>{email}</b>.
+    </p>
   )
 }

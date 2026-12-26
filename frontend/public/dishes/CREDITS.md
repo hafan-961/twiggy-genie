@@ -35,7 +35,7 @@ with AI, it says so here too.
 - Mutton Biryani: [AI-made picture](https://www.foodiesfeed.com/free-food-photo/delicious-street-biryani-with-fresh-lime) from Foodiesfeed, CC0
 - Mysore Masala Dosa: [photo](https://commons.wikimedia.org/wiki/File:Dosa_with_Chutney_and_Sambhar.jpg) by Pravega, CC0
 - Paneer Biryani: [photo](https://commons.wikimedia.org/wiki/File:Panner_Pulao.JPG) by Zeel Patel, CC BY-SA 4.0
-- Paneer Butter Masala: [photo](https://www.foodiesfeed.com/free-food-photo/delicious-indian-cuisine-platter) from Foodiesfeed, CC0
+- Paneer Butter Masala: [AI-made picture](https://www.foodiesfeed.com/free-food-photo/delicious-indian-cuisine-platter) from Foodiesfeed, CC0
 - Paneer Tikka Salad: [photo](https://commons.wikimedia.org/wiki/File:Paneer_Tikka_Masala_(2026)_02.jpg) by Gpkp, CC BY-SA 4.0
 - Pani Puri: [photo](https://commons.wikimedia.org/wiki/File:Crispy_Pani_Puri.jpg) by Teena Sometimes, CC BY-SA 4.0
 - Pav Bhaji: [photo](https://commons.wikimedia.org/wiki/File:Paav_Bhaji.JPG) by Namitakhaire, CC BY-SA 4.0
@@ -52,3 +52,16 @@ with AI, it says so here too.
 - Veg Hakka Noodles: [photo](https://www.foodiesfeed.com/free-food-photo/noodles-with-wooden-chopsticks) from Foodiesfeed, CC0
 - Veg Manchurian: [photo](https://commons.wikimedia.org/wiki/File:Gobi_manchurian.jpg) by scaredy_kat, CC BY 2.5
 - Veg Thali (Coastal): [photo](https://commons.wikimedia.org/wiki/File:Sadhya_DSW.jpg) by Augustus Binu/ facebook, CC BY-SA 3.0
+
+## The food on the login page
+
+Six pictures in `/wishes`, cut out of their background and made smaller. The light and colour of some are
+corrected, and where the photo or something else in it cut a bowl off, its edge is filled in.
+They keep the licence of the picture they come from.
+
+- Brownie: from the picture of Chocolate Brownie above
+- Egg fried rice: from the picture of Egg Fried Rice above
+- Khichdi: from the picture of Millet Khichdi above, by Souradeep.Dasgupta, CC BY-SA 4.0
+- Noodles: [photo](https://www.foodiesfeed.com/free-food-photo/rice-noodles-with-roasted-vegetables) from Foodiesfeed, CC0
+- Paneer: from the picture of Paneer Butter Masala above
+- Salad: from the picture of Quinoa Salad above

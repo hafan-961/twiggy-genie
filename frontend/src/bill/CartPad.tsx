@@ -7,7 +7,16 @@ import Picture from '../Picture.tsx'
 import { asLabelled } from '../start/food.ts'
 import type { ProfileField } from '../start/ProfilePanel.tsx'
 import type { CartItem, CartView } from '../types.ts'
-import { allergenName, capital, dishName, inWords, pretty, rupees } from '../words.ts'
+import {
+  allergenName,
+  capital,
+  dishName,
+  fromWhere,
+  inWords,
+  placesOf,
+  pretty,
+  rupees,
+} from '../words.ts'
 import { allergies } from './allergies.ts'
 import type { BillProps } from './Bill.tsx'
 import BudgetBar from './BudgetBar.tsx'
@@ -34,12 +43,15 @@ type LinesProps = {
 function Lines({ cart, settling, refused, onChange }: LinesProps) {
   // What is added from now on gets written in, so that you see where it went.
   const [before] = useState(() => cart.items.map((item) => item.dish_id))
+  const several = placesOf(cart.items).length > 1
   return (
     <ul className="lines">
       {cart.items.map((item) => {
-        const { dish_id, name, quantity, price, line_total } = item
+        const { dish_id, name, restaurant_name, quantity, price, line_total } = item
         const { dish, size } = dishName(name)
-        const about = [size, quantity > 1 && `${rupees(price)} each`].filter(Boolean).join(', ')
+        const about = [several && restaurant_name, size, quantity > 1 && `${rupees(price)} each`]
+          .filter(Boolean)
+          .join(', ')
         const isNew = !before.includes(dish_id)
         const blocked = whyNot(cart, item)
         const why = blocked ?? (refused?.id === dish_id ? refused.why : '')
@@ -166,7 +178,7 @@ export default function CartPad({ cart, problem, busy, settling, ...on }: Props)
   let about = ''
   if (!cart) about = problem ? "It didn't load." : 'Getting your cart…'
   else if (filled) {
-    about = `From ${cart.restaurant_name}`
+    about = fromWhere(cart.items)
     if (cart.eta_minutes) about += `, about ${cart.eta_minutes} minutes`
   }
   const limit = cart?.limits.max_total

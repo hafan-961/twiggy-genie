@@ -43,8 +43,12 @@
       & .box {
         max-width: 740px;
       }
-      & .picks {
+      & .picks,
+      & .nothing {
         margin-top: clamp(24px, 5vh, 56px);
+      }
+      & .nothing {
+        @apply text-center text-[17px] text-balance;
       }
     }
     & .question {
@@ -125,13 +129,47 @@
       transform: rotate(180deg);
     }
     & .steps {
-      @apply mb-2 ml-[7px] pl-4 text-[15px] leading-5 wrap-anywhere;
+      @apply ml-[7px] pl-4 text-[15px] leading-5 wrap-anywhere;
       border-left: 2px solid var(--color-line);
       & li {
-        @apply py-[5px];
+        @apply flex items-start gap-2 py-[5px];
+      }
+      & .icon {
+        @apply mt-[3px] flex-none;
+      }
+      & b {
+        @apply font-[560];
+      }
+      & small {
+        @apply block text-[14px] text-smoke;
+      }
+      & time {
+        @apply ml-auto pl-3 text-[13px] whitespace-nowrap text-smoke tabular-nums;
+      }
+      & .dot {
+        @apply mt-[6px] size-2 flex-none rounded-full bg-current;
+      }
+      & .running {
+        animation: appear 0.7s ease-in-out infinite alternate;
+      }
+    }
+    & .by,
+    & .raw {
+      @apply ml-[7px] pl-4 text-[14px] leading-5 text-smoke wrap-anywhere;
+      border-left: 2px solid var(--color-line);
+    }
+    & .raw {
+      & summary {
+        @apply flex min-h-11 w-fit cursor-pointer items-center underline;
       }
       & code {
-        @apply block text-[13px] leading-[18px] text-smoke;
+        @apply block py-1 text-[13px] leading-[18px];
+      }
+    }
+    & .word {
+      animation: flow 0.25s ease-out backwards;
+      @media (prefers-reduced-motion: reduce) {
+        animation: none;
       }
     }
 
@@ -245,5 +283,16 @@
         @apply gap-9;
       }
     }
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0.15;
+  }
+}
+@keyframes flow {
+  from {
+    opacity: 0;
   }
 }

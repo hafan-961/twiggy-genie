@@ -18,6 +18,10 @@ INDIA = ZoneInfo("Asia/Kolkata")
 
 DIETS = ("veg", "jain", "eggetarian", "nonveg")
 
+# Out of 5
+SPICY = 4  # and more
+MILD = 2  # and less
+
 # Orders strictly above this need a second, explicit confirmation.
 HIGH_VALUE_LIMIT = 2000
 CONFIRM_HIGH_VALUE = "confirm_high_value"
@@ -111,7 +115,8 @@ def parse_allergens(values: Iterable[str]) -> AllergenSet:
 _LETTER = r"[a-z_\u0900-\u0963]"  # Latin or Hindi
 # "no peanuts or cashews", "without dairy", "allergic to soy": what follows the trigger.
 _BEFORE = re.compile(
-    r"\b(?:no|without|avoid|allergic to|allergy to|can'?t (?:eat|have)|bina|allergy hai)\b|बिना "
+    r"\b(?:no|without|avoid|allergic to|allergy to|(?:can'?t|cannot|can not) (?:eat|have|take)"
+    r"|(?:don'?t|do not|never) eat|bina|allergy hai)\b|बिना "
 )
 # "gluten free", "dairy-free", "peanut allergy": the word before the trigger.
 _AFTER = re.compile(r"\b([a-z_]+)[- ](?:free|allergy|allergies|intolerant|intolerance)\b")
@@ -122,6 +127,9 @@ _AFTER_HINDI = re.compile(
     r"नहीं (?:खा|चाहिए|डाल))"
 )
 _JOINERS = ("and", "or", "nor", "any", "the", "aur", "ya", "bhi", "और", "या", "भी")
+# Vegan is vegetarian without these. Restaurants label no dish as vegan, but they do label them.
+VEGAN_AVOIDS = frozenset(("dairy", "egg"))
+_VEGAN = re.compile(r"(?<!not )(?<!not a )(?<!non )(?<!non-)\bvegan\b")
 _MONEY_LIMIT = re.compile(
     r"\b(?:under|below|within|less than|max(?:imum)?(?: of)?)\s*(?:rs\.?|₹|inr)?\s*"
     r"(\d{2,6})\b(?!\s*(?:min|km|cal|hour))"
@@ -136,8 +144,11 @@ _MONEY_LIMIT_HINDI = re.compile(
 def mentioned_allergens(text: str) -> list[str]:
     """Allergies plainly stated in a message. A backstop for the model, so it errs towards
     blocking: only words we recognise count."""
-    text = " ".join(text.lower().replace(",", " ").split()).replace("tree nut", "tree_nut")
+    # Phones write "can’t" with their own kind of apostrophe.
+    text = " ".join(text.lower().replace(",", " ").replace("’", "'").split())
+    text = text.replace("tree nut", "tree_nut")
     found = {match.group(1).replace(" ", "_") for match in _AFTER.finditer(text)}
+    found |= VEGAN_AVOIDS if wants_vegan(text) else set()
     lists = [re.findall(rf"{_LETTER}+|[.;!?]", text[m.end() :]) for m in _BEFORE.finditer(text)]
     lists += [reversed(text[: m.start()].split()) for m in _AFTER_HINDI.finditer(text)]
     for words in lists:
@@ -148,6 +159,10 @@ def mentioned_allergens(text: str) -> list[str]:
                 break
             found.add(word)
     return sorted({_lookup(word)[0] for word in found if _is_allergen(word)})
+
+
+def wants_vegan(text: str) -> bool:
+    return bool(_VEGAN.search(text.lower()))
 
 
 def _is_allergen(word: str) -> bool:
@@ -282,12 +297,23 @@ def next_change(open_hours: str, now: datetime) -> datetime:
     return change if change > here else change + timedelta(days=1)
 
 
-def check_order_limit(before: int, total: int, asked: int | None, budget: int | None) -> None:
-    """Refuse a change that takes the cart over the limit: the profile's budget, or a lower one
-    given for this order. MAX_RUPEES for this order means they chose to have no limit. Taking
-    dishes out is always allowed."""
+def clock(at: datetime) -> str:
+    """ "10 am" or "6:30 pm", in India."""
+    here = at.astimezone(INDIA)
+    minutes = f":{here:%M}" if here.minute else ""
+    return f"{here.hour % 12 or 12}{minutes} {'am' if here.hour < 12 else 'pm'}"
+
+
+def order_limit(asked: int | None, budget: int | None) -> int | None:
+    """What an order may cost without asking: the profile's budget, or a lower limit given for this
+    order. MAX_RUPEES for this order means they chose to have none."""
     given = [limit for limit in (asked, budget) if limit is not None]
-    limit = None if asked == MAX_RUPEES or not given else min(given)
+    return None if asked == MAX_RUPEES or not given else min(given)
+
+
+def check_order_limit(before: int, total: int, asked: int | None, budget: int | None) -> None:
+    """Refuse a change that takes the cart over the limit. Taking dishes out is always allowed."""
+    limit = order_limit(asked, budget)
     if limit is not None and total > limit and total > before:
         raise AppError("LIMIT_EXCEEDED", f"This would make Rs {total}. Your limit is Rs {limit}.")
 
@@ -312,6 +338,16 @@ def is_taking_orders(
     if not restaurant.is_open:
         return False
     return not enforce_hours or within_hours(restaurant.open_hours, now or datetime.now(INDIA))
+
+
+def how_closed(
+    restaurant: RestaurantLike, *, enforce_hours: bool = False, now: datetime | None = None
+) -> str:
+    """ "Dosa Hub 7 is closed until 10 am". One that is switched off has no time to open at."""
+    if not (enforce_hours and restaurant.is_open):
+        return f"{restaurant.name} is closed right now"
+    opens = next_change(restaurant.open_hours, now or datetime.now(INDIA))
+    return f"{restaurant.name} is closed until {clock(opens)}"
 
 
 @dataclass(frozen=True)
@@ -355,7 +391,8 @@ def block_reason(
             f"{restaurant.name} is in {restaurant.city}; you can order only in {diner.city}.",
         )
     if not is_taking_orders(restaurant, enforce_hours=enforce_hours, now=now):
-        return AppError("RESTAURANT_CLOSED", f"{restaurant.name} is closed. Choose another.")
+        closed = how_closed(restaurant, enforce_hours=enforce_hours, now=now)
+        return AppError("RESTAURANT_CLOSED", f"{closed}. Choose another.")
     return None
 
 

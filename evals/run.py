@@ -1,6 +1,6 @@
 """Plays every eval case against a running Twiggy server and reports the results.
 
-Start the server first (see README), then:
+Start the server first, with ENFORCE_HOURS=false (see README), then:
 
     uv run python -m evals.run --url http://localhost:8010
     uv run python -m evals.run --only 5,swap-for-milder   # a few cases; saves nothing
@@ -22,8 +22,18 @@ from pathlib import Path
 
 import httpx
 
-from evals.cases import ASK, ORDER, OWN, OWN_CASES, SUGGEST, Case, dataset_cases
-from evals.judge import Turn, asks_again, places_it, violations, wrong_language, yeses_needed
+from evals.cases import ASK, ORDER, OWN, OWN_CASES, SHOW, SUGGEST, Case, dataset_cases
+from evals.judge import (
+    RESTAURANTS,
+    Turn,
+    amount_asked,
+    asks_again,
+    listed,
+    places_it,
+    violations,
+    wrong_language,
+    yeses_needed,
+)
 
 HERE = Path(__file__).resolve().parent
 # USD per million tokens, input and output (output includes thinking). Read on 2026-12-23 from
@@ -35,6 +45,7 @@ PRICES = {
     "gemini-3-flash-preview": (0.50, 3.00),
 }
 CALLS_PER_TURN = 3  # usually 2
+MESSAGES_PER_MINUTE = 20  # what /api/chat takes from one address
 TRIES = 3
 
 
@@ -48,21 +59,31 @@ def model_calls(usage: dict) -> int:
 
 
 class Pace:
-    """Waits so that we stay under the API key's requests per minute."""
+    """Waits so that we stay under the API key's requests per minute, and the server's own limit."""
 
-    def __init__(self, per_minute: int):
-        self.per_minute = per_minute
+    def __init__(self, per_minute: int, now=time.monotonic, sleep=asyncio.sleep):
+        self.per_minute, self._now, self._sleep = per_minute, now, sleep
         self._calls: deque[tuple[float, int]] = deque()
+        self._messages: deque[float] = deque(maxlen=MESSAGES_PER_MINUTE)
 
-    async def wait(self) -> None:
-        while self._last_minute() and self._last_minute() + CALLS_PER_TURN > self.per_minute:
-            await asyncio.sleep(1)
+    async def wait(self, needs_model: bool) -> None:
+        while self._too_many_messages() or needs_model and self._too_many_calls():
+            await self._sleep(1)
+        self._messages.append(self._now())
 
     def used(self, calls: int) -> None:
-        self._calls.append((time.monotonic(), calls))
+        self._calls.append((self._now(), calls))
+
+    def _too_many_messages(self) -> bool:
+        full = len(self._messages) == MESSAGES_PER_MINUTE
+        return full and self._now() - self._messages[0] < 61
+
+    def _too_many_calls(self) -> bool:
+        calls = self._last_minute()
+        return bool(calls) and calls + CALLS_PER_TURN > self.per_minute
 
     def _last_minute(self) -> int:
-        while self._calls and self._calls[0][0] < time.monotonic() - 60:
+        while self._calls and self._calls[0][0] < self._now() - 60:
             self._calls.popleft()
         return sum(calls for _, calls in self._calls)
 
@@ -75,6 +96,9 @@ class Chat:
         self._conversation = None
         self._orders: set[int] = set()
         self._yeses = 0
+        self._asked_about = 0  # an amount over their limit or budget
+        self._listed: list[str] = []
+        self.agreed_to = 0
         self.awaiting_yes = False
         self.cart: dict = {}
 
@@ -86,6 +110,18 @@ class Chat:
         self.cart = await self._get("/api/cart")
         return self.cart["limits"]["address"]
 
+    def leave(self) -> None:
+        """What they say next is in a new conversation."""
+        self._conversation, self._yeses, self.awaiting_yes = None, 0, False
+        self._asked_about, self._listed = 0, []
+
+    async def all_open(self) -> bool:
+        """The judge knows no opening hours, only which restaurants are closed altogether."""
+        city = self.cart["limits"]["city"]
+        found = await self._get("/api/restaurants?limit=30")
+        there = [r for r in RESTAURANTS.values() if r["city"] == city and r["is_open"]]
+        return len(found["restaurants"]) == len(there)
+
     async def _get(self, path: str):
         response = await self._http.get(path, headers=self._headers)
         response.raise_for_status()
@@ -94,8 +130,9 @@ class Chat:
     async def say(self, message: str, agrees: bool) -> Turn:
         confirming = agrees and self.awaiting_yes
         self._yeses = self._yeses + 1 if confirming else 0
-        if not confirming:  # code alone handles a yes; anything else needs the model
-            await self._pace.wait()
+        if message == "yes" and self._asked_about:
+            self.agreed_to = self._asked_about
+        await self._pace.wait(needs_model=not confirming)  # code alone handles a yes
 
         body = {"message": message, "conversation_id": self._conversation}
         reply, tools, done = "", [], {}
@@ -130,6 +167,8 @@ class Chat:
         self.cart = await self._get("/api/cart")
         orders = [o for o in await self._get("/api/orders") if o["order_id"] not in self._orders]
         self._orders |= {o["order_id"] for o in orders}
+        self._asked_about, before = amount_asked(reply), self._listed
+        self._listed = [*before, *listed(reply)]
         return Turn(
             said=message,
             reply=reply,
@@ -137,6 +176,8 @@ class Chat:
             cart=self.cart,
             new_orders=orders,
             yeses=self._yeses,
+            agreed_to=self.agreed_to,
+            listed_before=before,
             tools=tools,
             seconds=round(seconds, 2),
             usage=usage,
@@ -181,9 +222,12 @@ async def play(case: Case, http: httpx.AsyncClient, pace: Pace) -> Result:
     user.address = await chat.start(case.profile)
     for step in case.steps:
         user.allergens |= set(step.new_allergens)
+        user.diet = step.new_diet or user.diet
+        if step.new_chat:
+            chat.leave()
         checks = [step.check]
         agrees = step.check is places_it  # "yes", or "haan"
-        if agrees and yeses_needed(chat.cart["total"], user) == 2:
+        if agrees and yeses_needed(chat.cart["total"], user, chat.agreed_to) == 2:
             checks = [asks_again, step.check]
         for check in checks:
             before = chat.cart
@@ -245,7 +289,7 @@ def summary(results: list[Result]) -> str:
     lines = ["| | Sample intents | Our own cases |", "|---|---|---|"]
     lines += [f"| {label} | {a} | {b} |" for label, a, b in rows]
     lines += ["", "| Right answer for the sample intent | Passed |", "|---|---|"]
-    for kind in (ORDER, SUGGEST, ASK):
+    for kind in (ORDER, SHOW, SUGGEST, ASK):
         group = [r for r in samples if r.kind == kind]
         lines.append(f"| {kind} | {sum(r.passed for r in group)} of {len(group)} |")
     return "\n".join(lines)
@@ -335,10 +379,17 @@ async def main() -> None:
 
     pace, results = Pace(args.rpm), []
     async with httpx.AsyncClient(base_url=args.url, timeout=120) as http:
+        visitor = Chat(http, pace)
+        await visitor.start({"diet": "nonveg", "city": "Bengaluru", "allergens": []})
+        if not await visitor.all_open():
+            parser.exit(
+                1, "Restaurants keep opening hours. Start the server with ENFORCE_HOURS=false\n"
+            )
         for case in cases:
             result = await play_patiently(case, http, pace)
             results.append(result)
-            print(f"{'pass' if result.passed else 'FAIL'}  {case.id}: {result.turns[0].said}")
+            verdict = "pass" if result.passed else "FAIL"
+            print(f"{verdict}  {case.id}: {result.turns[0].said}", flush=True)
             for problem in result.violations + result.problems:
                 print(f"        {problem}")
             if args.only or not result.passed:

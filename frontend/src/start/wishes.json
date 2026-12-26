@@ -1,0 +1,68 @@
+[
+  {
+    "say": "Something creamy and mild, vegetarian, under\u00a0₹250.",
+    "dish": "Paneer Butter Masala",
+    "price": 228,
+    "restaurant": "Dosa House 41",
+    "city": "Pune",
+    "picture": "paneer",
+    "width": 1,
+    "hue": 380,
+    "light": 0.05
+  },
+  {
+    "say": "Chinese for dinner, no meat, under\u00a0₹200.",
+    "dish": "Veg Hakka Noodles",
+    "price": 184,
+    "restaurant": "Grill Cafe 59",
+    "city": "Pune",
+    "picture": "noodles",
+    "width": 1.24,
+    "hue": 390,
+    "light": 0.08
+  },
+  {
+    "say": "A light lunch, nothing spicy, ready in ten minutes.",
+    "dish": "Quinoa Salad",
+    "price": 483,
+    "restaurant": "Tadka House 106",
+    "city": "Hyderabad",
+    "picture": "quinoa",
+    "width": 1.16,
+    "hue": 403,
+    "light": 0.1
+  },
+  {
+    "say": "Jain food, gluten free.",
+    "dish": "Millet Khichdi",
+    "price": 322,
+    "restaurant": "Spice House 94",
+    "city": "Hyderabad",
+    "picture": "khichdi",
+    "width": 0.98,
+    "hue": 386,
+    "light": -0.05
+  },
+  {
+    "say": "Dessert. Chocolate. Under\u00a0₹200.",
+    "dish": "Chocolate Brownie",
+    "price": 186,
+    "restaurant": "Spice Kitchen 79",
+    "city": "Bengaluru",
+    "picture": "brownie",
+    "width": 1.08,
+    "hue": 368,
+    "light": 0.1
+  },
+  {
+    "say": "Egg fried rice, please.",
+    "dish": "Egg Fried Rice",
+    "price": 228,
+    "restaurant": "Desi Darbar 11",
+    "city": "Pune",
+    "picture": "rice",
+    "width": 0.98,
+    "hue": 367,
+    "light": 0
+  }
+]

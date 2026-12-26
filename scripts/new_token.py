@@ -13,6 +13,7 @@ from app.db.session import create_engine_and_sessions
 
 async def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--name", default="")
     parser.add_argument("--diet", default="nonveg")
     parser.add_argument("--city", default="Bengaluru")
     parser.add_argument("--allergens", nargs="*", default=[])
@@ -24,6 +25,7 @@ async def main() -> None:
     async with sessions() as session, session.begin():
         user = await auth.create_user(
             session,
+            name=args.name,
             diet=args.diet,
             city=args.city,
             allergens=args.allergens,

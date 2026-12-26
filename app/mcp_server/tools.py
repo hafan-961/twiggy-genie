@@ -109,9 +109,6 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
         replace_dish_id: Annotated[
             DishId | None, Field(description="Swap this cart dish for dish_id in one step")
         ] = None,
-        replace_cart: Annotated[
-            bool, Field(description="Empty a cart from another restaurant first. Ask the user.")
-        ] = False,
         exclude_allergens: Annotated[
             AllergenList | None,
             Field(description="Allergies the user mentioned. They stay on the cart."),
@@ -119,19 +116,24 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
         max_total: Annotated[
             Rupees | None, Field(description="The user's limit for this order, e.g. 'under 300'")
         ] = None,
+        hold_to_limit: Annotated[
+            bool,
+            Field(description="Refuse it if the order would cost more than their limit or budget"),
+        ] = False,
     ) -> CartView:
-        """Add, change, swap or remove a dish. One restaurant per cart. Dishes that break your
-        diet or allergies are refused."""
+        """Add, change, swap or remove a dish. One order can have dishes from several restaurants.
+        Dishes that break your diet or allergies are refused."""
         change = CartChange(
             dish_id=dish_id,
             quantity=quantity,
             mode=mode,
             replace_dish_id=replace_dish_id,
-            replace_cart=replace_cart,
             exclude_allergens=exclude_allergens or [],
             max_total=max_total,
         )
-        return await cart.change_cart(sessions, current_user_id(), change, enforce_hours=hours)
+        return await cart.change_cart(
+            sessions, current_user_id(), change, enforce_hours=hours, hold_to_limit=hold_to_limit
+        )
 
     @mcp.tool(annotations=READ)
     async def view_cart() -> CartView:

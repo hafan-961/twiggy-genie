@@ -3,10 +3,13 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import COOKIE, Config, Db, RateLimit, UserId, request_token
-from app.core import auth
+from app.api.deps import COOKIE, Config, Db, RateLimit, UserId, request_token, set_cookie
+from app.config import Settings
+from app.core import auth, memory
+from app.core.names import check_name
 from app.core.schemas import AllergenList, Rupees
 from app.db.models import User
 from app.db.session import read_only
@@ -14,8 +17,9 @@ from app.db.session import read_only
 router = APIRouter(prefix="/api")
 
 Email = Annotated[str, Field(pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$", max_length=254)]
+Name = Annotated[str, Field(max_length=200), AfterValidator(check_name)]
 City = Annotated[str, Field(max_length=40)]
-Address = Annotated[str, Field(max_length=300)]
+Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
 
 class Credentials(BaseModel):
@@ -23,15 +27,25 @@ class Credentials(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
 
-class Signup(Credentials):
+class NewProfile(BaseModel):
+    """What a new user is asked. Only what they avoid may be left out."""
+
+    name: Name
     diet: str
     city: City
     allergens: AllergenList = []
-    address: Address = ""
-    default_budget: Rupees | None = None
+    address: Address
+    default_budget: Rupees
+
+
+class Signup(Credentials, NewProfile):
+    pass
 
 
 class ProfileChanges(BaseModel):
+    """Only what is given changes. Nothing can be taken away with null."""
+
+    name: Name | None = None
     diet: str | None = None
     city: City | None = None
     allergens: AllergenList | None = None
@@ -42,7 +56,10 @@ class ProfileChanges(BaseModel):
 
 
 class Profile(BaseModel):
+    id: int
+    name: str
     email: str | None
+    providers: list[str]  # "google", "facebook" or "x", if they log in with it
     diet: str
     allergens: list[str]
     city: str
@@ -50,6 +67,13 @@ class Profile(BaseModel):
     lat: float
     lng: float
     default_budget: int | None
+
+
+class MemoryOut(BaseModel):
+    """Something Genie remembers from the chat."""
+
+    id: int
+    text: str  # "You like paneer"
 
 
 class EvalProfile(BaseModel):
@@ -65,46 +89,32 @@ class TokenOut(BaseModel):
     token: str
 
 
-def _profile(user: User) -> Profile:
-    return Profile.model_validate(user, from_attributes=True)
+async def profile_of(session: AsyncSession, user: User) -> Profile:
+    fields = {name: getattr(user, name) for name in Profile.model_fields if name != "providers"}
+    return Profile(**fields, providers=await auth.providers_of(session, user.id))
 
 
-def _set_cookie(response: Response, token: str, settings: Config) -> None:
-    response.set_cookie(
-        COOKIE,
-        token,
-        max_age=settings.token_ttl_days * 86400,
-        httponly=True,
-        samesite="lax",
-        secure=settings.public_url.startswith("https"),
-    )
+async def log_in(
+    session: AsyncSession, user_id: int, response: Response, settings: Settings
+) -> None:
+    token = await auth.create_token(session, user_id, settings.token_ttl_days)
+    set_cookie(response, COOKIE, token, settings, max_age=settings.token_ttl_days * 86400)
 
 
 @router.post("/auth/signup", status_code=201, dependencies=[Depends(RateLimit(10))])
 async def signup(body: Signup, response: Response, sessions: Db, settings: Config) -> Profile:
     async with sessions() as session, session.begin():
-        user = await auth.signup(
-            session,
-            body.email,
-            body.password,
-            diet=body.diet,
-            city=body.city,
-            allergens=body.allergens,
-            default_budget=body.default_budget,
-        )
-        user.address = body.address
-        token = await auth.create_token(session, user.id, settings.token_ttl_days)
-    _set_cookie(response, token, settings)
-    return _profile(user)
+        user = await auth.signup(session, **body.model_dump())
+        await log_in(session, user.id, response, settings)
+        return await profile_of(session, user)
 
 
 @router.post("/auth/login", dependencies=[Depends(RateLimit(10))])
 async def login(body: Credentials, response: Response, sessions: Db, settings: Config) -> Profile:
     async with sessions() as session, session.begin():
         user = await auth.authenticate(session, body.email, body.password)
-        token = await auth.create_token(session, user.id, settings.token_ttl_days)
-    _set_cookie(response, token, settings)
-    return _profile(user)
+        await log_in(session, user.id, response, settings)
+        return await profile_of(session, user)
 
 
 @router.post("/auth/logout", status_code=204)
@@ -118,21 +128,38 @@ async def logout(request: Request, response: Response, sessions: Db) -> None:
 @router.get("/profile")
 async def get_profile(user_id: UserId, sessions: Db) -> Profile:
     async with read_only(sessions) as session:
-        return _profile(await session.get_one(User, user_id))
+        return await profile_of(session, await session.get_one(User, user_id))
 
 
 @router.patch("/profile")
 async def patch_profile(body: ProfileChanges, user_id: UserId, sessions: Db) -> Profile:
-    # Only default_budget may be cleared with null.
-    changes = {
-        key: value
-        for key, value in body.model_dump(exclude_unset=True).items()
-        if value is not None or key == "default_budget"
-    }
+    changes = body.model_dump(exclude_none=True)
     async with sessions() as session, session.begin():
         user = await session.get_one(User, user_id)
         await auth.update_profile(session, user, changes)
-    return _profile(user)
+        return await profile_of(session, user)
+
+
+@router.get("/memories")
+async def get_memories(user_id: UserId, sessions: Db) -> list[MemoryOut]:
+    async with read_only(sessions) as session:
+        known = await memory.load(session, user_id)
+    return [
+        MemoryOut(id=each.id, text=memory.as_sentence([memory.fact_of(each)])) for each in known
+    ]
+
+
+@router.delete("/memories/{memory_id}", status_code=204)
+async def delete_memory(memory_id: int, user_id: UserId, sessions: Db) -> None:
+    """Someone else's memory stays, and the answer doesn't tell that there is one."""
+    async with sessions() as session, session.begin():
+        await memory.forget(session, user_id, memory_id)
+
+
+@router.delete("/memories", status_code=204)
+async def delete_memories(user_id: UserId, sessions: Db) -> None:
+    async with sessions() as session, session.begin():
+        await memory.forget(session, user_id)
 
 
 @router.post("/tokens", status_code=201)

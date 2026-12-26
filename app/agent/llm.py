@@ -34,6 +34,9 @@ class Request(BaseModel):
     intent: Literal[
         "order",
         "menu",
+        "suggest",
+        "more",
+        "restaurants",
         "set_quantity",
         "edit",
         "empty_cart",
@@ -45,8 +48,11 @@ class Request(BaseModel):
         "unclear",
         "other",
     ] = Field(
-        description="order: wants food, or a recommendation. "
-        "menu: asks to see a menu, or what dishes or restaurants there are. "
+        description="order: asks for food, as in 'get me a dosa', 'I want biryani' or 'two idlis'. "
+        "menu: wants to see dishes or a menu, as in 'show me biryani' or 'do you have dosa?'. "
+        "suggest: wants help to choose, as in 'what do you recommend?' or 'suggest something'. "
+        "more: wants to see other dishes than those Genie just showed, as in 'anything else?'. "
+        "restaurants: wants to see restaurants, not dishes, as in 'list all restaurants'. "
         "set_quantity: only changes how many, as in 'make it two'. "
         "edit: any other change to the cart: swap, remove, 'add a coke as well'. "
         "empty_cart: asks to remove everything from the cart. "

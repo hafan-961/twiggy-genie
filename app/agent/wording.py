@@ -1,10 +1,12 @@
 """What code can tell from a message's words, without asking a model."""
 
+import difflib
 import re
 
 from app.core import rules
 
-# Only these place an order. "yes, but make it two" is an edit, not a yes.
+# Only a yes places an order: one of these, or one of _SURE and nothing but _WITH_A_YES. "Yes, but
+# make it two" is an edit.
 YES = {
     "yes",
     "y",
@@ -27,6 +29,8 @@ YES = {
     "yes go ahead",
     "order it",
     "yes order it",
+    *("order", "order now", "place my order", "proceed with the order", "proceed with my order"),
+    *("continue with the order", "continue with my order"),
     "do it",
     # Hinglish, and Hindi as voice input writes it
     "haan",
@@ -53,6 +57,25 @@ YES = {
     "हां कर दो",
     "ऑर्डर कर दो",
 }
+_SURE = {
+    *("yes", "yess", "y", "yeah", "yea", "yep", "yup", "sure", "confirm", "confirmed"),
+    *("haan", "haa", "han", "bilkul"),
+}
+_POLITE = {"genie", "ji", "just", "now", "ok", "okay", "please", "pls", "plz", "then"}
+_WITH_A_YES = {
+    *_POLITE,
+    *("ahead", "do", "go", "it", "kar", "karo", "my", "of", "course", "order", "place", "thank"),
+    *("thanks", "that", "the", "thing", "this", "you"),
+}
+# Less than a yes. It's enough for a dish we suggested, but not to place an order.
+_FINE = {
+    *("alright", "chalega", "chalo", "continue", "fine", "k", "kk", "ok", "okay", "okey", "okie"),
+    *("perfect", "proceed", "theek", "thik"),
+}
+_WITH_FINE = {*_POLITE, "all", "carry", "go", "good", "hai", "on", "sounds", "that", "the", "with"}
+_GO_ON = {"carry on", "go on", "sounds good", "ठीक है", "चलेगा"}
+# "Review anyway", "add it anyway": they know that it's over their limit.
+_ANYWAY = {"anyway", "anyways"}
 # A plain no changes nothing, so it needs no model either. "no, make it two" is an edit.
 NO = {
     *("no", "n", "nope", "nah", "no thanks", "no thank you", "not yet", "no not yet", "not now"),
@@ -61,8 +84,10 @@ NO = {
 }
 # What the web app's "Review order" button says, so that it needs no model.
 CHECKOUT = {
-    *("checkout", "check out", "checkout please", "go to checkout", "proceed to checkout"),
-    *("review order", "review my order", "review the order"),
+    *("checkout", "check out", "go to checkout", "proceed to checkout", "checkout my order"),
+    *("review order", "review my order", "review the order", "preview my order", "review my cart"),
+    *("complete my order", "finish my order", "proceed to payment", "proceed to pay", "pay"),
+    *("continue", "proceed"),
 }
 # A message made of only these doesn't say what they want to eat, as in "get me something good".
 # Models disagree about whether that is enough to go on.
@@ -82,8 +107,26 @@ def _plain(message: str) -> str:
     return " ".join(re.sub(r"[^a-z\u0900-\u0963]+", " ", message.lower()).split())
 
 
+def _without(message: str, words: set[str]) -> str:
+    return " ".join(word for word in _plain(message).split() if word not in words)
+
+
 def is_yes(message: str) -> bool:
-    return _plain(message) in YES
+    words = _words(message)
+    in_a_yes = words & _SURE and words <= _SURE | _WITH_A_YES
+    return bool(in_a_yes) or _plain(message) in YES or _without(message, _POLITE) in YES
+
+
+def goes_ahead(message: str) -> bool:
+    """ "Ok", "ok continue", "sounds good"."""
+    words = _words(message)
+    return bool(words & _FINE) and words <= _FINE | _WITH_FINE or _plain(message) in _GO_ON
+
+
+def says_anyway(message: str) -> bool:
+    words = _words(message)
+    about = {"check", "checkout", "continue", "go", "ahead", "out", "place", "proceed", "review"}
+    return bool(words & _ANYWAY) and words <= _ANYWAY | about | _TAKING | _FINE | _WITH_A_YES
 
 
 def is_yes_to_an_order(message: str) -> bool:
@@ -95,9 +138,11 @@ def is_no(message: str) -> bool:
     return _plain(message) in NO
 
 
-# "Hi", "hello again", "good morning, Genie". Not "hi, get me a dosa".
+# "Hi", "hello again", "good morning, Genie", also in a hurry: "hlo", "hii", "hu". Not "hi, get me a
+# dosa".
 _GREETING = re.compile(
-    r"\W*(?:(?:hi+|hel+o+|hey+a?|yo|namaste|namaskar|good\W+(?:morning|afternoon|evening)"
+    r"\W*(?:(?:h[iuy]+|hie|hai|hel*o+|hl+o+|hel+ow|hey+a?|yo|gm|namaste|namaskar"
+    r"|good\W+(?:morning|mrng|noon|afternoon|evening|day)"
     r"|नमस्ते|नमस्कार|हैलो|हेलो|हाय)(?:\W+(?:there|again|genie|ji|bhai|जी|भाई))*\W*)+",
     re.IGNORECASE,
 )
@@ -156,12 +201,6 @@ def is_a_name(restaurant: str) -> bool:
     return not _DESCRIPTION.fullmatch(restaurant.strip())
 
 
-_ELSEWHERE = {
-    *("all", "another", "different", "else", "everything", "other", "others"),
-    *("aur", "doosra", "doosre", "dusra", "dusre", "और", "दूसरा", "दूसरे"),
-}
-
-
 # Models have taken "dish under 200" or "nice dish" for the name of a dish. Nobody sells one.
 _NO_DISH = {
     *SAYS_NOTHING.split(),
@@ -174,31 +213,106 @@ def names_a_dish(dish: str) -> bool:
     return not set(re.findall(r"[^\W\d_]+", dish.lower())) <= _NO_DISH
 
 
-def asks_to_see(message: str) -> bool:
-    """ "Find me one nice dish": they want to choose, not to have one put in the cart."""
-    return bool(
-        re.match(r"\W*(?:please |can you )?(?:find|show|suggest|recommend)\b", message.lower())
-    )
-
-
-def asks_for_restaurants(message: str) -> bool:
-    return bool(re.search(r"\brest\w+s\b", message.lower()))  # however they spell it
-
-
 def asks_for_everything(message: str) -> bool:
     """ "Show me everything", "the menu": what they wanted to see before no longer counts."""
     return bool(re.search(r"\b(?:all|everything|men[ue]\w*|sab)\b|मेनू|मेन्यू", message.lower()))
 
 
-def looks_elsewhere(message: str) -> bool:
-    """ "What else is there?", but not "what else do they have?": that is the place we're at."""
-    words = set(message.lower().replace("?", " ").split())
-    return asks_for_restaurants(message) or bool(
-        words & _ELSEWHERE and not words & {"they", "their"}
-    )
+_ASKING = {
+    *(
+        "a",
+        "all",
+        "an",
+        "any",
+        "are",
+        "can",
+        "could",
+        "do",
+        "for",
+        "get",
+        "give",
+        "have",
+        "i",
+        "is",
+    ),
+    *("let", "me", "of", "ok", "okay", "please", "pls", "plz", "see", "show", "some", "the"),
+    *("there", "to", "u", "us", "view", "want", "we", "what", "whats", "which", "would", "you"),
+    *("your", "dikha", "dikhao", "hai", "hain", "kya", "batao"),
+}
+
+
+def wants_menu(message: str) -> bool:
+    """Only "menu", or "show me the full menu": not of one restaurant, or for something in it."""
+    words = _words(message)
+    about = {"card", "entire", "full", "menu", "on", "s", "today", "whole"}
+    return "menu" in words and words <= _ASKING | about
+
+
+# "What else do they have?", "their menu": of the restaurant we were just talking about
+_THEIRS = re.compile(
+    r"\b(?:they|theirs?|[ui]n(?:ka|ke|ki))\b|\b(?:this|that|same|[ui]si) (?:place|restaurant)\b"
+    r"|\bfrom (?:there|them)\b|उनक|इनक"
+)
+
+
+def asks_for_theirs(message: str) -> bool:
+    return bool(_THEIRS.search(message.lower()))
+
+
+_RESTAURANTS = {"cafes", "dhabas", "eateries", "hotels", "joints", "outlets", "restaurants"}
+# A message of only these words, and "restaurants", asks which ones there are.
+_LISTING = {
+    *_ASKING,
+    *("around", "available", "best", "by", "choose", "close", "deliver", "delivering", "different"),
+    *("find", "from", "good", "here", "how", "in", "list", "listed", "local", "many", "my"),
+    *("names", "near", "nearby", "nearest", "now", "open", "options", "or", "other", "others"),
+    *("our", "rated", "tell", "that", "these", "today", "top", "who", "with"),
+    *("aas", "abhi", "kaun", "kaunse", "ke", "khule", "kon", "konse", "mere", "paas", "saare"),
+    *("sab", "sabhi", "sare", "se"),
+}
+
+
+def asks_for_restaurants(message: str) -> bool:
+    """The places themselves, to choose one before a dish. Not "dishes from other restaurants"."""
+    dishes = {"dish", "dishes", "eat", "food", "item", "items", "khana", "menu", "menus"}
+    words = _words(message)
+    return bool(words & _RESTAURANTS and not words & dishes) or "रेस्टोरेंट" in message
+
+
+def wants_restaurant_list(message: str) -> bool:
+    """Plainly that, so it needs no model: "list me all restaurants", "restaurants near me"."""
+    words = _words(message)
+    named = words & {*_RESTAURANTS, "places"} or {"list", "restaurant"} <= words
+    return bool(named) and words <= _LISTING | _RESTAURANTS | {"places", "restaurant"}
+
+
+def says_instead(message: str) -> bool:
+    """ "My usual instead", or "swap it for my usual": not next to what is in the cart."""
+    words = r"\b(?:instead|replace|swap)\b|(?:ki jagah|ke badle)\b|की जगह|के बदले"
+    return bool(re.search(words, message.lower()))
+
+
+def mentions(text: str, dish: str) -> bool:
+    """Whether a text has a word of the dish, however it is spelled. We have the names of dishes in
+    English, so with Hindi letters we can't tell, and assume that it does."""
+    if re.search(r"[\u0900-\u0963]", text):
+        return True
+    said = re.findall(r"[a-z0-9]+", text.lower())
+    words = dish.lower().split()
+    if "".join(words) in "".join(said):  # "butterchicken"
+        return True
+    return any(difflib.get_close_matches(word, said, n=1, cutoff=0.75) for word in words)
+
+
+def leaves_open(message: str) -> bool:
+    """ "A dosa or an idli", or "an idli if there's no dosa": they don't want all of them."""
+    words = r"\b(?:or|either|whichever|if|else|otherwise|ya|agar|warna)\b"
+    hindi = r"(?<!\S)(?:या|अगर|वरना)(?!\S)"  # whole words: "क्या" is another one
+    return bool(re.search(f"{words}|{hindi}", message.lower()))
 
 
 def _without_lifted_limits(message: str) -> str:
+    """Without "no limit" and the like."""
     rest = " ".join(message.lower().split())
     for words in rules.LIFTS_LIMIT.values():
         rest = words.sub(" ", rest)
@@ -213,18 +327,10 @@ def only_lifts_limits(message: str) -> bool:
 
 def is_checkout(message: str) -> bool:
     """ "Checkout", or "checkout, no limit" for an order over the limit they gave."""
-    return _plain(_without_lifted_limits(message)) in CHECKOUT
-
-
-# Asks for the places themselves, to choose one before a dish.
-RESTAURANT_LIST = {
-    *("restaurants", "show restaurants", "show me restaurants", "show the restaurants"),
-    *("show me the restaurants", "list restaurants", "restaurants near me", "nearby restaurants"),
-}
-
-
-def wants_restaurant_list(message: str) -> bool:
-    return _plain(message) in RESTAURANT_LIST
+    rest = _without_lifted_limits(message)
+    if _words(rest) & _ANYWAY:  # "review" alone may be about a restaurant's reviews
+        return _without(rest, _ANYWAY | _POLITE) in CHECKOUT | {"review"}
+    return _plain(rest) in CHECKOUT or _without(rest, _POLITE) in CHECKOUT
 
 
 def picked_place(message: str, names: list[str]) -> str | None:
@@ -235,37 +341,218 @@ def picked_place(message: str, names: list[str]) -> str | None:
     for name in names:
         if said in {_plain(f"{before}{name}") for before in ("", "show the menu of ", "menu of ")}:
             return name
-    number = None if is_yes(message) else choice(message, len(names))
-    return None if number is None else names[number]
+    picked = [] if is_yes(message) else choices(message, len(names))
+    return names[picked[0]] if len(picked) == 1 else None
 
 
-# "any", "you choose", "ok suggest one": take the first of the dishes we offered.
-_LEAVES_IT_TO_US = {
-    *("any", "anyone", "anythin", "anything", "anyting", "bhi", "choice", "choose", "decide"),
-    *("pick", "recommend", "suggest", "surprise", "up", "whatever", "whichever"),
+# "any", "you choose": take the first of the dishes we offered.
+_ANY = {
+    *("any", "anyone", "anything", "bhi", "choice", "choose", "decide"),
+    *("pick", "up", "whatever", "whichever"),
 }
-_FILLER = {*SAYS_NOTHING.split(), "fine", "one", "option", "works", "your"}
+# "Suggest one", "surprise me": show us one, which isn't the same as taking it.
+_SUGGEST = {"recommend", "recommendation", "recommendations", "suggest", "suggestions", "surprise"}
+_FILLER = {
+    *SAYS_NOTHING.split(),
+    *("fine", "one", "option", "options", "should", "this", "time", "today", "works", "your"),
+}
+# "Something which fits me" is something, and says nothing about what.
+_FOR_THEM = re.compile(
+    r"\b(?:(?:which|that|what|who) )?(?:will |would |might |may )?"
+    r"(?:fits?|suits?|suitable|works|(?:is )?(?:good|best|right)) (?:for )?(?:me|us|my taste)\b"
+)
 # "2", "no. 2", "the second one", "dusra wala". Not "two", which may be how many.
-_ORDINALS = {
-    **dict.fromkeys(("first", "pehla", "pehli", "पहला", "पहली"), 1),
-    **dict.fromkeys(("second", "doosra", "doosri", "dusra", "dusri", "दूसरा", "दूसरी"), 2),
-    **dict.fromkeys(("third", "teesra", "teesri", "tisra", "tisri", "तीसरा", "तीसरी"), 3),
-    **{"fourth": 4, "fifth": 5},
+_ENGLISH_ORDINALS = {
+    **{"first": 1, "second": 2, "third": 3, "fourth": 4},
+    **{"fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8},
 }
+_ORDINALS = {
+    **_ENGLISH_ORDINALS,
+    **dict.fromkeys(("pehla", "pehli", "पहला", "पहली"), 1),
+    **dict.fromkeys(("doosra", "doosri", "dusra", "dusri", "दूसरा", "दूसरी"), 2),
+    **dict.fromkeys(("teesra", "teesri", "tisra", "tisri", "तीसरा", "तीसरी"), 3),
+}
+_NUMBER = rf"(?:\d{{1,2}}|{'|'.join(_ORDINALS)})(?:st|nd|rd|th)?"
 _CHOICE = re.compile(
-    r"(?:(?:add|dish|get|item|no|number|ok|okay|option|order|take|the)\W+|#)*"
-    rf"(?P<number>\d{{1,2}}|{'|'.join(_ORDINALS)})(?:st|nd|rd|th)?"
-    r"(?:\W+(?:one|option|please|wala|wali|वाला|वाली))*\W*"
+    r"(?:(?:add|dish|dishes|get|i|item|items|ll|no|number|numbers|ok|okay|option|options|order|take"
+    r"|the|want)\W+|#)*"
+    rf"(?P<numbers>{_NUMBER}(?:(?:\s*(?:,|&|\+|\band\b|\baur\b|और)\s*)+(?:the |#)?{_NUMBER})*)"
+    r"(?:\W+(?:one|ones|option|please|to|in|my|the|cart|wala|wali|वाला|वाली))*\W*"
 )
 
 
-def choice(message: str, count: int) -> int | None:
-    """Which of `count` numbered options a short answer takes, starting at 0."""
-    words = set(re.findall(r"[^\W\d_]+", message.lower()))
-    if is_yes(message) or (words & _LEAVES_IT_TO_US and words <= _LEAVES_IT_TO_US | _FILLER):
-        return 0
-    match = _CHOICE.fullmatch(message.strip().lower())
+def _words(message: str) -> set[str]:
+    return set(_plain(message).split())
+
+
+def _spelled_out(message: str) -> str:
+    """ "The first two" are "the #1 and #2"."""
+    few = {"two": "#1 and #2", "2": "#1 and #2", "three": "#1, #2 and #3", "3": "#1, #2 and #3"}
+    return re.sub(r"\bfirst (two|2|three|3)\b", lambda found: few[found[1]], message.lower())
+
+
+def leaves_it_to_us(message: str) -> bool:
+    """ "Surprise me", "pick one for me", "suggest something": and no word about what."""
+    if re.search(r"\d\d", message):  # "up to 700" is a limit, and not "up to you"
+        return False
+    words = _words(_FOR_THEM.sub(" ", _plain(message)))
+    return bool(words & (_ANY | _SUGGEST)) and words <= _ANY | _SUGGEST | _FILLER
+
+
+def wants_one(message: str) -> bool:
+    """ "Surprise me" and "suggest one", but not "suggest something"."""
+    return bool(_words(message) & {*_ANY, "one", "surprise"})
+
+
+def choices(message: str, count: int) -> list[int]:
+    """Which of `count` numbered options a short answer takes, starting at 0: "2", "1 and 3". A yes
+    takes the only one, but from several it doesn't say which."""
+    words = _words(message)
+    if count == 1 and (is_yes(message) or words & {"choose", "pick"}):
+        return [0] if is_yes(message) else []  # "pick one for me", once more
+    if leaves_it_to_us(message) and not words & _SUGGEST:
+        return [0]
+    if count == 2 and words & {"both", "dono"} and words <= _TAKING | {"both", "dono", "of"}:
+        return [0, 1]
+    match = _CHOICE.fullmatch(_spelled_out(message).strip())
     if not match or count < 2:
-        return None
-    number = _ORDINALS.get(match["number"]) or int(match["number"])
-    return number - 1 if 1 <= number <= count else None
+        return []
+    said = re.findall(rf"\d+|{'|'.join(_ORDINALS)}", match["numbers"])
+    numbers = [_ORDINALS.get(number) or int(number) for number in said]
+    if not all(1 <= number <= count for number in numbers):
+        return []
+    return [number - 1 for number in dict.fromkeys(numbers)]
+
+
+def numbers_said(text: str, count: int) -> list[int]:
+    """Which of `count` numbered options a question is about, starting at 0: "is the 2nd one
+    spicy?", "number 3". A bare number may be anything, such as a price."""
+    words, found = ["", *re.findall(r"[^\s.,;:!?()]+", _spelled_out(text)), ""], []
+    for before, word, after in zip(words, words[1:], words[2:], strict=False):
+        its_place = before == "the" or after in ("one", "dish", "option")  # not "first of all"
+        digits = re.fullmatch(r"(#?)(\d{1,2})(st|nd|rd|th)?", word)
+        if digits and (digits[1] or digits[3] or before in ("no", "number", "option", "dish")):
+            found.append(int(digits[2]))
+        elif word in _ORDINALS and (its_place or word not in _ENGLISH_ORDINALS):
+            found.append(_ORDINALS[word])
+        elif word == "last" and after in ("one", "dish", "option"):
+            found.append(count)
+    return [number - 1 for number in dict.fromkeys(found) if 1 <= number <= count]
+
+
+# "Add it to my cart", "I'll take that one", "isko add kar do": the dish just shown, not by name.
+_TAKE = {
+    *("ad", "add", "book", "buy", "get", "have", "order", "put", "take", "want"),
+    *("daal", "daalo", "dal", "le", "lo", "mangao", "mangwa", "mangwao"),
+    *("ऐड", "ऑर्डर", "आर्डर", "मंगवा", "डाल"),
+}
+_TAKING = {
+    *_TAKE,
+    *("a", "and", "bag", "basket", "can", "cart", "could", "for", "i", "in", "into", "it", "just"),
+    *("ll", "me", "my", "now", "of", "ok", "okay", "one", "please", "pls", "plz", "same", "sure"),
+    *("anyway", "that", "the", "them", "then", "this", "to", "will", "yeah", "yes", "you"),
+    *("de", "do", "ise", "isko", "kar", "karo", "main", "mein", "wahi", "ye", "yeh", "yahi"),
+    *("इसे", "इसको", "कर", "करो", "कार्ट", "दो", "में", "यह", "ये", "वही"),
+}
+
+
+def takes_it(message: str) -> bool:
+    words = _words(message)
+    return bool(words & _TAKE) and words <= _TAKING
+
+
+_TURNS_DOWN = re.compile(
+    r"\bnot\b|\b(?:do|does|did|is|are|ca|wo|would|should)n['’]?t\b"
+    r"|\b(?:except|besides|other than|(?:something|anything|one) (?:like|similar))\b"
+    r"|\bnahin? chahi?y?e\b|नहीं चाहिए"
+)
+
+
+def turns_down(message: str) -> bool:
+    """ "Not the paneer one", "something like the second one": it names a dish, but doesn't take
+    it."""
+    return bool(_TURNS_DOWN.search(message.lower()))
+
+
+def takes_from(message: str, place: str) -> bool:
+    """ "The one from Grill Co 43", or just its name: an answer to "which one would you like?"."""
+    name = rf"(?<!\w){re.escape(place.lower())}(?!\w)"
+    rest, found = re.subn(name, " ", message.lower())
+    return bool(found) and _words(rest) <= _TAKING | {"at", "from", "se", "wala", "wale", "wali"}
+
+
+_MOST = {
+    **dict.fromkeys(("cheapest", "lowest", "sasta", "saste", "sasti"), "price"),
+    **dict.fromkeys(("fastest", "quickest", "soonest"), "eta_minutes"),
+    **dict.fromkeys(("best", "highest", "top"), "rating"),
+}
+
+
+def picks_by(message: str) -> str | None:
+    """ "The cheapest one", "add the fastest": what decides which of the dishes shown it is."""
+    words = _words(message)
+    by = {_MOST[word] for word in words & _MOST.keys()}
+    about = {*_MOST, "price", "priced", "rated", "sabse", "wala", "wali"}
+    return by.pop() if len(by) == 1 and words <= _TAKING | about else None
+
+
+def sorted_by(message: str) -> str | None:
+    """What has to come first in a list, if they say so: the lowest price or the shortest time."""
+    message = message.lower()
+    if re.search(r"\b(?:cheap\w*|lowest|affordable|sast[aei])\b|सस्त", message):
+        return "price"
+    if re.search(r"\b(?:fast(?! food)|faster|fastest|quick\w*|soonest)\b", message):
+        return "eta_minutes"
+    return None
+
+
+def wants_best(message: str) -> bool:
+    """ "The best butter chicken", "the top rated ones"."""
+    words = r"\b(?:best|top|highest|(?:well|better) rated)\b|\bsabse ac+h+[aei]\b|सबसे अच्छ"
+    return bool(re.search(words, message.lower()))
+
+
+# "Show more", as the button under a long list says, and "any other options?": more of the same.
+_MORE = {"more", "next", "other", "others"}
+# "Anything else?" may be anything, and "something different" even has to be.
+_ELSE = {"alternative", "alternatives", "another", "else"}
+_DIFFERENT = {"different", "new"}
+_ABOUT_OTHERS = {
+    *_ASKING,
+    *("also", "anything", "but", "dishes", "dish", "food", "got", "hmm", "items", "like"),
+    *("no", "nope", "not", "nothing", "one", "ones", "options", "option", "or", "recommend"),
+    *("something", "suggest", "suggestions", "than", "that", "these", "this", "those", "try"),
+    *("aur", "bhi", "koi", "kuch", "kuchh", "dusra", "doosra", "dikhaiye"),
+    *("does", "from", "their", "them", "they"),
+}
+
+
+def is_more(message: str) -> bool:
+    words = _words(message)
+    if words <= _MORE | _ABOUT_OTHERS and words & _MORE:
+        return True
+    return _plain(message) in {"aur dikhao", "aur dikha do", "और दिखाओ", "और दिखा दो"}
+
+
+def asks_for_something_else(message: str) -> bool:
+    """ "Anything else?", "no, something different", and nothing about what."""
+    words = _words(message)
+    if {"can", "do", "you"} <= words:  # "what else can you do?" is about us, not about food
+        return False
+    return bool(words & (_ELSE | _DIFFERENT)) and words <= _ELSE | _DIFFERENT | _ABOUT_OTHERS
+
+
+def wants_change(message: str) -> bool:
+    return bool(_words(message) & _DIFFERENT)
+
+
+def wants_others(message: str) -> bool:
+    """ "Something else", "any others?": not what we just showed."""
+    words = r"\b(?:more|else|others?|another|different|next|aur|doosr[aei]|dusr[aei])\b|और|दूसर"
+    return bool(re.search(words, message.lower()))
+
+
+def goes_on(message: str) -> bool:
+    """ "Cheaper ones?", "any others?": about what we just showed. "Something else" isn't."""
+    other = wants_others(message) and not re.search(r"\b(?:else|different)\b", message.lower())
+    return other or sorted_by(message) is not None

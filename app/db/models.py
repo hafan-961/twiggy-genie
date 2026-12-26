@@ -2,7 +2,17 @@
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Identity, MetaData, String, Text, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Identity,
+    MetaData,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy import text as sql
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -28,8 +38,11 @@ class User(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str | None] = mapped_column(unique=True)  # empty for eval users
-    password_hash: Mapped[str | None]
+    # Empty for eval users, and if Facebook or X didn't give one.
+    email: Mapped[str | None] = mapped_column(unique=True)
+    # What Genie calls them. Empty for eval users, and from before we asked.
+    name: Mapped[str] = mapped_column(server_default="")
+    password_hash: Mapped[str | None]  # empty if they log in with Google, Facebook or X
     diet: Mapped[str]
     allergens: Mapped[list[str]] = mapped_column(server_default=sql("'{}'"))
     city: Mapped[str]
@@ -45,6 +58,47 @@ class Token(Base):
 
     token_hash: Mapped[str] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime]
+
+
+class Memory(Base):
+    """Something a user told Genie about their taste. See app/core/memory.py."""
+
+    __tablename__ = "memories"
+    __table_args__ = (
+        CheckConstraint("kind IN ('likes', 'dislikes', 'spice', 'diet')", name="kind"),
+        UniqueConstraint("user_id", "kind", "value"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str]
+    value: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class SocialLogin(Base):
+    """A Google, Facebook or X account that logs a user in."""
+
+    __tablename__ = "social_logins"
+
+    provider: Mapped[str] = mapped_column(primary_key=True)
+    # The provider's own id for them. Never the email: that can change hands.
+    subject: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+
+
+class PendingLogin(Base):
+    """Someone new, whom Google, Facebook or X vouched for. They become a user once they have said
+    what they eat: a guess could offer them the wrong food."""
+
+    __tablename__ = "pending_logins"
+
+    token_hash: Mapped[str] = mapped_column(primary_key=True)
+    provider: Mapped[str]
+    subject: Mapped[str]
+    email: Mapped[str | None]
+    name: Mapped[str] = mapped_column(server_default="")  # to fill in for them
     expires_at: Mapped[datetime]
 
 
@@ -89,7 +143,6 @@ class Cart(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
-    restaurant_id: Mapped[str | None] = mapped_column(ForeignKey("restaurants.id"))
     extra_allergens: Mapped[list[str]] = mapped_column(server_default=sql("'{}'"))
     max_total: Mapped[int | None]
     version: Mapped[int] = mapped_column(server_default="1")
@@ -124,7 +177,6 @@ class Order(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
     total: Mapped[int]
     address: Mapped[str]
     eta_minutes: Mapped[int]

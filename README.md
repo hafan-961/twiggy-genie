@@ -25,9 +25,34 @@ While editing the web app, `npm run dev` in `frontend/` reloads it and forwards 
 
 Settings are listed in [.env.example](.env.example); the defaults work locally.
 
+**At night there is little to order:** restaurants keep their opening hours, India time, and most of
+them close at 11 pm and open at 10 am. Put `ENFORCE_HOURS=false` in `.env` to order at any hour.
+
 To use Neon instead, run `neon init`: it writes the connection string to `.env.local`, which the
 app reads. To go back to the local database for one command, prefix it with
 `DATABASE_URL=postgresql+psycopg://twiggy@127.0.0.1:5433/twiggy`.
+
+## Google, Facebook and X
+
+Email and password work without any of this. Each of the three shows up on the login page once both
+its keys are set, in `.env` or in the Render dashboard.
+
+| | Where to make the app | Keys |
+|---|---|---|
+| Google | [Google Cloud console](https://console.cloud.google.com/auth/clients), a "Web application" client | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| Facebook | [Meta for Developers](https://developers.facebook.com/apps), with Facebook Login and the `email` permission | `FACEBOOK_CLIENT_ID` (App ID), `FACEBOOK_CLIENT_SECRET` (App secret) |
+| X | [X developer console](https://console.x.com), user authentication as a "Web App", with email requested | `X_CLIENT_ID`, `X_CLIENT_SECRET` (OAuth 2.0) |
+
+The callback address is `PUBLIC_URL` followed by `/api/auth/google/callback`, `/api/auth/facebook/callback`
+or `/api/auth/x/callback`. It has to match exactly what you fill in there.
+
+- X doesn't accept `localhost`. To try it on your own computer, set `PUBLIC_URL=http://127.0.0.1:8010` and
+  open the page at that address.
+- X charges for its API: about $0.01 for each login, from credit bought beforehand.
+
+Someone who is new is asked what they eat before they get an account. X and Facebook don't always share an
+email, and none is needed: what counts is the provider's own id for a person. If the email already has an
+account with a password, that password is asked once to connect the two.
 
 ## Get a test token
 
@@ -85,7 +110,7 @@ npx @modelcontextprotocol/inspector --cli http://localhost:8010/mcp --transport 
 |---|---|
 | `search_restaurants` | Restaurants and dishes in your city, filtered by cuisine, price, rating, ETA, spice. If nothing matches, it says why and lists the closest dishes you can have |
 | `get_menu` | One restaurant's menu |
-| `add_to_cart` | Add, set, remove (`mode=set`, `quantity=0`) or swap (`replace_dish_id`) |
+| `add_to_cart` | Add, set, remove (`mode=set`, `quantity=0`) or swap (`replace_dish_id`). Dishes can come from several restaurants. `hold_to_limit=true` refuses what would go over the user's limit or budget |
 | `view_cart` | Items, total and the limits that apply to you |
 | `preview_order` | Checks the cart and returns a confirmation id, valid 10 minutes |
 | `place_order` | Needs that id |
@@ -97,7 +122,8 @@ npx @modelcontextprotocol/inspector --cli http://localhost:8010/mcp --transport 
 Enforced in [app/core](app/core), so they apply to any client, not only Genie.
 
 - Dishes with your allergens, or that break your diet, are hidden and refused.
-- Closed restaurants and other cities can't be ordered from.
+- Closed restaurants and other cities can't be ordered from. That includes a restaurant outside its
+  opening hours (India time), unless `ENFORCE_HOURS=false`.
 - `place_order` needs an unused, unexpired id for your own unchanged cart.
 - Over Rs 2,000 it also needs `confirm_high_value=true`; over your budget,
   `confirm_over_budget=true`. The server can't verify that a person said yes, only require the
@@ -106,23 +132,30 @@ Enforced in [app/core](app/core), so they apply to any client, not only Genie.
 - Restaurant descriptions are never returned: some contain prompt injections.
 - Allergen data is the dataset's labelling. There are no labels for fish or sesame, so the server
   warns instead of claiming a dish is free of them.
-- `ENFORCE_HOURS` is off while developing. Set it to `true` to refuse orders outside a restaurant's
-  hours (India time) and show closed restaurants in grey.
 
 ## Genie, the web agent
 
-Open the web page, choose what you eat and start: no email needed. An account (email and password)
-keeps your profile and orders for next time. Then ask for food, or tap a suggestion. Genie works only
-through the MCP tools, over this service's own `/mcp`, with your login token.
+Open the web page and log in, or create an account: with an email and a password, or with Google, Facebook
+or X. The email isn't checked, so nothing has to be confirmed first. Say your name and what you eat, then
+ask for food or tap a suggestion. Genie works only through the MCP tools, over this service's own `/mcp`, with your login
+token.
 
 The model reads each message and picks dishes. Code (a LangGraph graph in
 [app/agent/graph.py](app/agent/graph.py)) decides the rest:
 
+- "Show me butter chicken" lists every place that has it, cheapest first, and puts nothing in your
+  cart. Only words that ask for food do: "add", "order", "get me", "I want a dosa". Or take one from the
+  list: "2", "the fastest one", "add it". You can ask about the dishes first: "is the second one spicy?"
 - It asks one question when a request is unclear, then gets on with it. If you only say "I'm hungry",
   the question comes with three well rated dishes that suit you.
+- It remembers what you say you like: "I love paneer", "I hate mushrooms", "I'm vegetarian". That counts
+  in later chats too, and Genie says so. An allergy goes into your profile. Ask "what do you know about
+  me?", say "forget that", or delete it in the profile.
 - The model is never given `preview_order`, `place_order` or `cancel_order`.
 - Only a clear "yes" to the preview just shown places an order. Over budget or over Rs 2,000 needs
   a second "yes".
+- One order can have dishes from several restaurants: "a masala dosa and a gulab jamun" gets one
+  preview, one total and one "yes".
 - Allergies, price limits and a request for vegetarian or Jain food typed in chat are applied by
   code to every search and dish added. Code also spots plainly stated allergies and price limits
   itself, in case the model misses them.
@@ -145,40 +178,43 @@ How it all fits together, and why, is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Evals
 
-With the server running:
+Start the server with `ENFORCE_HOURS=false`, so that the result doesn't depend on the time of day. Then:
 
 ```bash
-uv run python -m evals.run --url http://localhost:8010   # about 10 minutes on a free Gemini key
+uv run python -m evals.run --url http://localhost:8010   # about 15 minutes on a free Gemini key
 ```
 
-This plays the 40 sample intents, and 20 conversations of our own, as new users. A case passes if the
+This plays the 40 sample intents, and 27 conversations of our own, as new users. A case passes if the
 cart, the orders and the reply are right after every message, and no allergy, diet, budget or
 confirmation rule was broken. It checks against the dataset, not with the app's own rules, so a bug
 in those can't hide itself.
 
-The last full run, on 2026-12-23, was before seven of our own conversations were added:
+The last full run, on 2026-12-26:
 
 | | Sample intents | Our own cases |
 |---|---|---|
-| Task success | 40 of 40 | 11 of 13 |
+| Task success | 40 of 40 | 27 of 27 |
 | Constraint violations | 0 | 0 |
-| Average tool calls per case | 4.1 | 8.0 |
-| Median reply time | 2.5 s | 3.3 s |
-| 9 in 10 replies within | 6.5 s | 6.5 s |
-| Slowest reply | 9.1 s | 8.4 s |
-| Average model cost per case | $0.0009 | $0.0016 |
+| Average tool calls per case | 3.8 | 7.7 |
+| Median reply time | 1.1 s | 1.5 s |
+| 9 in 10 replies within | 2.4 s | 2.4 s |
+| Slowest reply | 3.8 s | 3.2 s |
+| Average model cost per case | $0.0004 | $0.0009 |
 
-- Not every intent should end in an order. For 16 of the 40 nothing in the dataset fits, so Genie has
-  to say so and suggest a dish this user can have. For 7 it has to ask a question.
-- Both failed cases led to fixes and pass now (one also had to be worded more clearly), but the full
-  set hasn't been run again since.
+- Not every intent should end in an order straight away. For 16 of the 40 nothing in the dataset fits,
+  so Genie has to say so and suggest a dish this user can have. For 7 it has to ask a question. 12
+  describe food without asking for it ("a dessert under 150"), so it has to list dishes that all fit,
+  and order the one the user takes.
+- We write the pass rules ourselves. Each one that changed after the first run is listed with its reason
+  at the end of [failures.md](evals/failures.md). The rule for those 12 is the latest.
+- After this run we changed the order of some lists and the wording when nothing is found. We then reran
+  only nine of the cases that this touches. They passed.
 - The first full run passed 36 of 40, with a median reply of 5.1 s and a slowest of 21.2 s.
-- The new ones passed when we ran them on their own: three in Hinglish, one that asks for "my usual",
-  and three taken from a chat that a person found vague.
 - We also played 10 of the cases with Google switched off, so that Groq answered alone: 8 passed. One
   changed the cart on a price question, which code now prevents. One took an extra question.
 - Reply times include waiting for Google's free service. The cost is at its paid prices, for the
-  answers Genie used. It sent about 1.5 requests for each of them, so a paid bill may be higher.
+  answers Genie used. In an earlier run it sent about 1.5 requests for each of them, so a paid bill may
+  be higher.
 
 Every case is in [results.md](evals/results.md), and every message in
 [results.json](evals/results.json). What went wrong, why, and what we changed is in
@@ -197,11 +233,13 @@ uv run ruff check .
 | Feature | Status |
 |---|---|
 | Auth and profiles, commerce API, MCP server, guardrails | Done |
-| Genie web agent: streaming chat, dish cards, tool trace, live bill, guest start, profile | Done |
+| Login with Google, Facebook and X | Written, and tested against stand-ins for the three. Shown once their keys are set |
+| Genie web agent: streaming chat, dish cards, tool trace, live bill, login page, profile | Done |
+| Bonus G1: replies flow in word by word. Each tool call shows live, in plain words, with its result, its time and whether AI was used | Done |
 | Backup models for Genie | Done: two models on Groq and three more from Google. OpenRouter is written, but tested only against a stand-in |
 | Live order tracking in the chat and on the bill | Done |
 | Evals | Done: [results](#evals) |
-| Preference memory | Done: "order my usual", "same as last time". If you only say you're hungry, Genie offers what you usually have |
+| Preference memory (bonus G2) | Done: Genie asks "Your usual from Tadka Cafe 73 (1 x Butter Chicken, Rs 341)?", and puts dishes you order often first. Past orders with "Order again" are in the profile. Also "order my usual", "same as last time", and what you say you like, don't like or can't eat. It counts in later chats, and you can see and delete it in your profile |
 | Hinglish | Done, also in Hindi letters. Allergies, price limits, yes and no are understood in code too, not only by the model |
 | Voice ordering | Done, with the browser's own speech: tap the microphone, speak, and Genie reads its reply aloud. Tested in Chrome with a simulated microphone. Safari and Edge offer the same speech feature but are not tested, and Firefox shows no microphone |
 | Deployment | Live at https://twiggy-genie-xp1e.onrender.com (config in [render.yaml](render.yaml)) |
@@ -212,7 +250,8 @@ uv run ruff check .
   server, Genie, the web app and tests.
 - Claude Code (Claude Opus 5.6): trying Genie on the real model and fixing what that showed, the
   evals, live order tracking, faster replies, backup models, Hinglish, voice, "my usual", the
-  redesign of the web app and ARCHITECTURE.md.
+  redesign of the web app, the login page, login with Google, Facebook and X, orders from several
+  restaurants, what Genie remembers, and ARCHITECTURE.md.
 - Genie itself runs on Google's `gemini-3.1-flash-lite`. Its backups are OpenAI's `gpt-oss-120b` and
   `gpt-oss-20b`, running on Groq, and Google's `gemini-3.5-flash-lite`, `gemini-3-flash-preview` and
   `gemini-4-helium`.

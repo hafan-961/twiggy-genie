@@ -103,6 +103,18 @@ async def test_sizes_of_one_dish_do_not_hide_the_others(session, city):
     assert shown == {rules.dish_kind(d.name) for menu in menus for d in menu.dishes}
 
 
+async def test_finds_a_dish_written_as_one_word(session):
+    person = await diner(session, "Pune")
+    joined, right = [
+        [d.id for d in dishes(await search(session, person, query=query, limit=30))]
+        for query in ("butterchicken", "butter chicken")
+    ]
+    assert joined == right != []
+    # Only for long words: there is no egg in "Veg Dum Biryani" or in "Veg Gravy".
+    eggs = dishes(await search(session, person, query="egg", limit=30))
+    assert eggs and all("Egg" in d.name for d in eggs)
+
+
 async def test_a_search_for_one_dish_shows_its_sizes(session):
     hits = (await search(session, await diner(session), query="idli sambar")).restaurants
     assert any(len(hit.matching_dishes) > 1 for hit in hits)
@@ -119,7 +131,9 @@ async def test_no_chinese_dish_is_soy_free(session, city):
 
 async def test_notes_explain_why_nothing_matched(session):
     result = await search(session, await diner(session, "Hyderabad"), cuisine="Chinese")
-    assert result.note.startswith("There's no Chinese restaurant open in Hyderabad, only Biryani,")
+    assert result.note == (
+        "There's no Chinese restaurant in Hyderabad, only Biryani, Healthy, Seafood, South Indian."
+    )
     closed = await session.get(Restaurant, "R013")
     result = await search(session, await diner(session, closed.city), query=closed.name)
     assert result.note == f"{closed.name} is closed right now."

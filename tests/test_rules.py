@@ -1,7 +1,7 @@
 """Safety rules. These need no database."""
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -139,7 +139,19 @@ def test_closed_flag_always_blocks_and_hours_only_when_enforced():
     night = at("03:00")
     assert rules.block_reason(diner(), restaurant(), dish(), now=night) is None
     error = rules.block_reason(diner(), restaurant(), dish(), enforce_hours=True, now=night)
-    assert error.code == "RESTAURANT_CLOSED"
+    assert error.code == "RESTAURANT_CLOSED" and "is closed until 10 am." in error.message
+    # One that is switched off doesn't open at 10 either.
+    error = rules.block_reason(diner(), closed, dish(), enforce_hours=True, now=night)
+    assert "is closed right now." in error.message
+
+
+@pytest.mark.parametrize(
+    ("time", "said"),
+    [("10:00", "10 am"), ("18:30", "6:30 pm"), ("00:00", "12 am"), ("12:00", "12 pm")],
+)
+def test_says_a_time_as_people_do(time, said):
+    assert rules.clock(at(time)) == said
+    assert rules.clock(at(time).astimezone(UTC)) == said  # wherever the server is
 
 
 def test_other_city_is_blocked():

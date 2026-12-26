@@ -13,10 +13,10 @@
     border: 1.5px solid var(--color-beet);
     color: var(--color-beet);
     &:hover {
-      background: rgb(142 16 71 / 0.08);
+      background: color-mix(in srgb, var(--color-beet) 8%, transparent);
     }
     &:active {
-      background: rgb(142 16 71 / 0.16);
+      background: color-mix(in srgb, var(--color-beet) 16%, transparent);
     }
     &.main {
       @apply min-h-[52px] w-full text-lg text-white;

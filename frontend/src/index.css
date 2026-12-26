@@ -5,6 +5,7 @@
 @import './chat/chat.css';
 @import './bill/bill.css';
 @import './start/start.css';
+@import './start/wishes.css';
 
 /* Two colours carry meaning. Haldi (yellow): it's on your bill. Beet: tap here. */
 @theme {

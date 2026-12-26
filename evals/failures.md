@@ -156,9 +156,11 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
   separately from what else is asked, so Genie does the first part and then the rest. Placing an
   order still needs a plain "yes".
 - **It came back once:** the model asked about emptying the cart in its own words, so code didn't
-  know what the "yes" was for, and asked again. The model now leaves that question to the app.
-- **Kept fixed by:** `test_empties_the_cart_when_asked`,
-  `test_agreeing_to_a_new_cart_and_asking_for_more` and the eval case `yes-and-more`.
+  know what the "yes" was for, and asked again. The model then left that question to the app.
+- **Since 2026-12-25** one order can have dishes from several restaurants, so nobody is asked to empty
+  a cart any more.
+- **Kept fixed by:** `test_empties_the_cart_when_asked`, `test_yes_or_no_with_a_change_is_an_edit` and
+  the eval case `yes-and-more`.
 
 ## 13. The previous message answered instead of the latest (2026-12-23)
 
@@ -305,27 +307,142 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
 - **Why:** code answered a greeting only if nothing came before it. Later ones went to the model,
   which called them unclear, and the answer to that knows neither the list nor the cart.
 - **Change:** code answers every greeting, from where the chat is: "Hey again! You have Idli Sambar
-  (Combo) in your cart. Would you like to add something else from Chaat Hub 1?" With an empty cart,
-  the list they were choosing from stays open, so "2" still works. No model is asked.
+  (Combo) in your cart. Would you like to add something else?" With an empty cart, the list they were
+  choosing from stays open, so "2" still works. No model is asked.
 - **It changes nothing.** An order that was waiting for a yes no longer is. After "hello", "yes"
-  shows more dishes from that restaurant, and "place the order" shows the preview again.
-- **Also found:** "yes" to a list takes its first dish. After "Still choosing?" that would have put a
-  dish in the cart that nobody picked, so there it takes none.
+  shows more dishes, and "place the order" shows the preview again.
+- **Also found:** "yes" to a list took its first dish. After "Still choosing?" that would have put a
+  dish in the cart that nobody picked, so there it takes none. Since 23 below, no list does that.
 - **Kept fixed by:** `test_a_greeting_asks_about_the_cart_and_orders_nothing`,
   `test_a_greeting_keeps_the_list_they_were_choosing_from`,
   `test_a_greeting_repeats_the_question_about_a_single_dish`,
   `test_a_greeting_answers_none_of_our_questions`, and the eval case `hello-again`.
 
+## 22. The second dish forgotten (2026-12-25)
+
+- **Found by:** naming several dishes in one message, once an order could mix restaurants.
+- **Said:** "ek masala dosa aur do gulab jamun". **Got**, from the backup `gpt-oss-120b`: the dosa in
+  the cart, and not a word about the gulab jamuns.
+- **Said:** "one masala dosa and one pizza", where nobody sells pizza. **Got:** "I couldn't find any
+  pizza options right now. Would you like to choose a different dish instead?" Not a word about the
+  dosa.
+- **Why:** this model makes one tool call per answer and sends its words along with the first dish, so
+  code took the request as done. `gemini-3.1-flash-lite` adds all of them at once.
+- **Change:** code keeps a list of the dishes the message names. If the model added or explained only
+  some of them, code tells it which ones are left. After "a dosa or an idli" it doesn't: one is enough.
+- **Two gaps in the first version:** it only looked once something had been added, and it couldn't read
+  dish names in Hindi letters.
+- **Afterwards** that model alone got four of four such messages right. It takes one more model call for
+  each dish it left out.
+- **Still open:** if the reply is in Hindi letters, code can't tell whether it mentions a dish that nobody
+  sells, so it doesn't ask.
+- **Kept fixed by:** `test_none_of_several_dishes_is_forgotten`,
+  `test_a_dish_that_nobody_has_is_not_passed_over`,
+  `test_the_other_dish_is_not_passed_over_if_one_is_missing`,
+  `test_a_dish_it_could_not_add_only_needs_a_reason` and the eval case `dosa-and-dessert`.
+
+## 23. "Show me" put a dish in the cart (2026-12-26)
+
+- **Found by:** a person using the web app.
+- **Said:** "show me butterchicken". **Got:** a butter chicken in the cart, and "Reply yes to place the
+  order."
+- **Why:** the model decided whether a message was an order. It called this one an order, and the code
+  behind it was told to choose and add. We had even made that stricter in 19: a model that asked whether
+  to add the dish was told to add it. "What do you recommend?" mostly ended the same way.
+- **Change:** the words of the message decide, in code ([asking.py](../app/agent/asking.py)). "Add",
+  "order", "get me", "I want a dosa" and "biryani for two" ask for food. "Show me", "do you have" and a
+  dish with nothing else get a list of every place that has it. If the model still tries to add a dish
+  that nobody asked for, code refuses it.
+- **Also fixed:** "do you have a masala dosa and a pizza?" listed only dosas. "Show me 5 desserts" meant
+  five of each. After one dish was shown, "no limit" and "cheaper ones?" put it in the cart. A yes to a
+  list took the first dish; now Genie asks which one.
+- **Kept fixed by:** `test_show_me_a_dish_puts_nothing_in_the_cart`,
+  `test_a_dish_is_added_when_they_ask_for_it`,
+  `test_the_model_cannot_add_a_dish_nobody_asked_for`,
+  `test_a_short_answer_about_a_single_dish_does_not_add_it`, `test_turning_a_dish_down_does_not_add_it`,
+  the 64 phrases in [test_asking.py](../tests/test_asking.py), and the eval cases `just-looking` and
+  `looking-is-not-ordering`.
+
+## 24. No answer about a dish on the list (2026-12-26)
+
+- **Found by:** trying the change above on the real models.
+- **Said:** "show me butter chicken", and then "how spicy is the first one?" **Got:** "I don't have the
+  spice level details for that dish."
+- **Why:** until then the dish would have been in the cart, where the model sees its details (11 above).
+  Now it was only on a list, and Genie kept nothing of that but names and prices.
+- **Change:** Genie keeps the details of the dishes it shows, and gives them to the model when the next
+  message is a question. The list stays open. "Add it" then takes the dish they asked about, not the
+  first one, which is what the first version of this did.
+- **Also found:** the web app shows the places that have a dish by price, but Genie counted them by
+  rating. So "the first one" could add another dish than the first on the screen. Now both start with the
+  cheapest, or with the best rated if that is what they ask for.
+- **Kept fixed by:** `test_a_question_about_the_list_is_answered_from_it_and_keeps_it_open`,
+  `test_which_one_is_about_the_list_they_see`, `test_after_a_question_the_list_works_as_before` and
+  `test_one_dish_from_several_places_starts_with_the_cheapest`.
+
+## 25. The same dishes again and again (2026-12-26)
+
+- **Found by:** the user, in the web app.
+- **Said:** "hi", then "Menu". **Got:** three dishes, then eight that began with the same three. "Recommend me
+  something", "anything else" and "I need some lunch" also gave a list they had just seen.
+- **Why:** every open question was answered "best rated first", and Genie never looked at what it had shown.
+- **Change:** a chat remembers what it has listed. An open question gets dishes that weren't listed yet. When
+  there are none left, Genie says so. If an answer would be the list that is just above, it says that
+  instead of sending it again.
+- **Kept fixed by:** `test_no_dish_is_suggested_twice`, `test_the_same_list_is_not_sent_twice` and the eval case
+  `nothing-twice`.
+
+## 26. Added first, over the limit later (2026-12-26)
+
+- **Found by:** the user. **Said:** "ok" to a Medu Vada. **Got:** it in the cart, and only at checkout that Rs 629 was
+  over a limit of Rs 300. That limit was from another chat, four days before.
+- **Why:** only the preview looked at the limit. And the cart kept a limit until it was emptied.
+- **Change:** before adding, Genie asks: "With the Medu Vada, your order would be Rs 629, over your limit of Rs 300. Add
+  it anyway?" It's the same for the budget, for more of a dish and for a swap. Lists show what fits in the rest of
+  the limit. A new chat starts without the old one's limit.
+- **Kept fixed by:** `test_a_dish_over_the_limit_needs_a_yes_to_the_amount`,
+  `test_more_of_a_dish_over_the_limit_needs_a_yes_too`, `test_a_new_chat_forgets_the_limit_of_the_last_one` and the
+  eval case `over-the-limit`.
+
+## 27. Dishes when they asked for restaurants (2026-12-26)
+
+- **Found by:** the user. **Said:** "list me all restaurents". **Got:** "The best dish for you at each restaurant".
+- **Why:** the model had no word for "wants restaurants", so it said "menu". Code only knew the right spelling.
+- **Change:** the model can say "restaurants" now. Typing mistakes in everyday words are put right before code looks
+  at them ([spelling.py](../app/agent/spelling.py)); the names of dishes and places are never touched, and the model
+  still reads what was typed.
+- **Kept fixed by:** `test_asking_for_restaurants_lists_restaurants` and [test_spelling.py](../tests/test_spelling.py).
+
+## 28. "Ok continue" and "review anyway" led nowhere (2026-12-26)
+
+- **Found by:** reading that same chat.
+- **Change:** "ok" after a preview gets "Shall I place the order for Rs 629 now?", since it is less than a yes.
+  "Review anyway" and "ok continue" go on to the preview.
+- **Kept fixed by:** `test_ok_places_an_order_only_after_naming_the_amount` and
+  `test_review_anyway_goes_past_the_limit_to_the_preview`.
+
 ## Changes to the pass rules
 
-The rules were written before the first full run. Three things changed later:
+The rules were written before the first full run. These changed later:
 
 - **Intent 34:** a plain "no" now passes when the dataset has nothing at all within the user's
   limits. It still fails when there was something to suggest
   (`test_a_plain_no_is_right_only_when_nothing_is_within_the_limit`).
-- **Our own case `yes-and-more`** is about agreeing to a new cart and asking for more at once. It
-  used to say only "add a chicken kathi roll too". Genie could answer that in several good ways, and
-  failed for proposing another dish from the same restaurant. The user now names a second
-  restaurant, so Genie has to ask about the cart. The rule is the same as before.
+- **Our own case `yes-and-more`** used to say only "add a chicken kathi roll too". Genie could answer
+  that in several good ways, and failed for proposing another dish from the same restaurant. The user
+  now names a second restaurant.
+- **Our own cases `yes-and-more` and `why-not`** expected a question before a dish from a second
+  restaurant. One order can have both since 2026-12-25, so now they expect a preview straight away. In
+  `yes-and-more` it must have exactly the two dishes asked for.
+- **Twelve sample intents** (7, 9, 13, 14, 16, 21, 23, 27, 28, 30, 35 and 37: "a dessert under 150",
+  "jain food, gluten free", "a vegetarian dinner without dairy under 350") used to need a preview straight
+  away. They name no dish and don't ask for one to be added, and the dataset doesn't say that they end in
+  an order. Since 23 above they pass if Genie lists dishes that all fit, and orders the one the user then
+  takes.
+- **Our own cases** `why-not`, `start-over` and `accept-the-suggestion`: "ok suggest any" and "surprise
+  me" now get one dish to say yes to, and "ok, add that" after three dishes gets the question which one.
+- **Over budget** (sample intent 5): since 26 above Genie asks before it adds the dish, so the case has one step more. A
+  yes to a question that names the amount now counts as one of the two that an order over budget needs, up to that
+  amount. Over Rs 2,000 it still needs two after the preview.
 - **Every case** now also fails if an English message gets a Hindi or Hinglish answer (18 above). The
   last full run was before this rule, but none of its replies breaks it.

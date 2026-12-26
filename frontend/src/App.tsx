@@ -26,7 +26,7 @@ export default function App() {
     whenSignedOut(
       signedIn
         ? () => {
-            setNote("You've been logged out. Log in to go on, or start again.")
+            setNote("You've been logged out. Log in to go on.")
             setProfile(null)
           }
         : null,
@@ -66,5 +66,5 @@ export default function App() {
     )
   }
   if (profile === null) return <Start note={note} onSignedIn={setProfile} />
-  return <Ordering key={profile.email} profile={profile} onSaved={setProfile} onLogOut={logOut} />
+  return <Ordering key={profile.id} profile={profile} onSaved={setProfile} onLogOut={logOut} />
 }

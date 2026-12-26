@@ -1,7 +1,7 @@
 // The ordering screen: the chat or a page to browse, and next to it the bill, once there is one. On
 // a phone the bill is a bar at the bottom that opens.
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, problemOf } from './api.ts'
+import { api, ApiError, problemOf } from './api.ts'
 import Bill, { type BillProps } from './bill/Bill.tsx'
 import BillBar from './bill/BillBar.tsx'
 import MoreFrom from './bill/MoreFrom.tsx'
@@ -15,14 +15,14 @@ import Header from './Header.tsx'
 import { Button, Dialog, Notice } from './parts.tsx'
 import { asLabelled } from './start/food.ts'
 import ProfilePanel, { type ProfileField } from './start/ProfilePanel.tsx'
-import type { CartChange, Dish, Problem, Profile } from './types.ts'
+import type { CartChange, Dish, Order, Problem, Profile } from './types.ts'
 import { NO_LIMIT, useCart } from './useCart.ts'
 import { forgetChat, useChat } from './useChat.ts'
 import { useDishes } from './useDishes.ts'
 import { useOrder } from './useOrder.ts'
 import { goToGenie, useRoute } from './useRoute.ts'
 import { useWide } from './useWide.ts'
-import { news, rupees } from './words.ts'
+import { inWords, news, placesOf, rupees } from './words.ts'
 
 type Props = {
   profile: Profile
@@ -47,8 +47,10 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
   const [page, ...rest] = useRoute()
 
   const chat = useChat({
-    user: profile.email,
+    user: profile.id, // not the email: some have none, and they must not share a chat
     onCart: cart.reload,
+    // If that fails, the server goes by the new one all the same.
+    onProfile: () => void api<Profile>('/profile').then(onSaved, () => {}),
     onOrder: following.follow,
     onDone({ quiet, waiting, ordered, failed }) {
       if (waiting) {
@@ -73,7 +75,7 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
     hear(order)
     const step = `${order.order_id} ${order.status}`
     if (told.current.startsWith(`${order.order_id} `) && told.current !== step) {
-      setUpdate(news(order.status, order.restaurant_name, order.order_id))
+      setUpdate(news(order.status, inWords(placesOf(order.items), 'and'), order.order_id))
     }
     told.current = step
   }, [order, hear])
@@ -136,28 +138,54 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
     }
   }
   const [adding, setAdding] = useState('')
-  async function add(dish: Dish, said?: Said, replace = false) {
+  async function add(dish: Dish, said?: Said) {
     setAdding(dish.id)
     try {
       await change({
         dish_id: dish.id,
         quantity: said?.quantity ?? 1,
-        replace_cart: replace,
         exclude_allergens: said?.exclude_allergens ?? chat.avoid,
         // A list from "under ₹200" must not bring back a limit they chose to ignore.
         max_total: ignored ? undefined : said?.max_total,
       })
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'DIFFERENT_RESTAURANT') {
-        setPopup({
-          title: 'One order, one restaurant',
-          text: `Your cart is from ${cart.view?.restaurant_name ?? 'another restaurant'}. Start again with ${dish.name} from ${dish.restaurant_name}?`,
-          yes: { label: 'Start a new cart', go: () => add(dish, said, true) },
-          no: 'Keep mine',
-        })
-      } else setPopup({ ...problemOf(error), no: 'Close' })
+      setPopup({ ...problemOf(error), no: 'Close' })
     }
     setAdding('')
+  }
+
+  /** An earlier order, into the cart. Nothing is ordered before a yes, and the server checks each
+   * dish: a place may be closed, or a dish no longer suit them. */
+  async function orderAgain(items: Order['items'], max_total?: number) {
+    setEditing(null)
+    chat.cartChanged()
+    const refused: Problem[] = []
+    for (const [index, { dish_id, quantity }] of items.entries()) {
+      try {
+        const has = cart.view?.items.find((item) => item.dish_id === dish_id)?.quantity ?? 0
+        const many = Math.max(quantity, has)
+        await cart.change({ dish_id, quantity: many, exclude_allergens: chat.avoid, max_total })
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'LIMIT_EXCEEDED') {
+          setPopup({
+            ...problemOf(error),
+            yes: {
+              label: 'Ignore limit this time',
+              go: () => orderAgain(items.slice(index), NO_LIMIT),
+            },
+            no: 'Keep my limit',
+          })
+          return
+        }
+        refused.push(problemOf(error))
+      }
+    }
+    const [first] = refused
+    if (first) setPopup({ ...first, text: refused.map(({ text }) => text).join(' '), no: 'Close' })
+    if (refused.length < items.length) {
+      setBillOpen(true)
+      setPanel('open')
+    }
   }
   const shop: Shop = {
     items,
@@ -242,6 +270,7 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
           food={food}
           profile={profile}
           hasOrdered={following.hasOrdered}
+          usual={following.usual}
           hidden={['dishes', 'dish', 'restaurants'].includes(page)}
         />
         {page === 'dishes' && !rest[0] && (
@@ -302,6 +331,7 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
         field={editing}
         onClose={() => setEditing(null)}
         onSaved={saved}
+        onAgain={(order) => void orderAgain(order.items)}
         onLogOut={() => {
           forgetChat()
           onLogOut()

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, chat, problemOf } from './api.ts'
 import type { ChatEvent, GenieMessage, Message, Order, Part, Waiting } from './types.ts'
 import { speak, stopSpeaking } from './voice.ts'
-import { pretty } from './words.ts'
+import { inWords, placesOf, pretty } from './words.ts'
 
 type State = {
   messages: Message[]
@@ -25,7 +25,7 @@ const NOTHING: State = {
 const KEY = 'twiggy-chat'
 
 /** The chat of this browser tab, if it is this person's. */
-function load(user: string): State {
+function load(user: number): State {
   try {
     const saved = JSON.parse(sessionStorage.getItem(KEY) ?? '')
     if (saved.user !== user) return NOTHING
@@ -80,9 +80,11 @@ function aloud(message: GenieMessage) {
 }
 
 type Options = {
-  user: string
+  user: number
   /** The cart may have changed. Done when the new one is here. */
   onCart: () => Promise<void>
+  /** The profile may have changed: they said that they can't have something. */
+  onProfile: () => void
   /** Genie placed, tracked or cancelled this order. */
   onOrder: (id: number) => void
   /** A turn ended. `quiet`: it came from a button on the bill. */
@@ -114,7 +116,7 @@ export type ChatControl = {
   hear: (order: Order) => void
 }
 
-export function useChat({ user, onCart, onOrder, onDone }: Options): ChatControl {
+export function useChat({ user, onCart, onProfile, onOrder, onDone }: Options): ChatControl {
   const [state, setState] = useState(() => load(user))
   const [busy, setBusy] = useState(false)
   const [settling, setSettling] = useState(false)
@@ -199,6 +201,7 @@ export function useChat({ user, onCart, onOrder, onDone }: Options): ChatControl
       }
       // An answer to the bill changes the cart and the question. They wait for each other.
       if (event.type === 'cart' && !answering) onCart()
+      if (event.type === 'memory') onProfile()
       if (event.type === 'order') {
         ordered = true
         show({ order: event.order_id })
@@ -209,6 +212,8 @@ export function useChat({ user, onCart, onOrder, onDone }: Options): ChatControl
       if (event.type === 'done') {
         if (event.awaiting_confirmation) waiting = previewed ? 'yes' : 'second yes'
         yesOrNo = event.yes_or_no
+        const asked = Object.entries(event.usage).map(([model, { calls }]) => [model, calls])
+        show({ ai: Object.fromEntries(asked) })
       }
       if (event.type === 'error') failure = new ApiError(event.code, event.message)
     }
@@ -275,7 +280,12 @@ export function useChat({ user, onCart, onOrder, onDone }: Options): ChatControl
         ? [...s.messages.slice(0, -1), { ...last, steps: [...last.steps, ...steps] }]
         : [
             ...s.messages,
-            { role: 'order', id: order.order_id, restaurant: order.restaurant_name, steps },
+            {
+              role: 'order',
+              id: order.order_id,
+              restaurant: inWords(placesOf(order.items), 'and'),
+              steps,
+            },
           ]
       return { ...s, told, messages }
     })

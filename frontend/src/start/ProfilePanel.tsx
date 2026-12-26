@@ -1,12 +1,16 @@
-// The profile, in a drawer on the right: food rules, address and budget, a token for other
-// assistants, and the way out.
+// The profile, in a drawer on the right: name, food rules, address and budget, what Genie remembers,
+// a token for other assistants, and the way out.
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, problemOf } from '../api.ts'
+import { PROVIDERS } from '../options.ts'
 import { Button, Dialog, IconButton, Notice } from '../parts.tsx'
-import type { FoodValues, Problem, Profile } from '../types.ts'
+import type { NewProfile, Order, Problem, Profile } from '../types.ts'
+import { inWords } from '../words.ts'
 import AssistantToken from './AssistantToken.tsx'
-import { toSend } from './food.ts'
-import { AddressAndBudget, FoodFields } from './FoodFields.tsx'
+import { missing, stillWrong, toSend, type ProfileErrors } from './food.ts'
+import Memories from './Memories.tsx'
+import PastOrders from './PastOrders.tsx'
+import { DeliveryFields, FoodFields, NameField } from './ProfileFields.tsx'
 
 export type ProfileField = 'diet' | 'address' | 'budget'
 
@@ -16,6 +20,7 @@ type Props = {
   field: ProfileField | null
   onClose: () => void
   onSaved: (profile: Profile) => void
+  onAgain: (order: Order) => void
   onLogOut: () => void
 }
 
@@ -32,18 +37,26 @@ export default function ProfilePanel({ field, onClose, ...rest }: Props) {
   )
 }
 
-function Panel({ profile, onClose, onSaved, onLogOut }: Omit<Props, 'field'>) {
-  const saved: FoodValues = { ...profile, default_budget: profile.default_budget ?? '' }
+function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'field'>) {
+  const saved: NewProfile = { ...profile, default_budget: profile.default_budget ?? '' }
   const [form, setForm] = useState(saved)
+  const [errors, setErrors] = useState<ProfileErrors>({})
   const [problem, setProblem] = useState<Problem | null>(null)
   const [busy, setBusy] = useState(false)
-  const change = (changed: Partial<FoodValues>) => setForm({ ...form, ...changed })
-  const guest = profile.email.endsWith('@guest.invalid')
+  const change = (changed: Partial<NewProfile>) => {
+    setForm({ ...form, ...changed })
+    setErrors(stillWrong(errors, changed))
+  }
+  const fields = { value: form, errors, onChange: change }
   const moving = form.city !== profile.city
   const sameAddress = form.address !== '' && form.address === profile.address
 
-  async function save(event: FormEvent) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const found = missing(form)
+    setErrors(found)
+    const [first] = Object.keys(found)
+    if (first) return event.currentTarget.querySelector<HTMLElement>(`[name=${first}]`)?.focus()
     const body = toSend(form)
     if (JSON.stringify(body) === JSON.stringify(toSend(saved))) return onClose()
     setBusy(true)
@@ -64,21 +77,21 @@ function Panel({ profile, onClose, onSaved, onLogOut }: Omit<Props, 'field'>) {
           <h2 id="profile" tabIndex={-1}>
             Your profile
           </h2>
-          <p>{guest ? 'Guest account' : profile.email}</p>
+          <p>{whoIs(profile)}</p>
         </div>
         <IconButton label="Close" icon="cross" onClick={onClose} />
       </header>
       <form noValidate onSubmit={save}>
-        <FoodFields
-          value={form}
-          onChange={change}
+        <NameField {...fields} />
+        <FoodFields {...fields} />
+        <DeliveryFields
+          {...fields}
           cityNote={
             moving
               ? `Restaurants deliver only in their own city, so a cart from ${profile.city} can't come along.${sameAddress ? ' Check your address, too.' : ''}`
               : ''
           }
         />
-        <AddressAndBudget value={form} onChange={change} />
         {/* Stays in view while you scroll through the fields. */}
         <div className="save">
           {problem && (
@@ -91,6 +104,8 @@ function Panel({ profile, onClose, onSaved, onLogOut }: Omit<Props, 'field'>) {
           </Button>
         </div>
       </form>
+      <PastOrders onAgain={onAgain} />
+      <Memories />
       <AssistantToken />
       <p>
         Dish photos are from Wikimedia Commons.{' '}
@@ -98,44 +113,31 @@ function Panel({ profile, onClose, onSaved, onLogOut }: Omit<Props, 'field'>) {
           Photo credits
         </a>
       </p>
-      <LogOut guest={guest} onLogOut={onLogOut} />
+      <LogOut onLogOut={onLogOut} />
     </div>
   )
 }
 
-function LogOut({ guest, onLogOut }: { guest: boolean; onLogOut: () => void }) {
-  const [asking, setAsking] = useState<boolean | null>(null) // null: not asked yet
+/** "asha@example.com", "asha@example.com, with Google" or "Logged in with X". */
+function whoIs({ email, providers }: Profile) {
+  const names = inWords(providers.map((id) => PROVIDERS[id]), 'and')
+  if (!email) return `Logged in with ${names}`
+  return names ? `${email}, with ${names}` : email
+}
+
+function LogOut({ onLogOut }: { onLogOut: () => void }) {
   const [leaving, setLeaving] = useState(false)
-  const leave = () => {
-    setLeaving(true)
-    onLogOut()
-  }
-  if (!asking) {
-    return (
-      <Button
-        kind="quiet"
-        className="out"
-        autoFocus={asking === false}
-        busy={leaving && 'Logging out…'}
-        onClick={guest ? () => setAsking(true) : leave}
-      >
-        Log out
-      </Button>
-    )
-  }
   return (
-    <div role="alert">
-      <Notice
-        title="Log out for good?"
-        text="You can't get back into a guest account. Your cart and orders go with it."
-      >
-        <Button busy={leaving && 'Logging out…'} onClick={leave}>
-          Log out
-        </Button>
-        <Button kind="quiet" autoFocus onClick={() => setAsking(false)}>
-          Stay
-        </Button>
-      </Notice>
-    </div>
+    <Button
+      kind="quiet"
+      className="out"
+      busy={leaving && 'Logging out…'}
+      onClick={() => {
+        setLeaving(true)
+        onLogOut()
+      }}
+    >
+      Log out
+    </Button>
   )
 }

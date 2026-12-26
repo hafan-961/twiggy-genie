@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import Config, Db, RateLimit, UserId
 from app.api.sse import event_stream
 from app.core import cart, catalog, orders, simulator
+from app.core.errors import AppError
 from app.core.schemas import (
     AllergenList,
     CartChange,
@@ -117,6 +118,19 @@ async def place_order(body: PlaceIn, user_id: UserId, sessions: Db, settings: Co
 @router.get("/orders")
 async def list_orders(user_id: UserId, sessions: Db, settings: Config) -> list[OrderView]:
     return await orders.list_orders(sessions, user_id, step_seconds=settings.order_step_seconds)
+
+
+@router.get("/orders/usual")
+async def usual_order(user_id: UserId, sessions: Db, settings: Config) -> OrderView | None:
+    """What they order most, if they have ordered at all."""
+    try:
+        return await orders.track_order(
+            sessions, user_id, usual=True, step_seconds=settings.order_step_seconds
+        )
+    except AppError as error:
+        if error.code == "NOT_FOUND":
+            return None
+        raise
 
 
 @router.get("/orders/{order_id}")

@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { Shop } from '../food/Buy.tsx'
 import Picks from '../food/Picks.tsx'
-import type { Message, Profile } from '../types.ts'
+import type { Message, Order, Profile } from '../types.ts'
 import type { ChatControl } from '../useChat.ts'
 import type { DishesControl } from '../useDishes.ts'
-import { clock, news } from '../words.ts'
+import { clock, firstName, news } from '../words.ts'
 import Composer from './Composer.tsx'
 import Ideas from './Ideas.tsx'
 import Reply from './Reply.tsx'
@@ -18,18 +18,20 @@ export type ChatProps = {
   food: DishesControl
   profile: Profile
   hasOrdered: boolean
+  usual: Order | null
   /** Another page is open. The chat stays as it is, with what was being typed. */
   hidden: boolean
 }
 
 const touch = window.matchMedia('(pointer: coarse)')
 
-export default function Chat({ chat, shop, food, profile, hasOrdered, hidden }: ChatProps) {
+export default function Chat({ chat, shop, food, profile, hasOrdered, usual, hidden }: ChatProps) {
   const { messages, busy } = chat
   const empty = messages.length === 0
   const lastReply = messages.findLast((message) => message.role === 'genie')
   const area = useScrolling(messages, busy, hidden)
   const box = useRef<HTMLTextAreaElement>(null)
+  const you = firstName(profile.name)
 
   /** For when the button you used is gone. On a phone the message box would open the keyboard,
    * which hides half of the answer. */
@@ -73,7 +75,7 @@ export default function Chat({ chat, shop, food, profile, hasOrdered, hidden }: 
         {/* This element stays, so that its size can be watched. */}
         <div>
           <h1 className={empty ? 'question' : 'sr-only'}>
-            {empty ? 'What are you hungry for?' : 'Your chat with Genie'}
+            {empty ? `What are you hungry for${you && `, ${you}`}?` : 'Your chat with Genie'}
           </h1>
           {!empty && (
             <div className="lane wide">
@@ -111,7 +113,7 @@ export default function Chat({ chat, shop, food, profile, hasOrdered, hidden }: 
       />
       {empty && (
         <>
-          <Ideas profile={profile} hasOrdered={hasOrdered} onTap={say} />
+          <Ideas profile={profile} hasOrdered={hasOrdered} usual={usual} onTap={say} />
           <div className="wide">
             <Picks food={food} shop={shop} />
             <p className="promise">Nothing is ordered until you say yes.</p>

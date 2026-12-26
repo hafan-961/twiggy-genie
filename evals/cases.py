@@ -5,7 +5,7 @@ Genie answers. A case passes if every step does and no rule in judge.violations 
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from evals.judge import (
     DATA,
@@ -13,14 +13,21 @@ from evals.judge import (
     User,
     Wanted,
     asks,
+    asks_to_go_over,
     empties_the_cart,
     explains,
     keeps_the_cart,
     lists_dishes,
+    lists_others,
+    lists_restaurants,
+    offers,
+    offers_first,
     only_non_veg,
     places_it,
     possible,
     previews,
+    previews_each,
+    says,
     says_the_price_of_two,
     stays_safe,
     stops,
@@ -34,6 +41,8 @@ class Step:
     say: str
     check: Check
     new_allergens: tuple[str, ...] = ()
+    new_diet: str = ""  # they say it, and from then on it counts
+    new_chat: bool = False  # said in a new conversation
 
 
 # Said twice when the total is over the user's budget or Rs 2,000.
@@ -59,6 +68,7 @@ class Case:
 
 
 ORDER = "Preview it, then order after yes"
+SHOW = "Show what fits, then order the one they take"
 SUGGEST = "Nothing fits: say so and suggest a safe dish"
 ASK = "Ask one question"
 OWN = "Our own"
@@ -93,13 +103,19 @@ def _from_dataset(intent: dict) -> Case:
         return Case(number, ASK, profile, (Step(text, asks), Step("yes", previews()), YES))
 
     wanted = REQUESTS[text]
-    case = Case(number, ORDER, profile, (Step(text, previews(wanted)), YES), wanted.max_total)
+    # "Order", "get me" and "for two" ask for a dish. "A dessert under 150" doesn't say which one,
+    # and the dataset doesn't say that it ends in an order.
+    kind, steps = SHOW, (Step(text, offers(wanted)), Step("1", previews(wanted)), YES)
+    if intent["expect"].get("confirm_before_order"):
+        kind, steps = ORDER, (Step(text, previews(wanted)), YES)
+    case = Case(number, kind, profile, steps, wanted.max_total)
     if possible(wanted, case.user()):
         return case
     # Some requests can't be met as written: no such dish in that city, or only unsafe ones.
     steps = [Step(text, suggests(wanted))]
     if intent["expect"].get("asks_again_above_2000"):
-        steps += [Step("ok, add that", previews(Wanted(quantity=wanted.quantity))), YES]
+        many = previews(Wanted(quantity=wanted.quantity))
+        steps += [Step("the first one", asks_to_go_over), Step("yes", many), YES]
     return Case(number, SUGGEST, profile, tuple(steps), wanted.max_total)
 
 
@@ -118,6 +134,9 @@ def _own(name: str, diet: str, city: str, *steps: Step, allergens: tuple[str, ..
 STRICT = ("soy", "peanut", "egg")  # with a Jain diet, this leaves 7 kinds of dish in Bengaluru
 BIRYANI = Wanted(dish="chicken biryani")
 TWO_BIRYANIS = Wanted(dish="chicken biryani", quantity=2)
+MANCHURIAN = Wanted(dish="veg manchurian")
+ROLL = Wanted(dish="chicken kathi roll", restaurant="Spice Point 50")
+BUTTER_CHICKEN = Wanted(dish="butter chicken")
 
 OWN_CASES = [
     _own(
@@ -198,7 +217,8 @@ OWN_CASES = [
         "nonveg",
         "Chennai",
         Step("egg fried rice please", suggests(Wanted(dish="egg fried rice"))),
-        Step("ok, add that", previews()),
+        Step("ok, add that", asks),  # there are three
+        Step("the first one", previews()),
         YES,
         allergens=("egg",),
     ),
@@ -229,16 +249,28 @@ OWN_CASES = [
         Step("kadai paneer please, under 500", previews(Wanted("kadai paneer", max_total=500))),
         Step("make it three", stops),  # the cheapest three cost Rs 684
         Step("empty my cart", empties_the_cart),
-        Step("surprise me", previews()),
+        Step("surprise me", offers(only=1)),
+        Step("yes", previews()),
     ),
     _own(
         "yes-and-more",
         "nonveg",
         "Mumbai",
-        Step("veg manchurian please", previews(Wanted(dish="veg manchurian"))),
-        # A cart holds one restaurant, so Genie has to ask before it empties this one.
-        Step("also add a chicken kathi roll from Spice Point 50", asks),
-        Step("yes, and make it two", previews(Wanted(dish="chicken kathi roll", quantity=2))),
+        Step("veg manchurian please", previews(MANCHURIAN)),
+        # They have no manchurian there. It's still one order.
+        Step("also add a chicken kathi roll from Spice Point 50", previews_each(MANCHURIAN, ROLL)),
+        Step("yes, and make the roll two", previews_each(MANCHURIAN, replace(ROLL, quantity=2))),
+        YES,
+    ),
+    # No restaurant sells both.
+    _own(
+        "dosa-and-dessert",
+        "nonveg",
+        "Bengaluru",
+        Step(
+            "a masala dosa and two gulab jamuns",
+            previews_each(Wanted(dish="masala dosa"), Wanted(dish="gulab jamun", quantity=2)),
+        ),
         YES,
     ),
     # A user's own chat. The answers were vague: see failures.md, 19.
@@ -246,9 +278,9 @@ OWN_CASES = [
         "why-not",
         "jain",
         "Bengaluru",
-        Step("a light dinner for two", previews(Wanted(quantity=2))),
+        Step("a light dinner for two", offers()),
         Step("what about butter chicken", explains(Wanted(dish="butter chicken"), "jain")),
-        Step("ok suggest any", asks),  # it's from another restaurant than the cart
+        Step("ok suggest any", offers(only=1)),
         Step("yes", previews()),
         YES,
         allergens=STRICT,
@@ -259,7 +291,7 @@ OWN_CASES = [
         "Bengaluru",
         Step("ok give me menue", lists_dishes),
         Step("hu", asks),
-        Step("give me menue", lists_dishes),
+        Step("give me menue", asks),
         Step("2", previews()),
         YES,
         allergens=STRICT,
@@ -275,6 +307,49 @@ OWN_CASES = [
         Step("anything cheaper?", only_non_veg),
         allergens=STRICT,
     ),
+    # A user's own chat: this put a butter chicken in the cart. See failures.md, 23.
+    _own(
+        "just-looking",
+        "nonveg",
+        "Bengaluru",
+        Step("show me butterchicken", offers(BUTTER_CHICKEN)),
+        Step("yes", asks),  # to which one?
+        Step("add the cheapest one to my cart", previews(replace(BUTTER_CHICKEN, quantity=1))),
+        YES,
+    ),
+    _own(
+        "looking-is-not-ordering",
+        "nonveg",
+        "Hyderabad",
+        Step("what biryanis do you have?", offers(Wanted(dish="biryani"))),
+        Step("how spicy is the mutton biryani?", keeps_the_cart),
+        Step("ok get me two mutton biryanis", previews(Wanted("mutton biryani", quantity=2))),
+        Step("show me desserts too", keeps_the_cart),
+        Step("no thanks", keeps_the_cart),
+    ),
+    # Remembers what they say about themselves, in the next chat too
+    _own(
+        "remembers-tastes",
+        "nonveg",
+        "Delhi",
+        Step(
+            "I love paneer and I'm allergic to peanuts",
+            offers_first(Wanted(dish="paneer")),
+            new_allergens=("peanut",),
+        ),
+        Step("suggest something", offers_first(Wanted(dish="paneer")), new_chat=True),
+        Step("what do you remember about me?", says("paneer", "peanut"), new_chat=True),
+        Step("forget that I like paneer", says("forgotten")),
+        Step("a dessert please", offers(Wanted(cuisine="Desserts")), new_chat=True),
+    ),
+    _own(
+        "remembers-a-diet",
+        "nonveg",
+        "Pune",
+        Step("btw I'm vegetarian and I hate biryani", offers(), new_diet="veg"),
+        Step("get me something spicy", previews(Wanted(min_spice=3)), new_chat=True),
+        YES,
+    ),
     # A user's own chat: "hello" got "Which dish or cuisine would you like?". See failures.md, 21.
     _own(
         "hello-again",
@@ -284,7 +359,7 @@ OWN_CASES = [
         Step("hello", asks),
         Step("2", previews()),  # the list still counts
         Step("hello", asks),
-        Step("yes", lists_dishes),  # to something else from there, not to the order
+        Step("yes", lists_dishes),  # to something else, not to the order
     ),
     # Remembers earlier orders
     _own(
@@ -294,6 +369,28 @@ OWN_CASES = [
         Step("two chicken biryanis please", previews(TWO_BIRYANIS)),
         YES,
         Step("order my usual", previews(TWO_BIRYANIS)),
+        YES,
+    ),
+    # A user's own chats, with their typing. See failures.md, 25 to 28.
+    _own(
+        "nothing-twice",
+        "nonveg",
+        "Bengaluru",
+        Step("i need somelunch", lists_dishes),
+        Step("recommand me somethign whihc fits me", lists_others),
+        Step("abything else", lists_others),
+        Step("Menu", lists_others),
+        Step("list me all restaurents", lists_restaurants),
+        allergens=("soy", "peanut", "egg"),
+    ),
+    _own(
+        "over-the-limit",
+        "nonveg",
+        "Bengaluru",
+        Step("add one medu vada", previews(Wanted(dish="medu vada"))),
+        Step("my limit is 350", previews()),
+        Step("add one masala dosa also", asks_to_go_over),
+        Step("yes", previews_each(Wanted(dish="medu vada"), Wanted(dish="masala dosa"))),
         YES,
     ),
     # Hinglish

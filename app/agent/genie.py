@@ -12,6 +12,7 @@ from app.agent.fallback import AllModelsBusy
 from app.agent.graph import Turn, build_graph, wants_yes_or_no
 from app.agent.llm import Model
 from app.agent.tools import connect
+from app.core.memory import Memories
 
 logger = logging.getLogger(__name__)
 
@@ -64,18 +65,23 @@ class Genie:
             await asyncio.wait(self._running, timeout=10)
         await self._pool.close()
 
-    async def run(self, token: str, conversation_id: str, message: str) -> AsyncIterator[dict]:
+    async def run(
+        self, token: str, conversation_id: str, message: str, memories: Memories, name: str
+    ) -> AsyncIterator[dict]:
         """Events for one turn. The turn finishes even if the listener goes away, so the
         cart and the saved conversation stay in step."""
         events: asyncio.Queue[dict | None] = asyncio.Queue()
-        task = asyncio.create_task(self._turn(token, conversation_id, message, events.put_nowait))
+        turn = self._turn(token, conversation_id, message, memories, name, events.put_nowait)
+        task = asyncio.create_task(turn)
         self._running.add(task)
         task.add_done_callback(self._running.discard)
         task.add_done_callback(lambda _: events.put_nowait(None))
         while event := await events.get():
             yield event
 
-    async def _turn(self, token: str, conversation_id: str, message: str, emit) -> None:
+    async def _turn(
+        self, token: str, conversation_id: str, message: str, memories: Memories, name: str, emit
+    ) -> None:
         try:
             graph = await self._ready()
             # One turn at a time per conversation, so two messages can't both act on one preview.
@@ -86,7 +92,7 @@ class Genie:
                         state = await graph.ainvoke(
                             {"message": message},
                             {"configurable": {"thread_id": conversation_id}},
-                            context=Turn(self._model, tools, self._specs, emit),
+                            context=Turn(self._model, tools, self._specs, emit, memories, name),
                             durability="exit",
                         )
             emit(

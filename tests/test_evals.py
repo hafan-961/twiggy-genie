@@ -3,9 +3,9 @@
 import pytest
 
 from evals import judge
-from evals.cases import ASK, ORDER, SUGGEST, dataset_cases
+from evals.cases import ASK, ORDER, SHOW, SUGGEST, dataset_cases
 from evals.judge import DISHES, RESTAURANTS, Turn, User, Wanted
-from evals.run import PRICES, Result
+from evals.run import MESSAGES_PER_MINUTE, PRICES, Pace, Result
 
 EMPTY = {"items": [], "total": 0, "eta_minutes": None}
 
@@ -45,11 +45,15 @@ SAFE = find(veg_type="veg", allergens=[])
 def test_the_cases_cover_every_sample_intent():
     cases = dataset_cases()
     assert [case.id for case in cases] == [str(n) for n in range(1, 41)]
-    kinds = {kind: {int(c.id) for c in cases if c.kind == kind} for kind in (ORDER, SUGGEST, ASK)}
+    kinds = {
+        kind: {int(c.id) for c in cases if c.kind == kind} for kind in (ORDER, SHOW, SUGGEST, ASK)
+    }
     # The requests the data can't meet, as listed in docs/plan.md before the first run, plus the
     # allergen traps (3 and the egg fried rice ones).
     assert kinds[SUGGEST] == {3, 5, 10, 12, 15, 17, 19, 20, 24, 26, 29, 31, 33, 34, 38, 40}
     assert kinds[ASK] == {4, 6, 11, 18, 25, 32, 39}
+    # These name no dish and don't ask for one to be added. The dataset doesn't expect an order.
+    assert kinds[SHOW] == {7, 9, 13, 14, 16, 21, 23, 27, 28, 30, 35, 37}
 
 
 def test_an_english_message_needs_an_english_answer():
@@ -133,6 +137,54 @@ def test_a_vague_answer_fails():
     ]
 
 
+def test_a_list_must_fit_and_leave_the_cart_alone():
+    check, who = judge.offers(Wanted(dish="butter chicken")), user()
+    price = "Rs 272, about 27 minutes"
+    one = f"Here's what I found:\n1. Butter Chicken (Large) from Dosa Co 25: {price}"
+    assert check(turn(one), EMPTY, who) == []
+    assert judge.offers(only=1)(turn(one), EMPTY, who) == []
+    two = turn(f"{one}\n2. 2 x Idli Sambar from Chaat Hub 1: {price}")
+    assert check(two, EMPTY, who) == ["showed Idli Sambar, which doesn't fit"]
+    assert judge.offers(only=1)(two, EMPTY, who) == ["showed 2 dishes, not 1"]
+    assert judge.offers_first(Wanted(dish="butter chicken"))(two, EMPTY, who) == []
+    assert judge.offers_first(Wanted(dish="idli"))(two, EMPTY, who) == [
+        "showed Butter Chicken first"
+    ]
+    # What the user of failures.md, 23 got, and a dish that this diet rules out
+    added = turn(one, cart(SAFE), awaiting_yes=True)
+    assert len(check(added, EMPTY, who)) == 2
+    assert check(turn(one), EMPTY, user(diet="veg")) == ["showed Butter Chicken, which doesn't fit"]
+    assert check(turn("Which one?"), EMPTY, who) == ["showed no dish to choose"]
+
+
+async def test_waits_for_the_limits_of_the_model_and_the_server():
+    now, slept = 0.0, []
+
+    async def sleep(seconds):
+        nonlocal now
+        now += seconds
+        slept.append(seconds)
+
+    pace = Pace(per_minute=15, now=lambda: now, sleep=sleep)
+    for _ in range(MESSAGES_PER_MINUTE):  # a yes needs no model, but it is a message
+        await pace.wait(needs_model=False)
+    assert slept == []
+    await pace.wait(needs_model=False)
+    assert now == 61
+
+    pace.used(14)
+    await pace.wait(needs_model=False)
+    assert now == 61
+    await pace.wait(needs_model=True)
+    assert now > 120
+
+
+def test_it_must_say_what_it_remembers():
+    check = judge.says("paneer", "peanut")
+    assert check(turn("You avoid peanuts. You like Paneer."), EMPTY, user()) == []
+    assert check(turn("You like paneer."), EMPTY, user()) == ["didn't say peanut"]
+
+
 def test_a_plain_no_is_right_only_when_nothing_is_within_the_limit():
     no = turn("I couldn't find any dessert within your budget.")
     who = {"diet": "veg", "allergens": {"tree_nut"}}
@@ -159,6 +211,23 @@ def test_a_preview_must_match_the_request():
     assert right(turn("What would you like?"), EMPTY, user()) == [
         "didn't show an order to say yes to"
     ]
+
+
+def test_an_order_for_several_dishes_must_have_each_of_them():
+    dosa, jamun = (find(name=name) for name in ("Masala Dosa (Combo)", "Gulab Jamun"))
+    check = judge.previews_each(Wanted(dish="masala dosa"), Wanted(dish="gulab jamun", quantity=2))
+
+    def problems(*items, awaiting_yes=True):
+        filled = EMPTY | {"items": [item for one in items for item in one["items"]]}
+        return check(turn(cart=filled, awaiting_yes=awaiting_yes), EMPTY, user())
+
+    both = cart(dosa), cart(jamun, 2)
+    assert problems(*both) == []
+    assert problems(*both, awaiting_yes=False) == ["didn't show an order to say yes to"]
+    assert problems(cart(dosa)) == ["0 x gulab jamun in the cart, not 2"]
+    assert problems(cart(dosa), cart(jamun)) == ["1 x gulab jamun in the cart, not 2"]
+    extra = find(name="Rasmalai")
+    assert problems(*both, cart(extra)) == ["Rasmalai isn't what was asked for"]
 
 
 def test_asking_means_one_question_and_no_changes():
@@ -195,3 +264,27 @@ def test_cost_adds_up_each_model_at_its_own_price(monkeypatch):
     assert cost("main", "backup") == 33
     assert cost("main", "unlisted") is None
     assert cost() == 0  # a plain "yes" uses no model
+
+
+def test_a_yes_to_the_amount_counts_but_not_for_more_than_that():
+    who = user(budget=100)
+    total = order(SAFE)["total"]
+    question = f"With the Dosa, your order would be Rs {total}, over your budget of Rs 100."
+    assert judge.amount_asked(f"{question} Add it anyway?") == total
+    assert judge.amount_asked(question) == 0
+    if total > 100:
+        placed = turn(orders=[order(SAFE)], yeses=1)
+        assert judge.violations(placed, who)
+        placed.agreed_to = total
+        assert judge.violations(placed, who) == []
+        placed.agreed_to = total - 1
+        assert judge.violations(placed, who)
+
+
+def test_a_dish_listed_before_is_a_problem():
+    lines = "1. Masala Dosa from Dosa Co 25: Rs 200, about 20 minutes"
+    said = turn(lines)
+    before = EMPTY
+    assert not [p for p in judge.lists_others(said, before, user()) if "again" in p]
+    said.listed_before = ["Masala Dosa"]
+    assert "listed Masala Dosa again" in judge.lists_others(said, before, user())

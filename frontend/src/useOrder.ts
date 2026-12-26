@@ -10,6 +10,7 @@ export type OrderControl = {
   order: Order | null
   lost: boolean // not connected right now
   hasOrdered: boolean // ever, so that "my usual" makes sense
+  usual: Order | null // what they order most
   follow: (id: number) => void
   /** Looks for an order that is on its way. */
   find: () => void
@@ -24,7 +25,11 @@ export function useOrder(): OrderControl {
   const [order, setOrder] = useState<Order | null>(null)
   const [lost, setLost] = useState(false)
   const [hasOrdered, setHasOrdered] = useState(false)
+  const [usual, setUsual] = useState<Order | null>(null)
   const id = followed?.id ?? null
+  useEffect(() => {
+    api<Order | null>('/orders/usual').then(setUsual, () => {})
+  }, [id]) // and again when there is a new order
 
   const follow = useCallback((next: number) => {
     setHasOrdered(true)
@@ -85,6 +90,7 @@ export function useOrder(): OrderControl {
     order: order?.order_id === id ? order : null,
     lost,
     hasOrdered,
+    usual,
     follow,
     find,
     cancel,
