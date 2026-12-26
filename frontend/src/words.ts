@@ -27,7 +27,7 @@ export function allergenName(id: string) {
 
 // What restaurants put on their labels. For anything else, such as fish, Genie can only leave out
 // dishes by their name, so nothing on screen may say that a dish is free of it.
-// The words are the ones someone may use in the chat (ALLERGEN_TAGS in app/core/rules.py).
+// The words are the ones someone may use in the chat (ALLERGEN_TAGS in app/core/allergens.py).
 const LABELLED =
   'dairy milk lactose gluten wheat soy soya peanut groundnut tree_nut cashew almond walnut pistachio nut egg shellfish prawn shrimp crab'
 export const isLabelled = (allergen: string) => LABELLED.split(' ').includes(allergen)

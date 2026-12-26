@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.core import rules
+from app.core.allergens import allergen_names
 from app.core.errors import AppError
 from app.db.seed import DATA_DIR
 
@@ -93,10 +94,83 @@ def test_whole_dataset_against_every_diet_and_allergen(diet, tag):
         ("tree nuts", {"tree_nut"}),
         ("cashews", {"tree_nut"}),
         ("peanut oil", {"peanut"}),
+        ("shell fish", {"shellfish"}),
+        ("Shell-Fish", {"shellfish"}),
+        ("shell_fish", {"shellfish"}),
+        ("treenuts", {"tree_nut"}),
+        ("Tree-nuts", {"tree_nut"}),
+        ("soybeans", {"soy"}),
+        ("soy beans", {"soy"}),
+        ("ground nuts", {"peanut"}),
+        ("cheese", {"dairy"}),
+        ("cheddar cheese", {"dairy"}),
+        ("peanut butter", {"peanut"}),
+        ("soy milk", {"soy"}),
+        ("lobsters", {"shellfish"}),
+        ("peanut allergy", {"peanut"}),
+        ("I'm allergic to eggs", {"egg"}),
+        ("nut-free", {"peanut", "tree_nut"}),
+        ("ＳＯＹ", {"soy"}),
+        # Several in one text
+        ("peanut, dairy", {"peanut", "dairy"}),
+        ("peanut dairy", {"peanut", "dairy"}),
+        ("egg/soy;gluten", {"egg", "soy", "gluten"}),
+        ("milk and prawns or wheat", {"dairy", "shellfish", "gluten"}),
+        ("मूंगफली और दूध", {"peanut", "dairy"}),
+        # As food laws call them
+        ("Crustacean shellfish", {"shellfish"}),
+        ("Molluscs", {"shellfish"}),
+        ("Cereals containing gluten", {"gluten"}),
+        ("Milk & milk products", {"dairy"}),
+        ("Tree nuts (almond, cashew)", {"tree_nut"}),
+        # Nothing else gets blocked by these
+        ("eggplant", set()),
+        ("coconut", set()),
+        ("butternut squash", set()),
+        ("nutmeg", set()),
+        ("paneer", set()),
+        ("butter chicken", set()),
+        ("no known allergies", set()),
+        ("N/A", set()),
     ],
 )
 def test_everyday_words_map_to_tags(said, tags):
     assert rules.parse_allergens([said]).tags == tags
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["shell fish", "treenuts", "soy beans", "cheese", "peanut, dairy", "Crustacean shellfish"],
+)
+def test_no_warning_about_what_the_labels_do_say(said):
+    assert not rules.parse_allergens([said]).warnings
+
+
+@pytest.mark.parametrize(
+    ("said", "tag"),
+    [("penuts", "peanut"), ("shelfish", "shellfish"), ("diary", "dairy"), ("glutin", "gluten")],
+)
+def test_a_typing_mistake_blocks_and_still_warns(said, tag):
+    allergens = rules.parse_allergens([said])
+    assert allergens.tags == {tag} and allergens.unverified == (said,)
+
+
+def test_no_other_food_is_taken_for_a_typing_mistake():
+    others = "avocado celery chicken mustard mushroom garlic pineapple salmon sesame lentil yeast"
+    for food in others.split():
+        assert not rules.parse_allergens([food]).tags, food
+
+
+def test_part_of_a_list_that_we_do_not_know_is_still_flagged():
+    allergens = rules.parse_allergens(["sesame seeds, peanut", "🥜"])
+    assert allergens.tags == {"peanut"} and allergens.unverified == ("sesame", "🥜")
+
+
+def test_allergies_are_kept_by_the_name_on_the_label():
+    said = ["Shell Fish", "peanut, dairy", "peanuts", "sesame", "none"]
+    kept = allergen_names(said)
+    assert kept == ["shellfish", "dairy", "peanut", "sesame"]
+    assert allergen_names(kept) == kept
 
 
 def test_fish_is_matched_by_name_and_flagged_as_unverified():
@@ -168,6 +242,8 @@ def test_other_city_is_blocked():
         ("I am allergic to soy", ["soy"]),
         ("I have a tree nut allergy", ["tree_nut"]),
         ("no cashews or prawns", ["cashew", "prawn"]),
+        ("no shell fish or soy beans please", ["shellfish", "soybean"]),
+        ("something without butter chicken or bread", []),
         ("no problem, nut-free and lactose intolerant", ["lactose", "nut"]),
         ("no onions, no rush. peanut chikki please", []),
         ("mujhe moongfali aur doodh se allergy hai", ["doodh", "moongfali"]),

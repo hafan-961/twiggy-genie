@@ -14,6 +14,7 @@ from app.agent.fallback import AllModelsBusy
 from app.agent.graph import begin
 from app.agent.llm import Request
 from app.agent.wording import (
+    asks_total,
     choices,
     claims_a_change,
     is_a_name,
@@ -720,6 +721,7 @@ async def test_dishes_from_two_restaurants_are_one_order_with_one_yes(new_chat, 
     assert f"{preview} Total Rs {total}, about " in reply and reply.count("Reply yes") == 1
     assert events[-1]["awaiting_confirmation"] is True and await chat.orders() == []
 
+    await chat.send("no")  # or the bill is shown again, which has the same dishes
     reply, _ = await chat.send("what's in my cart?", {"intent": "view_cart"})
     listed_ = f"1 x {first['name']} from {places[0]} and 1 x {second['name']} from {places[1]}"
     assert reply.startswith(f"Your cart: {listed_}, Rs {total}, about ")
@@ -898,6 +900,46 @@ async def test_a_yes_only_confirms_the_preview_just_shown(new_chat):
     assert await chat.orders() == []
     await chat.send("yes")
     assert len(await chat.orders()) == 1
+
+
+@pytest.mark.parametrize("question", ["what's the total?", "kul kitna hua?", "कुल कितना हुआ?"])
+async def test_after_asking_for_the_total_one_yes_is_enough(new_chat, question):
+    chat = await new_chat()
+    await chat.order_food(dish(max_price=300))
+    asked = len(chat.model.prompts)
+    reply, events = await chat.send(question)
+    total = (await chat.get("/api/cart"))["total"]
+    assert f"Rs {total}" in reply and tool_calls(events, "preview_order")
+    assert events[-1]["awaiting_confirmation"] and await chat.orders() == []
+    await chat.send("yes")
+    assert [order["total"] for order in await chat.orders()] == [total]
+    assert len(chat.model.prompts) == asked  # none of it needed the model
+
+
+async def test_after_looking_at_the_cart_one_yes_is_enough(new_chat):
+    chat = await new_chat()
+    await chat.order_food(dish(max_price=300))
+    await chat.send("what do I have in there", {"intent": "view_cart"})
+    await chat.send("yes")
+    assert len(await chat.orders()) == 1
+
+
+@pytest.mark.parametrize(
+    "message, total",
+    [
+        *[(text, True) for text in ("Total?", "how much is it?", "ok, what's my bill now?")],
+        *[(text, True) for text in ("Show me the total please", "How much do I have to pay?")],
+        *[(text, True) for text in ("total kitna hai", "kitne paise hue?", "बिल कितना है?")],
+        *[(text, False) for text in ("what's the total for three?", "do ka kitna hoga?")],
+        *[(text, False) for text in ("how much is the naan?", "kitna time lagega", "yes")],
+        *[
+            (text, False)
+            for text in ("cancel the bill", "show me the cart", "दो का कितना होगा?", "बिल्कुल")
+        ],
+    ],
+)
+def test_recognises_a_question_for_the_total(message, total):
+    assert asks_total(message) == total
 
 
 @pytest.mark.parametrize(

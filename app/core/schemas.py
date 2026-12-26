@@ -6,9 +6,16 @@ None of these has a description field: dataset descriptions never leave the data
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
-AllergenList = Annotated[list[Annotated[str, Field(max_length=40)]], Field(max_length=20)]
+from app.core.allergens import allergen_names
+
+# Each allergy once and by the name on the labels, however it was written: see allergens.py.
+AllergenList = Annotated[
+    list[Annotated[str, Field(max_length=100)]],
+    Field(max_length=20),
+    AfterValidator(allergen_names),
+]
 MAX_RUPEES = 1_000_000  # more than any cart can cost
 Rupees = Annotated[int, Field(gt=0, le=MAX_RUPEES)]
 DishId = Annotated[str, Field(min_length=1, max_length=10)]

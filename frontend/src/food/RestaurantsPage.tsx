@@ -18,7 +18,8 @@ type Found = {
   closed: Place[]
 }
 
-export function RestaurantsPage({ avoid }: { avoid: string[] }) {
+/** `rules`: what else decides which ones there are, and how far. Another one gets a new list. */
+export function RestaurantsPage({ avoid, rules }: { avoid: string[]; rules: string }) {
   const [found, setFound] = useState<{ open: Place[]; closed: Place[] } | null>(null)
   const [problem, setProblem] = useState<Problem | null>(null)
   const query = new URLSearchParams([
@@ -38,7 +39,7 @@ export function RestaurantsPage({ avoid }: { avoid: string[] }) {
       (error) => setProblem(problemOf(error)),
     )
   }, [query])
-  useEffect(load, [load])
+  useEffect(load, [load, rules])
 
   const open = found?.open.length ?? 0
   return (

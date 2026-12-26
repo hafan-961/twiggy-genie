@@ -77,7 +77,7 @@ def only_tells(message: str) -> bool:
     if any(not memory.avoids([food]) <= set(told.avoid) for food in others):
         return False
     words = set(re.findall(r"[a-z]+|[\u0900-\u0963]+", text)) - set(TELLING.split())
-    return all(memory.food_words(word) or rules.parse_allergens([word]).tags for word in words)
+    return all(memory.food_words(word) or rules.is_allergen(word) for word in words)
 
 
 # --- saying it ---

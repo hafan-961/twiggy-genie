@@ -1,0 +1,544 @@
+# Well-known areas, landmarks, stations and airports of our cities: latitude, longitude, the name,
+# and other spellings of it. Read by areas.py.
+#
+# The points come from OpenStreetMap (December 2026), rounded to about 100 metres, and a few from
+# Wikidata (CC0). 402 of the 517 agree with Wikidata to about 1 km. 58 aren't in Wikidata, and where
+# the two differ it is mostly OpenStreetMap's point.
+# (c) OpenStreetMap contributors, openstreetmap.org/copyright. This file is available under the same
+# licence, the Open Database License (ODbL) 1.0.
+#
+# Capitals are said letter by letter, so "HSR" is also found as "H.S.R.".
+# A line with "-" has places that we know of but don't have here. They keep "Palam Vihar", which is
+# in another town, from being taken for "Palam".
+
+[Bengaluru]
+12.887 77.596 Arekere
+12.914 77.610 BTM Layout / BTM
+12.928 77.557 Banashankari
+13.014 77.652 Banaswadi
+12.942 77.576 Basavanagudi
+12.873 77.632 Begur
+12.929 77.678 Bellandur / Bellandhur
+12.997 77.604 Benson Town
+12.909 77.624 Bommanahalli
+12.816 77.692 Bommasandra
+12.972 77.607 Brigade Road
+12.965 77.718 Brookefield / Brookfield
+12.986 77.665 CV Raman Nagar
+12.958 77.563 Chamrajpet / Chamarajpet
+12.975 77.605 Church Street
+12.982 77.608 Commercial Street
+13.002 77.625 Cooke Town
+12.981 77.598 Cubbon Park
+12.988 77.594 Cunningham Road
+13.248 77.713 Devanahalli
+12.963 77.638 Domlur
+12.945 77.627 Ejipura
+12.844 77.669 Electronic City / Electronics City / E City / Ecity
+12.998 77.614 Frazer Town / Fraser Town / Pulakeshi Nagar
+12.857 77.588 Gottigere
+12.951 77.670 HAL / Hindustan Airport
+13.032 77.628 HBR Layout
+13.023 77.647 HRBR Layout
+12.912 77.639 HSR Layout / HSR
+12.905 77.665 Haralur / Harlur
+13.038 77.592 Hebbal
+13.037 77.641 Hennur
+12.992 77.716 Hoodi
+13.027 77.660 Horamavu
+12.877 77.603 Hulimavu
+12.985 77.737 ITPL / International Tech Park
+12.973 77.641 Indiranagar / Indira Nagar
+12.910 77.587 JP Nagar / Jaya Prakash Nagar
+13.079 77.607 Jakkur
+13.046 77.548 Jalahalli
+12.929 77.582 Jayanagar
+13.008 77.696 KR Puram / Krishnarajapuram / Krishnarajapura
+12.937 77.692 Kadubeesanahalli
+12.999 77.761 Kadugodi
+12.982 77.678 Kaggadasapura
+12.914 77.678 Kaikondrahalli
+13.022 77.640 Kalyan Nagar
+13.015 77.638 Kammanahalli
+12.905 77.676 Kasavanahalli
+13.198 77.706 Kempegowda International Airport / Kempegowda Airport / Bangalore Airport / Bengaluru Airport / Devanahalli Airport / KIAL / Airport
+12.923 77.484 Kengeri
+12.963 77.648 Kodihalli
+12.936 77.624 Koramangala / Kormangala / Koramangla / Kormangla
+12.889 77.656 Kudlu
+12.907 77.559 Kumaraswamy Layout
+12.968 77.719 Kundalahalli
+12.976 77.607 MG Road / Mahatma Gandhi Road
+12.991 77.690 Mahadevapura
+12.977 77.573 Majestic / Kempegowda Bus Station
+13.003 77.570 Malleshwaram / Malleswaram / Malleshwara
+13.048 77.621 Manyata Tech Park / Manyata Embassy Business Park
+12.955 77.698 Marathahalli / Marathalli / Marthahalli
+13.033 77.558 Mathikere
+12.959 77.656 Murugeshpalya / Murugeshpallya
+12.960 77.515 Nagarbhavi / Nagarabhavi
+13.041 77.625 Nagawara
+12.916 77.556 Padmanabhanagar
+13.033 77.527 Peenya
+12.927 77.516 RR Nagar / Rajarajeshwari Nagar / Raja Rajeshwari Nagar
+13.023 77.596 RT Nagar
+12.988 77.555 Rajajinagar
+13.012 77.678 Ramamurthy Nagar / Ramamurthynagar
+12.970 77.603 Residency Road
+12.964 77.602 Richmond Town
+13.011 77.581 Sadashivanagar
+12.956 77.592 Shanthi Nagar / Shanti Nagar
+12.986 77.605 Shivajinagar
+12.917 77.621 Silk Board / Central Silk Board
+13.055 77.634 Thanisandra
+12.997 77.669 Tin Factory
+12.978 77.625 Ulsoor / Halasuru
+12.906 77.546 Uttarahalli
+12.941 77.747 Varthur
+12.992 77.591 Vasanth Nagar
+13.077 77.558 Vidyaranyapura
+12.966 77.535 Vijayanagar
+12.953 77.623 Vivek Nagar
+12.970 77.750 Whitefield
+13.101 77.596 Yelahanka
+13.022 77.553 Yeshwanthpur / Yeshwantpur / Yesvantpur
+
+[Mumbai]
+19.156 72.871 Aarey Colony / Aarey Milk Colony
+19.158 72.997 Airoli
+19.120 72.846 Andheri
+19.116 72.854 Andheri East
+19.117 72.834 Andheri West
+19.055 72.840 Bandra
+19.062 72.850 Bandra East
+19.067 72.866 Bandra Kurla Complex / BKC
+19.058 72.830 Bandra West
+19.143 72.938 Bhandup
+19.310 72.853 Bhayandar / Bhayander
+19.229 72.857 Borivali / Borivli
+19.227 72.862 Borivali East
+19.231 72.841 Borivali West
+18.971 72.805 Breach Candy
+18.977 72.833 Byculla
+19.019 73.039 CBD Belapur / Belapur
+18.941 72.836 CST / CSMT / Chhatrapati Shivaji Terminus / Chhatrapati Shivaji Maharaj Terminus / VT Station
+19.115 72.862 Chakala
+19.055 72.898 Chembur
+18.932 72.827 Churchgate
+18.915 72.826 Colaba
+18.916 72.819 Cuffe Parade
+18.969 72.807 Cumballa Hill
+19.017 72.843 Dadar
+19.016 72.852 Dadar East
+19.024 72.838 Dadar West
+19.249 72.860 Dahisar
+19.044 72.859 Dharavi
+18.933 72.835 Fort
+19.119 72.999 Ghansoli
+19.084 72.919 Ghatkopar
+19.083 72.912 Ghatkopar East
+19.090 72.905 Ghatkopar West
+18.954 72.818 Girgaon / Girgaum
+19.165 72.850 Goregaon
+19.169 72.855 Goregaon East
+19.163 72.841 Goregaon West
+19.055 72.915 Govandi
+18.963 72.816 Grant Road
+19.118 72.912 Hiranandani Gardens
+19.136 72.849 Jogeshwari
+19.143 72.855 Jogeshwari East
+19.136 72.837 Jogeshwari West
+19.107 72.828 Juhu
+18.949 72.828 Kalbadevi
+19.204 72.852 Kandivali / Kandivli
+19.205 72.863 Kandivali East
+19.206 72.840 Kandivali West
+19.129 72.928 Kanjurmarg / Kanjur Marg
+19.073 72.834 Khar
+19.052 73.073 Kharghar
+19.104 73.008 Kopar Khairane / Koparkhairane
+19.065 72.879 Kurla
+19.063 72.883 Kurla East
+19.069 72.877 Kurla West
+19.143 72.825 Lokhandwala Complex / Lokhandwala Market / Lokhandwala
+19.003 72.830 Lower Parel
+18.989 72.819 Mahalaxmi / Mahalakshmi
+19.042 72.840 Mahim
+18.958 72.803 Malabar Hill
+19.187 72.849 Malad
+19.186 72.856 Malad East
+19.184 72.841 Malad West
+19.052 72.934 Mankhurd
+18.944 72.823 Marine Drive
+18.946 72.824 Marine Lines
+19.117 72.881 Marol
+19.027 72.850 Matunga
+18.970 72.841 Mazgaon
+19.282 72.856 Mira Road
+19.172 72.957 Mulund
+19.171 72.961 Mulund East
+19.172 72.951 Mulund West
+19.090 72.863 Mumbai Airport / Chhatrapati Shivaji Maharaj International Airport / International Airport / Airport
+18.970 72.819 Mumbai Central
+19.159 72.946 Nahur
+18.927 72.824 Nariman Point
+19.034 73.018 Nerul
+19.150 72.834 Oshiwara
+19.065 72.827 Pali Hill
+19.008 72.843 Parel
+18.970 72.808 Peddar Road / Pedder Road
+19.119 72.907 Powai
+19.015 72.828 Prabhadevi
+19.126 72.874 SEEPZ
+19.108 72.883 Saki Naka / Sakinaka
+19.061 73.012 Sanpada
+19.081 72.842 Santacruz / Santa Cruz
+19.084 72.837 Santacruz West / Santa Cruz West
+19.022 73.019 Seawoods
+19.001 72.854 Sewri
+19.047 72.863 Sion
+18.972 72.820 Tardeo
+19.194 72.970 Thane
+19.076 72.995 Vashi
+19.131 72.819 Versova
+19.111 72.928 Vikhroli
+19.100 72.844 Vile Parle
+19.104 72.840 Vile Parle West
+19.022 72.865 Wadala
+18.952 72.804 Walkeshwar
+19.012 72.818 Worli
+- Lokhandwala Township
+
+[Delhi]
+28.549 77.121 Aerocity
+28.641 77.312 Anand Vihar
+28.689 77.174 Ashok Vihar
+28.708 77.175 Azadpur
+28.494 77.307 Badarpur
+28.595 77.189 Chanakyapuri
+28.656 77.232 Chandni Chowk
+28.649 77.226 Chawri Bazar
+28.497 77.181 Chhatarpur / Chattarpur
+28.538 77.252 Chittaranjan Park / CR Park
+28.681 77.223 Civil Lines
+28.632 77.219 Connaught Place / CP / Rajiv Chowk / Connaught Circus
+28.646 77.243 Daryaganj / Darya Ganj
+28.571 77.233 Defence Colony / Def Col
+28.555 77.097 Delhi Airport / Indira Gandhi International Airport / IGI Airport / Airport
+28.598 77.124 Delhi Cantonment / Delhi Cantt
+28.681 77.322 Dilshad Garden
+28.590 77.050 Dwarka
+28.558 77.253 East of Kailash
+28.698 77.206 GTB Nagar
+28.562 77.213 Gautam Nagar
+28.535 77.264 Govindpuri
+28.550 77.236 Greater Kailash 1 / Greater Kailash / GK 1 / GK I / GK
+28.542 77.239 Greater Kailash 2 / GK 2 / GK II
+28.556 77.204 Green Park
+28.548 77.205 Hauz Khas
+28.631 77.307 IP Extension / Indraprastha Extension
+28.628 77.241 ITO
+28.613 77.229 India Gate
+28.569 77.285 Jamia Nagar
+28.622 77.088 Janakpuri
+28.583 77.239 Jangpura
+28.547 77.292 Jasola
+28.588 77.214 Jor Bagh
+28.547 77.259 Kalkaji
+28.681 77.204 Kamla Nagar / Kamala Nagar
+28.653 77.189 Karol Bagh
+28.666 77.229 Kashmere Gate / Kashmiri Gate
+28.602 77.229 Khan Market
+28.653 77.142 Kirti Nagar
+28.566 77.243 Lajpat Nagar
+28.636 77.275 Laxmi Nagar / Lakshmi Nagar
+28.586 77.227 Lodhi Colony / Lodi Colony
+28.591 77.228 Lodhi Road / Lodi Road
+28.544 77.126 Mahipalpur
+28.534 77.212 Malviya Nagar
+28.610 77.293 Mayur Vihar
+28.522 77.178 Mehrauli
+28.707 77.189 Model Town
+28.662 77.140 Moti Nagar
+28.710 77.214 Mukherjee Nagar
+28.555 77.171 Munirka
+28.612 76.982 Najafgarh
+28.627 77.135 Naraina
+28.843 77.092 Narela
+28.551 77.252 Nehru Place
+28.640 77.220 New Delhi Railway Station
+28.567 77.270 New Friends Colony
+28.588 77.247 Nizamuddin
+28.560 77.278 Okhla
+28.659 77.228 Old Delhi
+28.642 77.214 Paharganj
+28.592 77.083 Palam
+28.670 77.096 Paschim Vihar
+28.650 77.164 Patel Nagar
+28.616 77.291 Patparganj
+28.700 77.130 Pitampura
+28.635 77.290 Preet Vihar
+28.671 77.141 Punjabi Bagh
+28.566 77.175 RK Puram
+28.640 77.183 Rajinder Nagar / Rajendra Nagar
+28.645 77.124 Rajouri Garden
+28.716 77.117 Rohini
+28.565 77.193 Safdarjung Enclave
+28.524 77.214 Saket
+28.506 77.249 Sangam Vihar
+28.534 77.293 Sarita Vihar
+28.575 77.196 Sarojini Nagar
+28.671 77.264 Seelampur
+28.677 77.290 Shahdara
+28.547 77.301 Shaheen Bagh
+28.686 77.150 Shakurpur
+28.708 77.161 Shalimar Bagh
+28.568 77.222 South Extension / South Ex
+28.640 77.092 Tilak Nagar
+28.622 77.061 Uttam Nagar
+28.529 77.154 Vasant Kunj
+28.560 77.163 Vasant Vihar
+28.639 77.073 Vikaspuri
+28.668 77.320 Vivek Vihar
+- Palam Vihar / Gurgaon / Gurugram
+
+[Hyderabad]
+17.480 78.551 AS Rao Nagar
+17.390 78.477 Abids
+17.502 78.509 Alwal
+17.390 78.519 Amberpet
+17.438 78.448 Ameerpet
+17.367 78.431 Attapur
+17.541 78.364 Bachupally
+17.472 78.448 Balanagar
+17.418 78.440 Banjara Hills
+17.405 78.478 Basheerbagh
+17.446 78.463 Begumpet
+17.470 78.478 Bowenpally / Bowenpalli
+17.494 78.325 Chandanagar
+17.325 78.481 Chandrayangutta
+17.362 78.475 Charminar
+17.369 78.526 Dilsukhnagar
+17.477 78.567 ECIL
+17.449 78.436 Erragadda
+17.334 78.468 Falaknuma
+17.414 78.410 Film Nagar
+17.417 78.340 Financial District / Nanakramguda
+17.444 78.352 Gachibowli
+17.387 78.406 Golconda
+17.451 78.383 HITEC City / Hitech City / Hi Tech City / Hi tec City
+17.416 78.543 Habsiguda
+17.404 78.484 Himayatnagar
+17.494 78.392 JNTU
+17.431 78.410 Jubilee Hills
+17.492 78.397 KPHB Colony / KPHB
+17.390 78.498 Kacheguda
+17.412 78.462 Khairatabad
+17.395 78.337 Kokapet
+17.536 78.484 Kompally
+17.459 78.373 Kondapur
+17.459 78.364 Kothaguda
+17.376 78.546 Kothapet
+17.385 78.484 Koti
+17.493 78.405 Kukatpally
+17.350 78.551 LB Nagar
+17.405 78.460 Lakdikapul / Lakdi ka pul
+17.488 78.316 Lingampally / Serilingampally
+17.441 78.392 Madhapur
+17.374 78.500 Malakpet
+17.451 78.537 Malkajgiri
+17.404 78.377 Manikonda
+17.451 78.505 Marredpally / West Marredpally / East Marredpally / Maredpally
+17.403 78.451 Masab Tank
+17.394 78.434 Mehdipatnam
+17.498 78.357 Miyapur
+17.468 78.421 Moosapet
+17.378 78.560 Nagole
+17.398 78.506 Nallakunta
+17.392 78.466 Nampally
+17.398 78.489 Narayanguda
+17.392 78.360 Narsingi
+17.515 78.382 Nizampet
+17.425 78.452 Panjagutta / Punjagutta
+17.498 78.460 Quthbullapur
+17.407 78.497 RTC Cross Roads / RTC X Roads
+17.320 78.402 Rajendranagar
+17.231 78.432 Rajiv Gandhi International Airport / Hyderabad Airport / Shamshabad Airport / RGIA / Airport
+17.445 78.445 SR Nagar / Sanjeeva Reddy Nagar
+17.360 78.515 Saidabad
+17.489 78.543 Sainikpuri
+17.452 78.445 Sanath Nagar
+17.348 78.504 Santosh Nagar
+17.434 78.501 Secunderabad
+17.261 78.393 Shamshabad
+17.425 78.459 Somajiguda
+17.428 78.528 Tarnaka
+17.400 78.412 Tolichowki / Toli Chowki
+17.475 78.507 Trimulgherry / Tirumalagiri
+17.402 78.561 Uppal
+17.330 78.568 Vanasthalipuram
+17.402 78.510 Vidyanagar
+17.439 78.428 Yousufguda / Yusufguda
+
+[Chennai]
+12.982 80.209 Adambakkam
+13.006 80.258 Adyar / Adayar
+13.003 80.204 Alandur
+13.034 80.254 Alwarpet
+13.106 80.164 Ambattur
+13.072 80.221 Aminjikarai
+13.088 80.207 Anna Nagar
+13.085 80.221 Anna Nagar East
+13.094 80.192 Anna Nagar West
+13.074 80.208 Arumbakkam
+13.036 80.215 Ashok Nagar
+13.119 80.094 Avadi
+13.000 80.268 Besant Nagar
+12.982 80.165 Chennai Airport / Airport
+13.087 80.272 Chennai Central / Park Town
+13.072 80.244 Chetpet
+12.950 80.136 Chromepet / Chrompet
+13.073 80.258 Egmore
+13.092 80.282 George Town
+13.050 80.258 Gopalapuram
+13.009 80.220 Guindy
+12.919 80.251 Injambakkam
+13.041 80.203 KK Nagar
+12.787 80.220 Kelambakkam
+13.083 80.238 Kilpauk
+13.049 80.224 Kodambakkam
+13.124 80.210 Kolathur
+13.019 80.244 Kotturpuram
+12.941 80.180 Kovilambakkam
+13.072 80.200 Koyambedu
+13.148 80.233 Madhavaram
+12.961 80.200 Madipakkam
+13.064 80.167 Maduravoyal
+13.015 80.174 Manapakkam
+13.026 80.263 Mandaveli
+13.054 80.283 Marina Beach
+12.920 80.187 Medavakkam
+12.987 80.173 Meenambakkam
+13.082 80.178 Mogappair
+13.032 80.270 Mylapore
+13.033 80.240 Nandanam
+12.980 80.185 Nanganallur
+12.846 80.227 Navalur
+12.945 80.257 Neelankarai
+13.062 80.240 Nungambakkam
+12.960 80.256 Palavakkam
+12.966 80.145 Pallavaram
+12.934 80.212 Pallikaranai
+13.089 80.288 Parrys / Parrys Corner / Broadway
+13.113 80.242 Perambur
+12.971 80.242 Perungudi
+13.042 80.101 Poonamallee
+13.033 80.158 Porur
+13.089 80.255 Purasawalkam / Purasaiwakkam / Purasavakkam
+13.024 80.254 RA Puram / Raja Annamalai Puram
+13.031 80.179 Ramapuram
+13.056 80.264 Royapettah
+13.115 80.294 Royapuram
+13.021 80.224 Saidapet
+13.057 80.204 Saligramam
+12.918 80.138 Selaiyur
+12.898 80.231 Sholinganallur
+12.837 80.203 Siruseri
+12.995 80.199 St Thomas Mount / Saint Thomas Mount
+13.037 80.232 T Nagar / Thyagaraya Nagar / Theagaraya Nagar
+12.925 80.115 Tambaram
+12.985 80.240 Taramani / Tharamani
+13.044 80.250 Teynampet
+12.986 80.264 Thiruvanmiyur / Tiruvanmiyur
+12.950 80.241 Thoraipakkam / Thuraipakkam / Oggiyamduraipakkam
+13.157 80.301 Tiruvottiyur / Thiruvottiyur
+13.128 80.290 Tondiarpet
+13.060 80.275 Triplicane / Thiruvallikeni
+13.053 80.213 Vadapalani
+13.043 80.175 Valasaravakkam
+12.892 80.083 Vandalur
+12.977 80.221 Velachery
+13.104 80.209 Villivakkam
+13.052 80.192 Virugambakkam
+13.113 80.259 Vyasarpadi
+13.114 80.281 Washermenpet / Washermanpet
+13.041 80.220 West Mambalam
+
+[Pune]
+18.649 73.765 Akurdi
+18.518 73.938 Amanora Park Town / Amanora
+18.562 73.810 Aundh
+18.582 73.769 Balewadi
+18.559 73.784 Baner
+18.521 73.778 Bavdhan
+18.621 73.850 Bhosari
+18.476 73.860 Bibwewadi / Bibvewadi
+18.518 73.858 Budhwar Peth
+18.541 73.883 Bund Garden
+18.511 73.885 Camp / Pune Camp / Pune Cantonment
+18.557 73.928 Chandan Nagar
+18.632 73.785 Chinchwad
+18.581 73.833 Dapodi
+18.516 73.841 Deccan Gymkhana / Deccan
+18.467 73.852 Dhankawadi
+18.591 73.891 Dhanori
+18.437 73.819 Dhayari
+18.509 73.832 Erandwane / Erandwana
+18.519 73.841 FC Road / Fergusson College Road
+18.505 73.902 Fatima Nagar
+18.473 73.979 Fursungi / Phursungi
+18.501 73.938 Hadapsar
+18.593 73.738 Hinjewadi / Hinjawadi / Hinjwadi
+18.521 73.847 JM Road / Jangali Maharaj Road
+18.548 73.903 Kalyani Nagar
+18.489 73.821 Karve Nagar
+18.601 73.824 Kasarwadi
+18.522 73.858 Kasba Peth
+18.454 73.856 Katraj
+18.532 73.938 Keshav Nagar
+18.568 73.851 Khadki / Kirkee
+18.551 73.942 Kharadi
+18.478 73.894 Kondhwa
+18.538 73.893 Koregaon Park / KP / Koregoan Park
+18.504 73.808 Kothrud
+18.599 73.927 Lohegaon / Lohagaon
+18.515 73.879 MG Road / Mahatma Gandhi Road
+18.515 73.928 Magarpatta / Magarpatta City
+18.531 73.838 Model Colony
+18.534 73.930 Mundhwa
+18.474 73.903 NIBM / NIBM Road
+18.515 73.870 Nana Peth
+18.516 73.851 Narayan Peth
+18.661 73.778 Nigdi
+18.497 73.847 Parvati
+18.539 73.795 Pashan
+18.587 73.821 Pimple Gurav
+18.570 73.794 Pimple Nilakh
+18.598 73.798 Pimple Saudagar
+18.613 73.803 Pimpri
+18.512 73.832 Prabhat Road
+18.585 73.920 Pune Airport / Lohegaon Airport / Airport
+18.530 73.872 Pune Station / Pune Railway Station / Pune Junction
+18.643 73.745 Ravet
+18.514 73.862 Raviwar Peth
+18.511 73.850 Sadashiv Peth
+18.490 73.847 Sahakar Nagar
+18.531 73.830 Senapati Bapat Road / SB Road
+18.519 73.853 Shaniwar Peth
+18.529 73.848 Shivajinagar / Shivaji Nagar
+18.511 73.854 Shukrawar Peth
+18.522 73.865 Somwar Peth
+18.554 73.753 Sus
+18.501 73.859 Swargate
+18.615 73.750 Tathawade
+18.456 73.916 Undri
+18.468 73.825 Vadgaon Budruk / Wadgaon Budruk
+18.566 73.912 Viman Nagar
+18.573 73.878 Vishrantwadi
+18.549 73.918 Wadgaon Sheri / Vadgaon Sheri
+18.581 73.983 Wagholi
+18.602 73.764 Wakad
+18.488 73.899 Wanowrie / Wanwadi / Wanawadi / Wanowari
+18.482 73.800 Warje
+18.559 73.895 Yerwada / Yerawada
+- Manjri / Manjari

@@ -2,7 +2,7 @@
 // a token for other assistants, and the way out.
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, problemOf } from '../api.ts'
-import { PROVIDERS } from '../options.ts'
+import { KNOWN_AREA, PROVIDERS } from '../options.ts'
 import { Button, Dialog, IconButton, Notice } from '../parts.tsx'
 import type { NewProfile, Order, Problem, Profile } from '../types.ts'
 import { inWords } from '../words.ts'
@@ -43,6 +43,7 @@ function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'fi
   const [errors, setErrors] = useState<ProfileErrors>({})
   const [problem, setProblem] = useState<Problem | null>(null)
   const [busy, setBusy] = useState(false)
+  const [stayed, setStayed] = useState(false) // open after saving: we don't know their area
   const change = (changed: Partial<NewProfile>) => {
     setForm({ ...form, ...changed })
     setErrors(stillWrong(errors, changed))
@@ -50,6 +51,7 @@ function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'fi
   const fields = { value: form, errors, onChange: change }
   const moving = form.city !== profile.city
   const sameAddress = form.address !== '' && form.address === profile.address
+  const settled = sameAddress && !moving
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -58,12 +60,20 @@ function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'fi
     const [first] = Object.keys(found)
     if (first) return event.currentTarget.querySelector<HTMLElement>(`[name=${first}]`)?.focus()
     const body = toSend(form)
-    if (JSON.stringify(body) === JSON.stringify(toSend(saved))) return onClose()
+    const same = JSON.stringify(body) === JSON.stringify(toSend(saved))
+    // An address from before we knew areas is only looked up when it is saved again.
+    if (same && (stayed || !profile.from_centre)) return onClose()
     setBusy(true)
     setProblem(null)
     try {
-      onSaved(await api<Profile>('/profile', { method: 'PATCH', body }))
-      onClose()
+      const now = await api<Profile>('/profile', { method: 'PATCH', body })
+      onSaved(now)
+      if (!now.from_centre || settled) return onClose()
+      // Say so while they are here to add it.
+      setForm({ ...now, default_budget: now.default_budget ?? '' })
+      setStayed(true)
+      setBusy(false)
+      requestAnimationFrame(() => document.getElementById('address')?.focus())
     } catch (error) {
       setProblem(problemOf(error))
       setBusy(false)
@@ -91,6 +101,7 @@ function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'fi
               ? `Restaurants deliver only in their own city, so a cart from ${profile.city} can't come along.${sameAddress ? ' Check your address, too.' : ''}`
               : ''
           }
+          addressNote={settled ? (stayed ? 'Saved. ' : '') + countedFrom(profile) : undefined}
         />
         {/* Stays in view while you scroll through the fields. */}
         <div className="save">
@@ -112,10 +123,22 @@ function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'fi
         <a href="/dishes/CREDITS.md" target="_blank">
           Photo credits
         </a>
+        . Where areas are is from{' '}
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+          © OpenStreetMap contributors
+        </a>
+        .
       </p>
       <LogOut onLogOut={onLogOut} />
     </div>
   )
+}
+
+/** Where the delivery time starts, so that they can correct it. */
+function countedFrom({ area, from_centre, city }: Profile) {
+  if (area) return `I count the delivery time from ${area}.`
+  if (!from_centre) return ''
+  return `I count the delivery time from the middle of ${city}. Name an area I know, like ${KNOWN_AREA[city]}, and it gets more exact.`
 }
 
 /** "asha@example.com", "asha@example.com, with Google" or "Logged in with X". */

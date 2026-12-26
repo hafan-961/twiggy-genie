@@ -114,6 +114,13 @@ async def test_eval_token_works_as_an_mcp_bearer_token(api, url):
     }
 
 
+async def test_allergies_are_kept_as_the_labels_have_them(api, url):
+    profile = {"diet": "veg", "allergens": ["Shell fish", "peanut, dairy"], "city": "Pune"}
+    token = (await api.post("/api/eval/token", json=profile)).json()["token"]
+    limits = (await ok(url, token, "view_cart"))["limits"]
+    assert sorted(limits["allergens"]) == ["dairy", "peanut", "shellfish"]
+
+
 @pytest.mark.parametrize(
     "body",
     [

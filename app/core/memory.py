@@ -246,9 +246,13 @@ def _diet(sentence: str) -> str | None:
 def _allergies(sentence: str) -> set[str]:
     if not _ALLERGIC.search(sentence) or _NOT_ALLERGIC.search(sentence):
         return set()
-    known = rules.mentioned_allergens(sentence)
-    others = _foods(match[1]) if (match := _ALLERGIC_TO.search(sentence)) else []
-    return avoids(known) | {food for food in others if not avoids(food.split()) - {*food.split()}}
+    known, others = rules.mentioned_allergens(sentence), []
+    if match := _ALLERGIC_TO.search(rules.join_split_words(sentence)):
+        said = _ENDS.split(f" {match[1]} ", maxsplit=1)[0]
+        known += [word for word in re.findall(r"\w+", said) if rules.is_allergen(word)]
+        others = _foods(said)
+    # "Cheese" is "dairy", but restaurants have no label for "mushroom".
+    return avoids(known).union(*(rules.parse_allergens([food]).tags or {food} for food in others))
 
 
 def read(message: str) -> Told:

@@ -10,7 +10,7 @@ from argon2.exceptions import VerifyMismatchError
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import catalog, geo, rules
+from app.core import areas, catalog, geo, rules
 from app.core.errors import AppError
 from app.core.providers import PROVIDERS, Person
 from app.db.models import Cart, PendingLogin, SocialLogin, Token, User
@@ -44,6 +44,27 @@ async def user_id_for_token(session: AsyncSession, token: str) -> int | None:
     )
 
 
+async def _point_of(session: AsyncSession, address: str, city: str) -> tuple[float, float]:
+    """Where an address is: the area it names, or else the middle of the city."""
+    if area := areas.find(address, city):
+        return area.lat, area.lng
+    return await catalog.city_centre(session, city)
+
+
+async def _is_centre(session: AsyncSession, user: User) -> bool:
+    lat, lng = await catalog.city_centre(session, user.city)
+    return geo.distance_km(user.lat, user.lng, lat, lng) < 0.01  # an average can differ by a hair
+
+
+async def counted_from(session: AsyncSession, user: User) -> tuple[str | None, bool]:
+    """Where delivery times start: the area's name, if the address has one that we know, and
+    whether it is the middle of the city instead. Neither: a point given with the profile."""
+    area = areas.find(user.address, user.city)
+    if area and (area.lat, area.lng) == (user.lat, user.lng):
+        return area.name, False
+    return None, await _is_centre(session, user)
+
+
 async def create_user(
     session: AsyncSession,
     *,
@@ -55,7 +76,7 @@ async def create_user(
     default_budget: int | None = None,
 ) -> User:
     city = geo.canonical_city(city)
-    lat, lng = await catalog.city_centre(session, city)
+    lat, lng = await _point_of(session, address, city)
     user = User(
         name=name,
         diet=rules.normalize_diet(diet),
@@ -223,14 +244,16 @@ async def connect(session: AsyncSession, token: str | None, password: str) -> Us
 
 
 async def update_profile(session: AsyncSession, user: User, changes: dict) -> User:
-    """Apply only the fields given. Moving city resets the address point to its centre."""
+    """Apply only the fields given. A new address or city moves the point that delivery times count
+    from. A point in the same request wins, and one given earlier stays while the address does."""
     if "diet" in changes:
         user.diet = rules.normalize_diet(changes["diet"])
-    if "city" in changes:
-        city = geo.canonical_city(changes["city"])
-        if city != user.city:
-            user.city = city
-            user.lat, user.lng = await catalog.city_centre(session, city)
+    city = geo.canonical_city(changes.get("city", user.city))
+    address = changes.get("address", user.address)
+    # At the centre: we didn't know the area when they last saved it. We may now.
+    if (city, address) != (user.city, user.address) or await _is_centre(session, user):
+        user.lat, user.lng = await _point_of(session, address, city)
+    user.city = city
     if "default_budget" in changes and changes["default_budget"] != user.default_budget:
         # A new budget counts at once, also for a cart where the old limit was ignored.
         await session.execute(

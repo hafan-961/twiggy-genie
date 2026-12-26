@@ -1,6 +1,15 @@
 import type { Provider, VegType } from './types.ts'
 
 export const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']
+/** An area in each that everyone knows, as an example. */
+export const KNOWN_AREA: Record<string, string> = {
+  Bengaluru: 'Koramangala',
+  Mumbai: 'Andheri West',
+  Delhi: 'Lajpat Nagar',
+  Hyderabad: 'Banjara Hills',
+  Chennai: 'Adyar',
+  Pune: 'Kothrud',
+}
 export const DIETS: { id: string; name: string; short: string; mark?: VegType }[] = [
   { id: 'veg', name: 'Vegetarian', short: 'Veg', mark: 'veg' },
   { id: 'jain', name: 'Jain', short: 'Jain', mark: 'veg' },

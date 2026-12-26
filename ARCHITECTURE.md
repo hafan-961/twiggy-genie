@@ -73,6 +73,12 @@ a step, and we don't control the prompts of other assistants. The id proves that
 shown this exact cart. The server still can't prove that a person said yes. It can only make
 skipping the preview impossible.
 
+**An address becomes a place without a map service.** Delivery times need a point on the map. We
+look for the area named in the address in our own list of about 500
+([areas.txt](app/core/areas.txt), from OpenStreetMap), so nobody's home address leaves the server
+and no key is needed. The price: the time counts from the middle of the area, not from the door. An
+address with no area we know counts from the middle of the city, and the profile says so.
+
 **Code decides whether to show, ask or act; the model only reads.** Three cases:
 
 - **Show.** "Show me butter chicken", "do you have dosa?" and "a dessert under 150" get a list to

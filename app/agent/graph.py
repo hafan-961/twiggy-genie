@@ -51,6 +51,7 @@ from app.agent.wording import (
     asks_for_restaurants,
     asks_for_something_else,
     asks_for_theirs,
+    asks_total,
     claims_a_change,
     goes_ahead,
     goes_on,
@@ -83,6 +84,7 @@ from app.agent.wording import (
     wants_restaurant_list,
 )
 from app.core import memory, rules
+from app.core.allergens import allergen_names
 from app.core.memory import Fact, Memories, Told
 from app.core.schemas import MAX_RUPEES
 
@@ -325,6 +327,9 @@ async def route(state: State, runtime: Run) -> dict:
         return {**fresh, "pending": pending | {"made_sure": True}, "reply": reply, "next": "finish"}
 
     cart = (await tools.call("view_cart")).data
+    if pending and cart["items"] and asks_total(message):
+        # The bill has it. Shown once more, so that the yes after it is to what they just saw.
+        return {**fresh, "cart": cart, "request": {"intent": "checkout"}, "next": "checkout"}
     if is_no(message):
         return {**fresh, "cart": cart, "request": {"intent": "decline"}, "next": "manage"}
     anyway = says_anyway(message) and not offer or offered.get("pending_limit") and says_ok
@@ -436,8 +441,7 @@ async def route(state: State, runtime: Run) -> dict:
         request = _to_go_with(told, last if offer else {}, request.new_allergens)
     request.diet = told.diet or request.diet
 
-    stated = {a.strip().lower() for a in request.new_allergens if a.strip()}
-    stated |= set(rules.mentioned_allergens(message))
+    stated = set(allergen_names([*request.new_allergens, *rules.mentioned_allergens(message)]))
     # What they can't have themselves goes into the profile, which the server always checks. So if
     # they take it out there, this chat doesn't hold on to it.
     stated = {each for each in stated if not memory.avoids([each]) <= set(told.avoid)}
@@ -912,6 +916,8 @@ async def _decide(
     if intent in ("track", "cancel", "view_cart", "decline", "empty_cart"):
         if intent == "cancel" and offered["pending"]:
             intent = "decline"  # "cancel that" before it was ever placed
+        if intent == "view_cart" and offered["pending"] and items:
+            return {"next": "checkout", "changed": True}  # the bill, or their yes is lost
         return {"next": "manage", "request": {**update["request"], "intent": intent}}
     taken = _taken(request, message, offer, last, may_add)
     of_the_cart = [i for i in items if (request.refers_to or "?").lower() in i["name"].lower()]

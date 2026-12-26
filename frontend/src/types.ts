@@ -21,6 +21,12 @@ export type Profile = {
   city: string
   allergens: string[]
   address: string
+  /** What delivery times count from: an area the address names, or else the middle of the city.
+   * Neither: a point given over the API. */
+  area: string | null
+  from_centre: boolean
+  lat: number
+  lng: number
   default_budget: number | null
 }
 

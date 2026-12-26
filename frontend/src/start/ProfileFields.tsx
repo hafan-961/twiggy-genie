@@ -1,5 +1,5 @@
 // Who someone is, what they eat and where it goes: asked at the start, and again in the profile.
-import { ALLERGENS, CITIES, DIETS } from '../options.ts'
+import { ALLERGENS, CITIES, DIETS, KNOWN_AREA } from '../options.ts'
 import { Icon, Mark } from '../parts.tsx'
 import type { NewProfile } from '../types.ts'
 import { allergenName, inWords, isLabelled } from '../words.ts'
@@ -106,7 +106,13 @@ export function FoodFields({ value, errors, onChange }: Props) {
   )
 }
 
-export function DeliveryFields({ value, errors, onChange, cityNote }: Props & { cityNote?: string }) {
+type Notes = {
+  cityNote?: string
+  /** Where the delivery time starts, for an address that is saved. Any other gets the hint. */
+  addressNote?: string
+}
+
+export function DeliveryFields({ value, errors, onChange, cityNote, addressNote }: Props & Notes) {
   return (
     <>
       <div>
@@ -133,6 +139,10 @@ export function DeliveryFields({ value, errors, onChange, cityNote }: Props & { 
       <Field
         name="address"
         label="Address"
+        hint={
+          addressNote ??
+          `Include your area, like ${KNOWN_AREA[value.city]}, so I can tell how long delivery takes.`
+        }
         error={errors.address}
         aria-required="true"
         autoComplete="address-line1"
