@@ -202,6 +202,31 @@ def is_question(message: str) -> bool:
     return bool(_QUESTION.search(message))
 
 
+# "What's the total?", "kul kitna hua?", "कुल कितना हुआ?": nothing but these words, one of them
+# from the first line. "Do ka kitna hoga?" asks about two, so "do" alone isn't among them.
+_TOTAL = r"total|bill|how much|kul|kitn[ae]|कुल|टोटल|बिल|कितन[ाे]"
+_AROUND_IT = (
+    r"what(?:['’]?s)?|is|was|the|my|our|it|its|this|that|in|all|for|of|and|so|ok|okay|but|wait|genie"
+    r"|please|now|again|tell|show|me|can you|will|be|cost|come|to|amount|price|grand|final|full"
+    r"|cart|order|do i|does|have|pay|owe|altogether"
+    r"|kya|hai|hain|hua|hue|hoga|honge|bata do|batao|bataiye|mera|sab|sabka|ka|ki|ke|paisa|paise"
+    r"|rupaye|toh|aur|ab|bana|dena|lagega|lagenge|milakar"
+    r"|क्या|है|हैं|हुआ|हुए|होगा|होंगे|बता दो|बताओ|बताइए|मेरा|मेरे|सब|सबका|का|की|के|पैसा|पैसे|रुपये|रुपए"
+    r"|तो|और|अब|बना|देना|लगेगा|लगेंगे|मिलाकर|ऑर्डर|कार्ट|अच्छा|ओके"
+)
+# Between two words. \W alone would also split Hindi words, at their vowel signs.
+_GAP = r"(?:[^\w\u0900-\u097f]|[।॥])"
+_ASKS_TOTAL = re.compile(
+    rf"{_GAP}*(?:(?:{_AROUND_IT}){_GAP}+)*(?:{_TOTAL})"
+    rf"(?:{_GAP}+(?:{_TOTAL}|{_AROUND_IT}))*{_GAP}*",
+    re.IGNORECASE,
+)
+
+
+def asks_total(message: str) -> bool:
+    return bool(_ASKS_TOTAL.fullmatch(message))
+
+
 # "the best rated restaurant" is a description, but models have taken it for a name.
 _DESCRIPTION = re.compile(
     r"(?:(?:a|any|best|cheapest|closest|famous|fastest|good|highest|me|near|nearby|nearest|one"
