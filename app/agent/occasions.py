@@ -61,8 +61,8 @@ _ALSO = re.compile(
 _GOOD_DAY = re.compile(r"^(?:good (?:morning|afternoon|evening)|gm)(?!\S)")
 # They want something to eat. "Is it raining?" and "what's the weather?" don't say so.
 _WANTS_FOOD = re.compile(
-    "(?<!\S)(?:something|anything|some|food|eat|(?:can|should) (?:i|we) have|what (?:s|is) "
-    "(?:good|best|nice)|dish|dishes|ideas?|options?|suggest\w* "
+    r"(?<!\S)(?:something|anything|some|food|eat|(?:can|should) (?:i|we) have|what (?:s|is) "
+    r"(?:good|best|nice)|dish|dishes|ideas?|options?|suggest\w* "
     r"|recommend\w*|(?:good|best|nice|great|perfect) (?:for|in|on|with)|goes|go (?:well )?with"
     r"|kuch+|kha\w+|कुछ|खा\S*|खिला\S*)(?!\S)"
 )
