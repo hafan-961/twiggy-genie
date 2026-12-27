@@ -27,7 +27,7 @@ with AI, it says so here too.
 - Hyderabadi Chicken Biryani: [AI-made picture](https://www.foodiesfeed.com/free-food-photo/delicious-chicken-biryani-with-raita) from Foodiesfeed, CC0
 - Idli Sambar: supplied by the project owner; source and licence not known
 - Jeera Rice: [photo](https://commons.wikimedia.org/wiki/File:Jeera_Rice_-_Indian_Cumin-Flavoured_Rice.jpg) by AnsLibFan, CC BY-SA 4.0
-- Kadai Paneer: [photo](https://commons.wikimedia.org/wiki/File:Butter_Kadhai_Paneer.jpg) by Charlie4404, CC BY-SA 4.0
+- Kadai Paneer: supplied by the project owner; source and licence not known
 - Kung Pao Chicken: [photo](https://commons.wikimedia.org/wiki/File:Kung_Pao_Chicken_at_Yujiayan_Restaurant_(20230510123120).jpg) by N509FZ, CC BY-SA 4.0
 - Lemon Rice: [AI-made picture](https://www.foodiesfeed.com/free-food-photo/delicious-indian-breakfast-platter-with-coffee) from Foodiesfeed, CC0
 - Masala Dosa: supplied by the project owner; source and licence not known
