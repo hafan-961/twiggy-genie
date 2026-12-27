@@ -43,8 +43,8 @@
         @apply -mt-[3px] self-center;
       }
       /* The whole card is the link. The button on the photo lies on top of it. */
-      & a {
-        @apply min-w-0 flex-1 outline-none wrap-anywhere;
+      & :is(a, button) {
+        @apply min-w-0 flex-1 text-left outline-none wrap-anywhere;
         &::after {
           content: '';
           @apply absolute inset-0 z-[1] rounded-[18px];

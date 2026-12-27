@@ -211,3 +211,76 @@ class OrderView(BaseModel):
     status_note: str | None = Field(description="Explains the demo clock; empty once cancelled")
     cancellable: bool
     times: int | None = Field(None, description="With usual=true: how often they ordered this")
+
+
+# --- group orders. Only for the web app: guests' names never reach a model. ---
+
+
+class FriendItem(BaseModel):
+    dish_id: str
+    name: str
+    quantity: int
+
+
+class JoinedFriend(BaseModel):
+    name: str
+    items: list[FriendItem]
+
+
+class GroupView(BaseModel):
+    """For the host."""
+
+    link_made_at: datetime
+    expires_at: datetime
+    room_for: int
+    friends: list[JoinedFriend]
+
+
+class Invitation(BaseModel):
+    host: str  # their first name
+    city: str
+
+
+class GroupDish(BaseModel):
+    """A dish as guests see it. Nothing in it depends on where the host lives."""
+
+    id: str
+    name: str
+    price: int
+    veg_type: str
+    jain_friendly: bool
+    spice_level: int
+    allergens: list[str]
+    rating: float
+    prep_minutes: int
+    cuisine: str
+    city: str
+    closes_at: datetime | None
+    restaurant_id: str
+    restaurant_name: str
+
+
+class WhoAdded(BaseModel):
+    name: str
+    quantity: int
+    you: bool = False
+
+
+class GroupLine(BaseModel):
+    dish_id: str
+    name: str
+    restaurant_name: str
+    price: int
+    quantity: int
+    mine: int
+    added_by: list[WhoAdded]
+
+
+class GuestView(BaseModel):
+    """For a guest: no address, budget, total or food rules of the host."""
+
+    host: str
+    city: str
+    name: str  # their own
+    expires_at: datetime
+    items: list[GroupLine]

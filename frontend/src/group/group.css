@@ -1,0 +1,151 @@
+/* Ordering with friends: the host's slip and dialog, and the page a friend's link opens. */
+@layer components {
+  /* On a phone the cart's sheet has its cross above it, so the slip can stay on top of the cart. */
+  .group-slip b {
+    @apply flex-none;
+  }
+  .bill .by-friends {
+    @apply block font-[620] text-ink;
+    overflow-wrap: anywhere;
+  }
+
+  /* --- on top of the page: a card, and on a phone a sheet --- */
+  .group-dialog,
+  .kind-dialog {
+    @apply fixed inset-x-0 top-auto bottom-0 mx-auto w-full max-w-[560px];
+    &[open] {
+      animation: slide-up 0.24s ease-out;
+    }
+    & .inside {
+      @apply grid max-h-[88dvh] content-start gap-4 overflow-y-auto overscroll-contain rounded-t-[22px] bg-white px-5 pt-4;
+      padding-bottom: max(24px, env(safe-area-inset-bottom));
+    }
+    & header {
+      @apply flex items-start justify-between gap-3;
+    }
+    & h2 {
+      @apply pt-1.5 text-[27px] leading-[32px] font-[730];
+      font-stretch: 104%;
+      letter-spacing: -0.018em;
+    }
+    & .icon-btn {
+      @apply -mr-2;
+    }
+    @media (min-width: 900px) {
+      @apply bottom-auto m-auto;
+      inset-block: 0;
+      height: fit-content;
+      &[open] {
+        animation: none;
+      }
+      & .inside {
+        @apply rounded-[22px] px-7 pt-6 pb-7;
+      }
+    }
+  }
+  .group-dialog {
+    & p {
+      @apply text-smoke;
+    }
+    & .notice p {
+      @apply text-ink;
+    }
+    & label,
+    & h3 {
+      @apply block text-[18px] leading-6 font-[640];
+    }
+    & .link-row {
+      @apply mt-2 flex flex-wrap gap-2;
+      & .field {
+        @apply h-[46px] min-w-0 flex-[1_1_100%] text-base text-ellipsis;
+      }
+      & .btn {
+        @apply min-w-[116px] flex-1;
+      }
+    }
+    & .hint {
+      @apply mt-2 text-[15px] leading-5;
+    }
+    & .lost {
+      @apply grid justify-items-start gap-3;
+    }
+    & li {
+      @apply grid py-2.5;
+      border-bottom: 1px solid var(--color-line);
+      & b {
+        @apply font-[660];
+        overflow-wrap: anywhere;
+      }
+      & span {
+        @apply text-[15px] leading-5 text-smoke;
+      }
+    }
+    & .stop {
+      @apply -ml-2.5 justify-self-start;
+    }
+  }
+  .kind-dialog li {
+    @apply grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3.5;
+    border-top: 1px solid var(--color-line);
+    & .place {
+      @apply mb-1.5 text-[17px] leading-[23px];
+      & b {
+        @apply block font-[660];
+      }
+    }
+    & .eating {
+      @apply text-[15px] leading-5;
+    }
+    &.shut {
+      filter: grayscale(1);
+      opacity: 0.62;
+    }
+  }
+
+  /* --- a friend's page --- */
+  .guest {
+    & .top .right {
+      @apply ml-auto py-2 pr-3 text-smoke;
+      & b {
+        @apply font-[660] text-ink;
+      }
+    }
+    & .find {
+      @apply mt-5 max-w-[460px];
+    }
+    & .side .bills {
+      @apply pt-[18px];
+    }
+  }
+  /* Before they join, and once it's over */
+  .join {
+    @apply grid min-h-dvh place-items-center bg-beet-deep p-4;
+    & .slip {
+      @apply grid w-full max-w-[440px] gap-4 bg-haldi px-7 py-9;
+      mask:
+        radial-gradient(circle at 7px 0, #0000 3.6px, #000 4px) 0 0 / 14px 51% round no-repeat,
+        radial-gradient(circle at 7px 100%, #0000 3.6px, #000 4px) 0 100% / 14px 50% round no-repeat;
+    }
+    & .who {
+      @apply flex items-center gap-2 text-[19px] font-[730] text-beet;
+    }
+    & h1 {
+      @apply text-[32px] leading-[36px] font-[740];
+      font-stretch: 104%;
+      letter-spacing: -0.02em;
+      overflow-wrap: anywhere;
+    }
+    & form {
+      @apply grid gap-5;
+    }
+    & .hint {
+      @apply text-haldi-smoke;
+    }
+    & .field {
+      border-color: var(--color-haldi-edge);
+    }
+    & a.btn {
+      @apply justify-self-start;
+    }
+  }
+}
