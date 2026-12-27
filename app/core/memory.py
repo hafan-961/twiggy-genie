@@ -44,6 +44,7 @@ class Told:
     facts: tuple[Fact, ...] = ()
     avoid: tuple[str, ...] = ()  # allergens, for the profile
     eats_everything: bool = False  # "I'm not vegetarian any more"
+    eats_eggs: bool = False  # "vegetarian, but I eat eggs"
 
     def __bool__(self) -> bool:
         return bool(self.facts or self.avoid or self.eats_everything)
@@ -103,6 +104,17 @@ _WITH_FOOD = {*_PLACES, "healthy", "street", "fried", "grilled", "tandoori", "sc
 _FOR_NOW = re.compile(
     r"\b(?:today|tonight|right now|this time|for now|at the moment|this week|aaj|abhi|i[su]+ baar"
     r"|if|agar)\b|आज|अभी|अगर|इस बार"
+)
+# "I don't eat meat on Tuesdays" isn't for every day.
+_SOMETIMES = re.compile(
+    r"\bon (?:\w+ )?(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\bevery ?(?:day|night|time)\b"
+    r"|\b(?:mon|tues|wednes|thurs|fri|satur|sun)days\b|\bdaily\b|\bduring\b|\bthis month\b"
+    r"|\b(?:somwar|mangalwar|budhwar|guruwar|shukrawar|shaniwar|ravivar) ko\b"
+)
+_EATS_EGGS = re.compile(
+    r"\bi (?:do |can |also |still )*(?:eat|have|like|love) (?:\w+ )?eggs?\b"
+    r"|\beggs? (?:is|are) (?:fine|ok|okay|allowed)\b|\b(?:except|plus|with) eggs?\b"
+    r"|\b(?:anda|ande|egg|eggs) (?:kha|chal)t[aei]\b"
 )
 _OFTEN = (
     r"(?:(?:really|also|absolutely|just|usually|always|generally|normally|mostly|personally|still"
@@ -243,6 +255,26 @@ def _diet(sentence: str) -> str | None:
     return "jain" if word in ("jain", "जैन") else "veg"
 
 
+# Around the food in "I can't eat raw onions at all"
+_AROUND_FOOD = {
+    *("a", "all", "also", "and", "any", "anything", "at", "either", "ever", "cooked", "my", "nor"),
+    *("or", "please", "raw", "sorry", "the", "with"),
+}
+
+
+def _only_foods(text: str) -> bool:
+    """ "Mushrooms or brinjal", not "a heavy dinner, maybe a salad" nor "biryani every day"."""
+
+    def is_food(word: str) -> bool:
+        forms = (word, word.removesuffix("s"), f"{word}s")
+        known = any(form in FOODS or form in _ALSO for form in forms)
+        typo = len(word) > 5 and difflib.get_close_matches(word, FOODS, n=1, cutoff=0.88)
+        return known or bool(typo) or rules.is_allergen(word)
+
+    words = re.findall(r"\w+", text)
+    return all(word in _AROUND_FOOD or is_food(word) for word in words)
+
+
 def _allergies(sentence: str) -> set[str]:
     if not _ALLERGIC.search(sentence) or _NOT_ALLERGIC.search(sentence):
         return set()
@@ -250,7 +282,8 @@ def _allergies(sentence: str) -> set[str]:
     if match := _ALLERGIC_TO.search(rules.join_split_words(sentence)):
         said = _ENDS.split(f" {match[1]} ", maxsplit=1)[0]
         known += [word for word in re.findall(r"\w+", said) if rules.is_allergen(word)]
-        others = _foods(said)
+        is_allergy = re.search(r"\b(?:allergic|allergy|intolerant) to\b", sentence)
+        others = _foods(said) if is_allergy or _only_foods(match[1]) else []
     # "Cheese" is "dairy", but restaurants have no label for "mushroom".
     return avoids(known).union(*(rules.parse_allergens([food]).tags or {food} for food in others))
 
@@ -264,6 +297,8 @@ def read(message: str) -> Told:
     for sentence in re.split(r"[.;!\n]+|(?<=\?)", text):
         if _FOR_NOW.search(sentence):
             continue
+        if _SOMETIMES.search(sentence) and "allerg" not in sentence:
+            continue
         avoid |= _allergies(sentence)
         if diet := _diet(sentence):
             facts.append(Fact("diet", diet))
@@ -272,7 +307,11 @@ def read(message: str) -> Told:
         facts += _tastes(sentence)
     # "I don't eat eggs": the profile has a place for that, so it isn't a taste as well.
     kept = [f for f in facts if not (f.kind == "dislikes" and avoids([f.value]) & avoid)]
-    return Told(tuple(dict.fromkeys(kept)), tuple(sorted(avoid)), eats_everything)
+    veg = any(fact == Fact("diet", "veg") for fact in kept)
+    eats_eggs = veg and "egg" not in avoid and bool(_EATS_EGGS.search(text))
+    if eats_eggs:  # it's what they eat, not a dish they like
+        kept = [fact for fact in kept if fact.value != "egg"]
+    return Told(tuple(dict.fromkeys(kept)), tuple(sorted(avoid)), eats_everything, eats_eggs)
 
 
 def avoids(words: Iterable[str]) -> set[str]:

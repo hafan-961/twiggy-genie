@@ -9,6 +9,8 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
@@ -46,6 +48,13 @@ async def app_error_response(_: Request, error: AppError) -> JSONResponse:
     )
 
 
+async def invalid_response(_: Request, error: RequestValidationError) -> JSONResponse:
+    """FastAPI's own answer, without what was typed: that can be a password or a phone number."""
+    kept = ("type", "loc", "msg")
+    detail = [{key: each[key] for key in kept} for each in error.errors()]
+    return JSONResponse({"detail": jsonable_encoder(detail)}, status_code=422)
+
+
 def create_app(
     settings: Settings | None = None,
     model: Model | None = None,
@@ -76,6 +85,7 @@ def create_app(
     app.state.voice = Voice(settings)
     app.state.rate_limits = new_rate_limit_store()
     app.add_exception_handler(AppError, app_error_response)
+    app.add_exception_handler(RequestValidationError, invalid_response)
     app.include_router(account.router)
     app.include_router(social.router)
     app.include_router(shop.router)

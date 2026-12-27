@@ -290,3 +290,29 @@ async def test_outside_its_hours_a_restaurant_is_listed_as_closed_only(session):
     assert all(d.closes_at > noon for d in dishes(result))
     open_ids = {hit.id for hit in result.restaurants}
     assert not open_ids & {place.id for place in result.closed}
+
+
+async def test_shows_a_name_once_at_its_best_price(session):
+    person = await diner(session)
+    for restaurant in await session.scalars(select(Restaurant).where(Restaurant.is_open)):
+        if restaurant.city != person.city:
+            continue
+        menu = await catalog.get_menu(session, person, restaurant.id)
+        lowest = {}
+        for dish in menu.dishes:
+            lowest[dish.name] = min(dish.price, lowest.get(dish.name, dish.price))
+        found = await search(session, person, query=restaurant.name, limit=30)
+        assert dishes(found) and all(dish.price == lowest[dish.name] for dish in dishes(found))
+
+
+async def test_a_dish_and_its_restaurant_in_one_query(session):
+    person = await diner(session)
+    for query in ("butter chicken from Dosa Co 25", "Dosa Co 25 butter chicken"):
+        [only] = (await search(session, person, query=query)).restaurants
+        assert only.name == "Dosa Co 25"
+        assert all("Butter Chicken" in dish.name for dish in only.matching_dishes)
+
+
+async def test_a_query_has_a_longest_length(session):
+    with pytest.raises(ValueError):
+        SearchFilters(query="a" * 101)

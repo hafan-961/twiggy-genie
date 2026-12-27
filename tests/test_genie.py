@@ -179,9 +179,9 @@ async def test_shows_a_preview_and_orders_only_after_yes(new_chat):
     assert d["name"] in reply and f"Rs {d['price']}" in reply and "Reply yes" in reply
     assert tool_calls(events, "add_to_cart") and tool_calls(events, "preview_order")
     assert events[-1]["awaiting_confirmation"] is True
-    # One call to read the message, one to choose, and one for the words it didn't send along.
+    # One call to choose, and one for the words it didn't send along. Code read the message.
     assert events[-1]["usage"] == {
-        "scripted": {"calls": 3, "input_tokens": 50, "output_tokens": 15}
+        "scripted": {"calls": 2, "input_tokens": 40, "output_tokens": 10}
     }
     assert await chat.orders() == []
 
@@ -281,7 +281,7 @@ async def test_get_me_something_gets_a_dish_but_get_me_the_menu_a_list(new_chat)
     reply, _ = await chat.send("something spicy please", open_wish | {"spice": "spicy"})
     assert reply.startswith("You can have these spicy dishes:") and await chat.cart() == {}
     reply, _ = await without_model(chat, "get me the menu please")
-    assert reply.startswith("More dishes that suit you:") and await chat.cart() == {}
+    assert reply.startswith("Here's the menu:") and await chat.cart() == {}
 
 
 async def test_the_model_cannot_add_a_dish_nobody_asked_for(new_chat):
@@ -403,6 +403,7 @@ async def test_after_a_question_the_list_works_as_before(new_chat):
     assert reply.startswith("Which one would you like?") and await chat.cart() == {}
     await ask()
     _, events = await without_model(chat, "cheapest please")
+    await look_at_butter_chicken(chat)
     await ask()
     reply, _ = await chat.send("cheaper ones?", {"intent": "menu"})
     assert reply.startswith("Nothing is cheaper than those above.") and not listed(reply)
@@ -555,7 +556,7 @@ async def test_leaving_it_to_genie_gets_one_dish_to_say_yes_to(new_chat, message
 async def test_a_question_before_an_order_does_not_turn_it_into_a_look(new_chat):
     """They asked to order, we asked which restaurant they meant. "Yes" is still an order."""
     place = RESTAURANTS[dish()["restaurant_id"]]
-    wrong = place["name"].replace("a", "aa", 1)
+    wrong = place["name"].replace("a", "aaa", 1)
     for words, added in [("order", True), ("show me", False)]:
         chat = await new_chat()
         ask = {"intent": "order", "dishes": [dish()["name"]], "restaurant": wrong}
@@ -767,7 +768,10 @@ async def test_none_of_several_dishes_is_forgotten(new_chat):
     reply, _ = await chat.send(f"add {first['name']} and {second['name']}", both, calls)
     assert reply.startswith(f"{first['name']} it is.\n\n{second['name']} it is.\n\nFrom ")
     assert reply.count("Reply yes") == 1 and len(chat.model.prompts) == 2
-    assert f"LEFT_OUT: The user also named {second['name']}. Add it now" in chat.model.results[-1]
+    assert (
+        f"LEFT_OUT: The user also named {second['name'].lower()}. Add it now"
+        in chat.model.results[-1]
+    )
     assert await chat.cart() == {first["id"]: 1, second["id"]: 1}
 
     # One of the two is all they want.
@@ -1033,7 +1037,7 @@ async def test_a_dish_against_the_diet_asked_for_needs_a_yes(new_chat):
     chat = await new_chat()
     meat = dish(veg_type="nonveg")
     add = chat.model.call("add_to_cart", dish_id=meat["id"])
-    question = f"You asked for vegetarian food, so I've left out the {meat['name']}."
+    question = f"You asked for vegetarian food, so I've left out the {meat['name'].lower()}."
 
     async def in_cart():
         return [item["dish_id"] for item in (await chat.get("/api/cart"))["items"]]
@@ -1531,7 +1535,7 @@ async def test_the_usual_goes_with_the_cart_or_instead_of_it(new_chat):
     assert await chat.cart() == {usual["id"]: 1, second["id"]: 1}
     reply, events = await chat.send("just my usual instead", USUAL)
     assert "Reply yes" in reply and await chat.cart() == {usual["id"]: 1}
-    assert second["name"] not in reply and events[-1]["awaiting_confirmation"] is True
+    assert f"x {second['name']}" not in reply and events[-1]["awaiting_confirmation"] is True
 
     # If they can't have it today, what they had stays.
     await chat.order_food(first)
@@ -1952,7 +1956,7 @@ async def test_shows_a_restaurants_menu_with_prices(new_chat):
     # Just "the menu" is what they can have anywhere, also if it's misspelled.
     chat.conversation = None
     reply, _ = await without_model(chat, "menue")
-    assert reply.startswith("You can have:") and len(listed(reply)) >= 5
+    assert reply.startswith("Here's the menu:") and len(listed(reply)) >= 5
     sweet = [any(x in line for x in ("Rasmalai", "Custard")) for line in listed(reply)]
     assert any(sweet) and sweet == sorted(sweet)  # meals first
 
@@ -1962,7 +1966,7 @@ async def test_the_menu_is_from_everywhere_but_theirs_is_of_one_restaurant(new_c
     name = RESTAURANTS[first["restaurant_id"]]["name"]
     await chat.order_food(first)
     reply, _ = await without_model(chat, "give me the menu")
-    assert reply.startswith("You can have:")
+    assert reply.startswith("Here's the menu:")
     assert len({line.split(" from ")[1].split(":")[0] for line in listed(reply)}) > 1
     chat.conversation = None  # nothing listed, so it's about the one in the cart
     reply, _ = await without_model(chat, "what else do they have?")
@@ -2296,7 +2300,7 @@ async def test_a_failed_turn_cancels_the_waiting_preview(new_chat, monkeypatch):
 
     monkeypatch.setattr(chat.model, "understand", broken)
     chat.app.state.rate_limits.clear()
-    body = {"message": "make it three", "conversation_id": chat.conversation}
+    body = {"message": "is it any good?", "conversation_id": chat.conversation}
     assert "couldn't finish" in (await chat.post("/api/chat", json=body)).text
     monkeypatch.undo()
 
@@ -2312,7 +2316,7 @@ async def test_busy_models_ask_the_user_to_wait(new_chat, monkeypatch):
 
     monkeypatch.setattr(chat.model, "understand", busy)
     chat.app.state.rate_limits.clear()
-    reply = (await chat.post("/api/chat", json={"message": "biryani"})).text
+    reply = (await chat.post("/api/chat", json={"message": "is it spicy?"})).text
     assert '"code": "MODEL_BUSY"' in reply and "try again in a minute" in reply
 
 
@@ -2850,7 +2854,7 @@ async def test_lists_go_by_what_is_left_of_the_limit(new_chat):
     limit = first["price"] + 120
     await chat.send(f"my limit is {limit}", {"intent": "other", "max_total": limit})
     reply, events = await without_model(chat, "menu")
-    assert reply.startswith(f"For the Rs 120 left of your Rs {limit} limit, you can have:")
+    assert reply.startswith(f"For the Rs 120 left of your Rs {limit} limit, here's the menu:")
 
 
 async def test_a_new_chat_forgets_the_limit_of_the_last_one(new_chat):
@@ -2868,7 +2872,7 @@ async def test_a_new_chat_forgets_the_limit_of_the_last_one(new_chat):
 
 async def test_no_dish_is_suggested_twice(new_chat):
     chat, seen = await new_chat(), []
-    for message in ("hi", "recommand me somethign whihc fits me", "abything else", "Menu"):
+    for message in ("hi", "recommand me somethign whihc fits me", "abything else", "show more"):
         reply, events = await chat.send(message)
         assert events[-1]["usage"] == {}
         seen += [d["name"].split(" (")[0] for d in dish_lists(events)[0]["dishes"]]

@@ -46,7 +46,11 @@ class User(Base):
     diet: Mapped[str]
     allergens: Mapped[list[str]] = mapped_column(server_default=sql("'{}'"))
     city: Mapped[str]
-    address: Mapped[str] = mapped_column(server_default="")
+    address: Mapped[str] = mapped_column(server_default="")  # the first line
+    address_line2: Mapped[str] = mapped_column(server_default="")
+    # Empty for eval users, over the API if not given, and from before we asked.
+    pin_code: Mapped[str | None]
+    phone: Mapped[str | None]  # 10 digits, without +91. Never leaves the user's own profile
     lat: Mapped[float]
     lng: Mapped[float]
     default_budget: Mapped[int | None]

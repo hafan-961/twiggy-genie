@@ -3,12 +3,13 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import COOKIE, Config, Db, RateLimit, UserId, request_token, set_cookie
 from app.config import Settings
 from app.core import auth, memory
+from app.core.contact import check_first_line, check_line, check_phone, check_pin_code
 from app.core.names import check_name
 from app.core.schemas import AllergenList, Rupees
 from app.db.models import User
@@ -19,7 +20,10 @@ router = APIRouter(prefix="/api")
 Email = Annotated[str, Field(pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$", max_length=254)]
 Name = Annotated[str, Field(max_length=200), AfterValidator(check_name)]
 City = Annotated[str, Field(max_length=40)]
-Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+AddressLine1 = Annotated[str, AfterValidator(check_first_line)]
+AddressLine2 = Annotated[str, AfterValidator(check_line)]  # may be empty
+PinCode = Annotated[str, AfterValidator(check_pin_code)]
+Phone = Annotated[str, AfterValidator(check_phone)]
 
 
 class Credentials(BaseModel):
@@ -28,13 +32,17 @@ class Credentials(BaseModel):
 
 
 class NewProfile(BaseModel):
-    """What a new user is asked. Only what they avoid may be left out."""
+    """What a new user is asked. The web app also insists on a pin code and a phone number. They
+    aren't in the brief, so a script may leave them out."""
 
     name: Name
     diet: str
     city: City
     allergens: AllergenList = []
-    address: Address
+    address: AddressLine1
+    address_line2: AddressLine2 = ""
+    pin_code: PinCode | None = None
+    phone: Phone | None = None
     default_budget: Rupees
 
 
@@ -49,7 +57,10 @@ class ProfileChanges(BaseModel):
     diet: str | None = None
     city: City | None = None
     allergens: AllergenList | None = None
-    address: Address | None = None
+    address: AddressLine1 | None = None
+    address_line2: AddressLine2 | None = None  # "" takes it away
+    pin_code: PinCode | None = None
+    phone: Phone | None = None
     lat: float | None = Field(None, ge=-90, le=90)
     lng: float | None = Field(None, ge=-180, le=180)
     default_budget: Rupees | None = None
@@ -63,7 +74,10 @@ class Profile(BaseModel):
     diet: str
     allergens: list[str]
     city: str
-    address: str
+    address: str  # the first line
+    address_line2: str
+    pin_code: str | None
+    phone: str | None  # 10 digits, without +91
     lat: float
     lng: float
     # What delivery times count from. Neither: a lat and lng that were given.
@@ -118,8 +132,15 @@ async def signup(body: Signup, response: Response, sessions: Db, settings: Confi
         return await profile_of(session, user)
 
 
+per_email = RateLimit(10)
+
+
 @router.post("/auth/login", dependencies=[Depends(RateLimit(10))])
-async def login(body: Credentials, response: Response, sessions: Db, settings: Config) -> Profile:
+async def login(
+    body: Credentials, request: Request, response: Response, sessions: Db, settings: Config
+) -> Profile:
+    # Whoever guesses a password can make up a new address each time, but not another email.
+    per_email.count(request, body.email.strip().lower())
     async with sessions() as session, session.begin():
         user = await auth.authenticate(session, body.email, body.password)
         await log_in(session, user.id, response, settings)

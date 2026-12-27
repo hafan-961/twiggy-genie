@@ -1,10 +1,18 @@
 // Who someone is, what they eat and where it goes: asked at the start, and again in the profile.
+import type { ReactNode } from 'react'
 import { ALLERGENS, CITIES, DIETS, KNOWN_AREA } from '../options.ts'
 import { Icon, Mark } from '../parts.tsx'
 import type { NewProfile } from '../types.ts'
 import { allergenName, inWords, isLabelled } from '../words.ts'
 import { Field } from './Field.tsx'
-import { LONGEST_NAME, type ProfileErrors } from './food.ts'
+import {
+  cleanBudget,
+  cleanPhone,
+  LONGEST_LINE,
+  LONGEST_NAME,
+  wholeRupees,
+  type ProfileErrors,
+} from './food.ts'
 
 type Props = {
   value: NewProfile
@@ -110,11 +118,36 @@ type Notes = {
   cityNote?: string
   /** Where the delivery time starts, for an address that is saved. Any other gets the hint. */
   addressNote?: string
+  /** The budget, if it stands with these. */
+  children?: ReactNode
 }
 
-export function DeliveryFields({ value, errors, onChange, cityNote, addressNote }: Props & Notes) {
+export function DeliveryFields(props: Props & Notes) {
+  const { value, errors, onChange, cityNote, addressNote, children } = props
   return (
-    <>
+    <div className="delivery">
+      <Field
+        name="address"
+        label="Address line 1"
+        hint={
+          addressNote ??
+          `Your area, like ${KNOWN_AREA[value.city]}, sets the delivery time.`
+        }
+        error={errors.address}
+        aria-required="true"
+        autoComplete="address-line1"
+        maxLength={LONGEST_LINE}
+        value={value.address}
+        onChange={(event) => onChange({ address: event.target.value })}
+      />
+      <Field
+        name="address_line2"
+        label="Address line 2 (optional)"
+        autoComplete="address-line2"
+        maxLength={LONGEST_LINE}
+        value={value.address_line2}
+        onChange={(event) => onChange({ address_line2: event.target.value })}
+      />
       <div>
         <label className="ask" htmlFor="city">
           City
@@ -123,6 +156,7 @@ export function DeliveryFields({ value, errors, onChange, cityNote, addressNote 
           <select
             id="city"
             className="field"
+            aria-required="true"
             value={value.city}
             onChange={(event) => onChange({ city: event.target.value })}
           >
@@ -136,39 +170,61 @@ export function DeliveryFields({ value, errors, onChange, cityNote, addressNote 
           {cityNote}
         </p>
       </div>
+      {/* No maxLength on the numbers: it would cut a pasted one short, and the rest could pass. */}
       <Field
-        name="address"
-        label="Address"
-        hint={
-          addressNote ??
-          `Include your area, like ${KNOWN_AREA[value.city]}, so I can tell how long delivery takes.`
-        }
-        error={errors.address}
-        aria-required="true"
-        autoComplete="address-line1"
-        maxLength={300}
-        value={value.address}
-        onChange={(event) => onChange({ address: event.target.value })}
-      />
-      <Field
-        name="budget"
-        label={
-          <>
-            Budget for one order<span className="sr-only"> in rupees</span>
-          </>
-        }
-        hint="I'll ask before going over it."
-        error={errors.budget}
+        name="pin_code"
+        label="Pin code"
+        error={errors.pin_code}
         aria-required="true"
         inputMode="numeric"
-        autoComplete="off"
-        value={value.default_budget}
-        onChange={(event) =>
-          onChange({ default_budget: event.target.value.replace(/\D/g, '').slice(0, 6) })
+        autoComplete="postal-code"
+        value={value.pin_code}
+        onChange={(event) => onChange({ pin_code: event.target.value.replace(/\D/g, '') })}
+      />
+      <Field
+        name="phone"
+        label={
+          <>
+            Phone number<span className="sr-only">, the 10 digits after +91</span>
+          </>
         }
+        error={errors.phone}
+        aria-required="true"
+        type="tel"
+        inputMode="numeric"
+        autoComplete="tel-national"
+        value={value.phone}
+        onChange={(event) => onChange({ phone: cleanPhone(event.target.value) })}
       >
-        <span className="rupee">₹</span>
+        <span className="before plus91" aria-hidden="true">
+          +91
+        </span>
       </Field>
-    </>
+      {children}
+    </div>
   )
 }
+
+export const BudgetField = ({ value, errors, onChange }: Props) => (
+  <Field
+    name="budget"
+    label={
+      <>
+        Budget for one order<span className="sr-only"> in rupees</span>
+      </>
+    }
+    hint="I'll ask before going over it."
+    error={errors.budget}
+    aria-required="true"
+    inputMode="numeric"
+    autoComplete="off"
+    value={value.default_budget}
+    onChange={(event) => onChange({ default_budget: cleanBudget(event.target.value) })}
+    onBlur={() => {
+      const rupees = String(wholeRupees(value.default_budget) || '')
+      if (rupees !== String(value.default_budget)) onChange({ default_budget: rupees })
+    }}
+  >
+    <span className="before rupee">₹</span>
+  </Field>
+)

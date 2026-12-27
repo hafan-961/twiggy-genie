@@ -11,3 +11,4 @@ dist/
 .ruff_cache/
 .claude/settings.local.json
 .neon
+evals/*-so-far.json

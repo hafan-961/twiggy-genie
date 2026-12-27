@@ -40,7 +40,7 @@ Claude, Cursor, MCP Inspector ────────────────�
 
 | Table | Holds | Notes |
 |---|---|---|
-| `users` | Login, name, diet, allergens, city, address, default budget | The name is letters only. Code puts it in Genie's replies, so it is never part of the instructions to the model. Passwords are hashed with Argon2. Users from `/api/eval/token` have no email, and some from Facebook and X neither |
+| `users` | Login, name, diet, allergens, city, address (two lines and a pin code), phone, default budget | The phone number is only in the user's own profile: no MCP tool returns it. The name is letters only. Code puts it in Genie's replies, so it is never part of the instructions to the model. Passwords are hashed with Argon2. Users from `/api/eval/token` have no email, and some from Facebook and X neither |
 | `social_logins` | Who logs in with Google, Facebook or X | The provider's own id for a person, not their email: that can change hands. No access tokens are kept |
 | `pending_logins` | Someone new from there, for 30 minutes | They become a user once they have said what they eat. Until then they can't order |
 | `tokens` | Login and MCP tokens | Only a SHA-256 hash is stored, with an expiry |
@@ -107,7 +107,13 @@ to a cart, it looks first at the restaurants already in it. The cost is that an 
 and can only be cancelled as a whole, although in real life each restaurant would accept and cook
 its own part.
 
-**An order takes two model calls.** Waiting for the model is nearly all of a reply's time. Genie
+**Code reads what is plain.** If code knows every word of a message ("add 2 butter chicken from Dosa Co"),
+no model reads it. One word it doesn't know, and the model does. The free models run out and the weaker
+ones misread such sentences, and this way the common ones are instant and always read the same. What a
+model says it did is checked against the cart, and replaced by our own words if it isn't true. The cost is
+one more list of words to keep.
+
+**An order takes two model calls at most.** Waiting for the model is nearly all of a reply's time. Genie
 used to take four calls: read, search, add, answer. Now code does the first search, and the model
 sends its words along with its choice. Menus, "nothing fits" and picking from a list take one call or
 none. The cost is more code in the graph, which has to guess the right first search.
@@ -140,7 +146,8 @@ their price or time either, it returns the ones just over it, marked as such. An
 that. In Genie, code turns it into a numbered list with prices. A limit is lifted only if the user
 says yes to the amount, or says so in plain words ("no limit"). When the model wrote these
 replies, it once offered a "Fish Curry" that no restaurant sells, and it often said only "not
-available". The cost is that they are always in English, even in a Hinglish chat. See the
+available". The chat itself stays in English, and [hindi.py](app/agent/hindi.py) turns what leaves it into
+the language of the message: Hindi or Hinglish. The cost is a rule for each sentence. See the
 [failure log](evals/failures.md), 1 and 19.
 
 **"My usual" is worked out, not stored.** Of your orders from the restaurant you use most, it is the

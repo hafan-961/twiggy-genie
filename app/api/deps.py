@@ -67,8 +67,11 @@ class RateLimit:
         self.limit = limit
 
     def __call__(self, request: Request) -> None:
+        self.count(request, request.client.host if request.client else "")
+
+    def count(self, request: Request, who: str) -> None:
         calls = request.app.state.rate_limits
-        key = (id(self), request.client.host if request.client else "")
+        key = (id(self), who)
         recent = calls.setdefault(key, deque())
         now = time.monotonic()
         while recent and recent[0] <= now - 60:

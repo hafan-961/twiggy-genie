@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import geo, rules
+from app.core import contact, geo, rules
 from app.core.catalog import diner_for
 from app.core.errors import AppError
 from app.core.schemas import MAX_RUPEES, CartChange, CartLine, CartView, Limits
@@ -46,7 +46,7 @@ async def empty_cart(session: AsyncSession, cart: Cart) -> None:
 
 
 def delivery_address(user: User) -> str:
-    return user.address or f"Central {user.city}"
+    return contact.full_address(user.address, user.address_line2, user.city, user.pin_code)
 
 
 def cart_total(rows: list[Row]) -> int:

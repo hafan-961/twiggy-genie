@@ -17,9 +17,10 @@ uv run python -m app.db.seed       # 120 restaurants, 3,000 dishes
 uv run uvicorn app.main:app --port 8010    # open http://localhost:8010
 ```
 
-The chat needs a model key in `.env` or `.env.local`: `GEMINI_API_KEY`, from Google AI Studio. Add
+Genie needs a model key in `.env` or `.env.local`: `GEMINI_API_KEY`, from Google AI Studio. Add
 `GROQ_API_KEY`, from console.groq.com, and Genie keeps working when Google is slow or down. Both
-have free plans. Everything else works without a key.
+have free plans. Without any key there is no chat, and the web app can't order either, as its bill goes
+through Genie. The REST API, the MCP server and browsing work without one.
 
 While editing the web app, `npm run dev` in `frontend/` reloads it and forwards `/api` to port 8010.
 
@@ -67,7 +68,13 @@ bearer token. `diet` is `veg`, `jain`, `eggetarian` or `nonveg`; `budget` is opt
 
 ## Connect an MCP client
 
-Endpoint: `http://localhost:8010/mcp` (Streamable HTTP), header `Authorization: Bearer <token>`.
+Endpoint (Streamable HTTP), with the header `Authorization: Bearer <token>`:
+
+- Live: `https://twiggy-genie-xp1e.onrender.com/mcp`
+- On your own computer: `http://localhost:8010/mcp`, as in the examples below
+
+A token only works on the server that made it. For the live one, send the request above to
+`https://twiggy-genie-xp1e.onrender.com/api/eval/token`, or copy one from your profile in the web app.
 
 **MCP Inspector**
 
@@ -169,8 +176,10 @@ The bill next to the chat (at the bottom on a phone) is your cart, then the conf
 status of your order, which the chat tells too. Its buttons send "checkout", "yes" and "no" to Genie, so
 they pass the same checks as typing.
 
-An order takes two model calls: one to read the message and one to choose a dish. Code searches in
-between. Menus, lists, "checkout" and "yes" take one or none. If a model fails, Genie asks the next one in
+An order takes two model calls at most: one to read the message and one to choose a dish. Code searches in
+between. Plain requests need none: "add butter chicken from Dosa Co and Chaat House", "menu of Dosa Co",
+"something spicy under 300", "make it two", "checkout" and "yes" are read by code
+([plainly.py](app/agent/plainly.py)), so they also work when every free model has run out. If a model fails, Genie asks the next one in
 `GENIE_MODELS`. If it says nothing for 1.5 seconds, Genie asks it again and the next one too, and
 uses the first answer.
 

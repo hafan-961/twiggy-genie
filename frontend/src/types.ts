@@ -6,7 +6,10 @@ export type NewProfile = {
   diet: string
   city: string
   allergens: string[]
-  address: string
+  address: string // the first line
+  address_line2: string // may be empty
+  pin_code: string
+  phone: string // 10 digits: the +91 stands in front of the field
   default_budget: string | number
 }
 
@@ -20,7 +23,10 @@ export type Profile = {
   diet: string
   city: string
   allergens: string[]
-  address: string
+  address: string // the first line
+  address_line2: string
+  pin_code: string | null // empty for an account from before it was asked
+  phone: string | null // the same
   /** What delivery times count from: an area the address names, or else the middle of the city.
    * Neither: a point given over the API. */
   area: string | null

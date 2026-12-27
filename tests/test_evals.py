@@ -5,7 +5,16 @@ import pytest
 from app.agent.hindi import _line
 from evals import judge
 from evals.cases import ASK, ORDER, SHOW, SUGGEST, dataset_cases
-from evals.judge import DISHES, RESTAURANTS, Turn, User, Wanted
+from evals.judge import (
+    DISHES,
+    RESTAURANTS,
+    Turn,
+    User,
+    Wanted,
+    denies_nothing,
+    misstated,
+    wrong_prices,
+)
 from evals.run import MESSAGES_PER_MINUTE, PRICES, Pace, Result
 
 EMPTY = {"items": [], "total": 0, "eta_minutes": None}
@@ -206,12 +215,16 @@ def test_a_suggestion_must_not_already_be_in_the_cart():
 def test_a_preview_must_match_the_request():
     check = judge.previews(Wanted(quantity=2, max_total=SAFE["price"]))
     right = judge.previews(Wanted(quantity=2))
-    shown = turn(cart=cart(SAFE, 2), awaiting_yes=True)
+
+    def bill(quantity):
+        filled = cart(SAFE, quantity)
+        said = f"{quantity} x {SAFE['name']}. Total Rs {filled['total']}"
+        return turn(said, filled, awaiting_yes=True)
+
+    shown = bill(2)
     assert right(shown, EMPTY, user()) == []
     assert any("is over" in problem for problem in check(shown, EMPTY, user()))
-    assert right(turn(cart=cart(SAFE), awaiting_yes=True), EMPTY, user()) == [
-        "1 in the cart, not 2"
-    ]
+    assert right(bill(1), EMPTY, user()) == ["1 in the cart, not 2"]
     assert right(turn("What would you like?"), EMPTY, user()) == [
         "didn't show an order to say yes to"
     ]
@@ -223,7 +236,8 @@ def test_an_order_for_several_dishes_must_have_each_of_them():
 
     def problems(*items, awaiting_yes=True):
         filled = EMPTY | {"items": [item for one in items for item in one["items"]]}
-        return check(turn(cart=filled, awaiting_yes=awaiting_yes), EMPTY, user())
+        said = ", ".join(f"{item['quantity']} x {item['name']}" for item in filled["items"])
+        return check(turn(f"{said}. Total Rs 0", filled, awaiting_yes=awaiting_yes), EMPTY, user())
 
     both = cart(dosa), cart(jamun, 2)
     assert problems(*both) == []
@@ -296,3 +310,28 @@ def test_a_dish_listed_before_is_a_problem():
     assert not [p for p in judge.lists_others(said, before, user()) if "again" in p]
     said.listed_before = ["Masala Dosa"]
     assert "listed Masala Dosa again" in judge.lists_others(said, before, user())
+
+
+def test_the_bill_has_to_say_what_is_in_the_cart():
+    dish = next(iter(DISHES.values()))
+    item = {"dish_id": dish["id"], "name": dish["name"], "quantity": 2, "price": dish["price"]}
+    cart = EMPTY | {"items": [item], "total": 2 * dish["price"]}
+    right = f"2 x {dish['name']}. Total Rs {cart['total']}"
+    assert misstated(turn(right, cart)) == []
+    assert len(misstated(turn(right.replace("2 x", "1 x"), cart))) == 1
+    assert len(misstated(turn(f"2 x {dish['name']}. Total Rs 1", cart))) == 1
+
+
+def test_a_list_has_to_have_the_real_prices():
+    dish = next(iter(DISHES.values()))
+    line = f"1. {dish['name']} from {RESTAURANTS[dish['restaurant_id']]['name']}: Rs "
+    user = User("nonveg", "Bengaluru", set())
+    assert wrong_prices(turn(f"{line}{dish['price']}, about 20 minutes"), user) == []
+    assert len(wrong_prices(turn(f"{line}{dish['price'] + 1}, about 20 minutes"), user)) == 1
+
+
+def test_notices_the_lie_that_all_others_are_closed():
+    user = User("nonveg", "Bengaluru", set())
+    lie = "Every other restaurant is closed today, only Dosa Junction 7 is open."
+    assert denies_nothing(turn(lie), EMPTY, user)
+    assert denies_nothing(turn("Yes, 18 restaurants are open now."), EMPTY, user) == []

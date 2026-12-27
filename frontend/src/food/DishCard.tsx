@@ -17,13 +17,16 @@ type Props = {
   shop: Shop
   said?: Said
   why?: string // what it is the best at
+  /** Another size of it, which has its own page */
+  also?: Dish
   /** On the page of its restaurant, which needs no name then. */
   here?: boolean
   style?: CSSProperties
   heading?: Level
 }
 
-export default function DishCard({ dish, shop, said, why, here, style, heading: Heading = 'h3' }: Props) {
+export default function DishCard(props: Props) {
+  const { dish, shop, said, why, also, here, style, heading: Heading = 'h3' } = props
   const { shut, soon } = useClosing(dish)
   const from = here ? '' : dish.restaurant_name
   const about = [minutes(dish), from, size(dish)].filter(Boolean).join(', ')
@@ -42,6 +45,14 @@ export default function DishCard({ dish, shop, said, why, here, style, heading: 
           <strong>{stars(dish)}</strong>, {about}
         </p>
         {mind.some(Boolean) && <p className="mind">{mind.filter(Boolean).join('. ')}</p>}
+        {also && (
+          <p>
+            Also{' '}
+            <a className="link" href={link.dish(also.id)}>
+              {size(also) || 'plain'} for {rupees(also.price)}
+            </a>
+          </p>
+        )}
         {soon && <p className="closing">{soon}</p>}
       </div>
       <div className="photo">

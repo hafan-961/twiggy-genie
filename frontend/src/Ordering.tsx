@@ -34,6 +34,9 @@ const focus = (what: string) =>
   requestAnimationFrame(() => document.querySelector<HTMLElement>(what)?.focus())
 
 /** A question or a problem on top of the page, so that it is seen wherever that has scrolled to. */
+const LOOK_MS = 10_000
+const WATCHED_MS = 3 * 60_000
+
 type Popup = Problem & { yes?: { label: string; go: () => void }; no: string }
 
 export default function Ordering({ profile, onSaved, onLogOut }: Props) {
@@ -92,6 +95,24 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
     document.addEventListener('visibilitychange', look)
     return () => document.removeEventListener('visibilitychange', look)
   }, [reload, find])
+
+  // Or changes it while this page is open, next to it. Not when nobody has touched the page for a
+  // while: each look keeps the database awake.
+  const { busy } = chat
+  useEffect(() => {
+    let touched = Date.now()
+    const onTouch = () => (touched = Date.now())
+    const events = ['pointermove', 'pointerdown', 'keydown', 'focus'] as const
+    for (const name of events) window.addEventListener(name, onTouch, { passive: true })
+    const timer = setInterval(() => {
+      const there = document.visibilityState === 'visible' && Date.now() - touched < WATCHED_MS
+      if (there && !busy) reload()
+    }, LOOK_MS)
+    return () => {
+      clearInterval(timer)
+      for (const name of events) window.removeEventListener(name, onTouch)
+    }
+  }, [reload, busy])
 
   const items = cart.view?.items ?? []
   const avoid = [

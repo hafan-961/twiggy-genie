@@ -44,6 +44,13 @@ _AFTER_HINDI = re.compile(
     r"nahin? (?:kha|chahiye|dal|daal|ho)|से (?:मुझे |भी )*एलर्जी|की एलर्जी|के बिना|मत |"
     r"नहीं (?:खा|चाहिए|डाल))"
 )
+# "I don't have a nut allergy", "I'm not allergic to milk", with all that follows it
+_NO_ALLERGY = re.compile(
+    r"\b(?:(?:don['’]?t|do not) have|have no|no known)(?: (?!but\b)\w+){0,3}? allerg(?:y|ies)\b"
+    r"(?: to [^.;!?]*?(?=\bbut\b|[.;!?]|$))?"
+    r"|\b(?:not|no longer)(?: really| actually| at all)? (?:allergic|intolerant)\b"
+    r"(?: to [^.;!?]*?(?=\bbut\b|[.;!?]|$))?"
+)
 _JOINERS = ("and", "or", "nor", "any", "the", "aur", "ya", "bhi", "और", "या", "भी")
 # Vegan is vegetarian without these. Restaurants label no dish as vegan, but they do label them.
 VEGAN_AVOIDS = frozenset(("dairy", "egg"))
@@ -63,7 +70,8 @@ def mentioned_allergens(text: str) -> list[str]:
     """Allergies plainly stated in a message. A backstop for the model, so it errs towards
     blocking: only words we recognise count."""
     # Phones write "can’t" with their own kind of apostrophe.
-    text = " ".join(text.lower().replace(",", " ").replace("’", "'").split())
+    text = _NO_ALLERGY.sub(".", " ".join(text.lower().split()))
+    text = " ".join(text.replace(",", " ").replace("’", "'").split())
     text = join_split_words(text)
     found = {match.group(1).replace(" ", "_") for match in _AFTER.finditer(text)}
     found |= VEGAN_AVOIDS if wants_vegan(text) else set()

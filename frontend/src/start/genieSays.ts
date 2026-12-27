@@ -1,5 +1,6 @@
 import type { NewProfile } from '../types.ts'
 import { allergenName, firstName, inWords } from '../words.ts'
+import { missing } from './food.ts'
 
 const EATS: Record<string, string> = {
   veg: 'veg',
@@ -9,7 +10,9 @@ const EATS: Record<string, string> = {
 }
 
 /** What Genie says while someone creates an account: it asks for what is still missing. */
-export function genieSays({ name, diet, allergens, address, default_budget }: NewProfile) {
+export function genieSays(form: NewProfile) {
+  const { name, diet, allergens, address } = form
+  const wrong = missing(form)
   const you = firstName(name)
   if (!you) return "Hi, I'm Genie. What should I call you?"
   if (!diet) return `Nice to meet you, ${you}. What do you eat?`
@@ -18,6 +21,8 @@ export function genieSays({ name, diet, allergens, address, default_budget }: Ne
     const avoid = allergens.length > 2 ? `${allergens.length} things to avoid` : none && `no ${none}`
     return `Got it, ${you}: ${EATS[diet]}${avoid && `, ${avoid}`}. Where do I bring it?`
   }
-  if (!Number(default_budget)) return `And how much for one order, ${you}?`
+  if (wrong.pin_code) return `And the pin code there, ${you}?`
+  if (wrong.phone) return `What's your phone number, ${you}?`
+  if (wrong.budget) return `And how much for one order, ${you}?`
   return `That's all I need, ${you}.`
 }

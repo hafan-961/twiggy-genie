@@ -180,6 +180,9 @@ def _has(text: str, word: str) -> bool:
 def _matches_query(query: str, dish: Dish, restaurant: Restaurant) -> bool:
     if _names_place(query, restaurant):
         return True
+    place = restaurant.name.lower()
+    if place in query.lower():  # "Royal Co 19 noodles", "a dosa from Dosa Co 25"
+        query = re.sub(rf"(?:\b(?:from|at|of) )?\b{re.escape(place)}\b", " ", query.lower())
     text = _search_text(dish, restaurant)
     return all(_has(text, word) for word in query.lower().split() if word not in FILLER)
 
@@ -267,8 +270,12 @@ def _by_restaurant(options: list[_Option], words: list[str]) -> list[RestaurantH
             (_dish(o.dish, o.restaurant, o.km, o.eta, o.closes_at) for o in group),
             key=lambda d: (-d.rating, d.price, d.id),
         )
-        # The data repeats dish names within a restaurant; show each name once.
-        distinct = list({d.name: d for d in reversed(dishes)}.values())[::-1]
+        # The data repeats dish names within a restaurant; show each name once, at its best price.
+        cheapest: dict[str, DishOut] = {}
+        for dish in dishes:
+            if dish.name not in cheapest or dish.price < cheapest[dish.name].price:
+                cheapest[dish.name] = dish
+        distinct = [dish for dish in dishes if cheapest[dish.name] is dish]
         # Different dishes first, so that three sizes of one don't hide the others.
         kinds = [rules.dish_kind(d.name) for d in distinct]
         size = [kinds[:i].count(kind) for i, kind in enumerate(kinds)]

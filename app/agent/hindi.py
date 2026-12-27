@@ -40,6 +40,8 @@ def language_to_use(message: str, earlier: Iterable[str]) -> str:
     """The language of this message. If it has none of its own, that of the latest one that does.
     `earlier`: what they said before, the latest last."""
     for said in (message, *reversed(list(earlier))):
+        if re.fullmatch(r"\W*h[uy]\W*", said.lower()):  # "hi", typed in a hurry
+            continue
         if is_foreign(said):  # we don't speak it
             return "English"
         if not _SHORT.fullmatch(said) and (language := language_of(said)):
@@ -109,9 +111,15 @@ def _dishes(text: str, of: str = "का") -> str:
 
 def _added(text: str) -> str:
     """ "the Dosa, the Idli and 2 x Lassi"."""
+
+    def one(item: str) -> str:  # "2 x Dosa from Dosa Co 25"
+        item = item.removeprefix("the ")
+        whole = re.fullmatch(r"(\d+ x )?(.+) from (.+)", item)
+        return f"{whole[3]} का {whole[1] or ''}{whole[2]}" if whole else item
+
     return " और ".join(
-        [", ".join(re.split(r", (?=the |\d+ x )", part)) for part in _items_and(text)]
-    ).replace("the ", "")
+        ", ".join(map(one, re.split(r", (?=the |\d+ x )", part))) for part in _items_and(text)
+    )
 
 
 def _items_and(text: str) -> list[str]:
@@ -292,6 +300,7 @@ _HEADINGS = _rules(
         rf"you can have(?: these {_KIND}dishes)?{_SORTED}:",
         _list(lambda m: f"आपके लिए ये {_kind(m['kind'])}डिश हैं"),
     ),
+    (rf"here's the menu{_SORTED}:", _list("ये रहा मेन्यू")),
     (
         rf"here's what I found for {_KIND}(?P<names>.+?){_SORTED}:",
         _list(lambda m: f"{_kind(m['kind'])}{_and(m['names'])} के लिए ये मिला"),
@@ -373,7 +382,10 @@ _SENTENCES = _rules(
             f"लगभग {m[4]} मिनट।"
         ),
     ),
-    (r"Ask me to track or cancel it any time\.", "इसे ट्रैक या रद्द करने के लिए कभी भी कहिए।"),
+    (
+        r"Ask me to track it, or to cancel it before they start cooking\.",
+        "इसे ट्रैक करने के लिए कहिए, या खाना बनने से पहले रद्द करने के लिए।",
+    ),
     (r"That's longer than the (\d+) minutes you asked for\.", r"यह आपके बताए \1 मिनट से ज़्यादा है।"),
     (
         r"Your cart or the preview changed, so here it is again\.",
@@ -418,10 +430,22 @@ _SENTENCES = _rules(
         r"From now on I'll leave out every dish with (.+)\.",
         lambda m: f"अब से {_and(m[1])} वाली कोई भी डिश नहीं दिखाई जाएगी।",
     ),
+    (
+        r"The cheapest of those is (?:the )?(.+) from (.+), for Rs (\d+)\.",
+        lambda m: f"इनमें सबसे सस्ता {m[2]} का {m[1]} है, Rs {m[3]} में।",
+    ),
+    (
+        r"The fastest of those is (?:the )?(.+) from (.+), in about (\d+) minutes\.",
+        lambda m: f"इनमें सबसे जल्दी {m[2]} का {m[1]} आएगा, लगभग {m[3]} मिनट में।",
+    ),
     (r"I've added that to your profile\.", "यह आपकी प्रोफ़ाइल में जोड़ दिया है।"),
     (
         r"Your profile says (\S+), so I keep to that\.",
         lambda m: f"आपकी प्रोफ़ाइल में {_DIETS[m[1].lower().strip(',')]} लिखा है, इसलिए वही चलेगा।",
+    ),
+    (
+        r"If you eat eggs, choose Eggetarian in your profile\.",
+        "अगर आप अंडा खाते हैं, तो अपनी प्रोफ़ाइल में Eggetarian चुनिए।",
     ),
     (r"You can change it there\.", "आप इसे वहाँ बदल सकते हैं।"),
     (
@@ -433,6 +457,31 @@ _SENTENCES = _rules(
     ),
     # The cart
     (r"I've added (.+)\.", lambda m: f"{_added(m[1])} कार्ट में डाल दिया है।"),
+    (r"I've removed (.+)\.", lambda m: f"{_added(m[1])} कार्ट से हटा दिया है।"),
+    (r"It's (\d+ x .+) now\.", lambda m: f"अब {_added(m[1])} है।"),
+    (
+        r"There's no (.+) in your cart, only (.+)\.",
+        lambda m: f"आपके कार्ट में {m[1]} नहीं है, सिर्फ़ {_added(m[2])} है।",
+    ),
+    (r"What would you like to change\?", "क्या बदलना है?"),
+    (r"Shall I take everything out of your cart\?", "क्या कार्ट से सब कुछ हटा दूँ?"),
+    (
+        r"Shall I cancel order #(\d+), Rs (\d+)\?",
+        r"क्या ऑर्डर #\1, Rs \2, रद्द कर दूँ?",
+    ),
+    (r"The label of the (.+) lists no allergens\.", r"\1 के लेबल पर कोई एलर्जी वाली चीज़ नहीं लिखी है।"),
+    (
+        r"The label of the (.+?) lists (.+?)(?:, but not (.+))?\.",
+        lambda m: f"{m[1]} के लेबल पर {_and(m[2])} लिखा है{f', पर {_and(m[3])} नहीं' if m[3] else ''}।",
+    ),
+    (
+        r'There is more on the menu: say "show more", or name a dish, a restaurant or a '
+        r"cuisine: (.+)\.",
+        lambda m: (
+            'मेन्यू में और भी है: "और दिखाओ" कहिए, या कोई डिश, रेस्टोरेंट या खाने का प्रकार बताइए: '
+            f"{', '.join(map(_cuisine, m[1].split(', ')))}।"
+        ),
+    ),
     (r"Updated\.", "बदल दिया है।"),
     (r"Done\.", "हो गया।"),
     (r"That's already in your cart\.", "यह पहले से आपके कार्ट में है।"),

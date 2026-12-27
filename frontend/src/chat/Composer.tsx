@@ -57,7 +57,7 @@ export default function Composer({ box, busy, empty, speaking, talk, onHush, onS
     voice.start(language)
   }
 
-  const ask = empty ? 'Dish, mood or budget' : 'Ask for something else'
+  const ask = empty ? 'Dish, mood or budget' : 'Anything else?'
   const reading = wide ? 'Genie is reading aloud' : 'Reading…'
   if (talk.step !== 'off') {
     return (
