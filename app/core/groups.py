@@ -117,7 +117,7 @@ async def end(session: AsyncSession, user_id: int, *, placed: bool = False) -> N
 
 async def _group_view(session: AsyncSession, group: Group, cart_id: int) -> GroupView:
     friends = await session.execute(
-        select(GroupGuest.id, GroupGuest.name)
+        select(GroupGuest.id, GroupGuest.name, GroupGuest.done)
         .where(GroupGuest.group_id == group.id)
         .order_by(GroupGuest.id)
     )
@@ -140,7 +140,10 @@ async def _group_view(session: AsyncSession, group: Group, cart_id: int) -> Grou
         link_made_at=group.link_made_at,
         expires_at=group.expires_at,
         room_for=MOST_GUESTS,
-        friends=[JoinedFriend(name=name, items=items.get(id_, [])) for id_, name in friends],
+        friends=[
+            JoinedFriend(name=name, done=done, items=items.get(id_, []))
+            for id_, name, done in friends
+        ],
     )
 
 
@@ -186,7 +189,7 @@ async def join(sessions: Sessions, link: str, name: str) -> tuple[str, GuestView
         taken = {each.casefold() for each in (*names, _host_name(host), "you")}
         if name.casefold() in taken:
             raise AppError("NAME_TAKEN", f"That name is taken here. Add a letter, like {name} K.")
-        guest = GroupGuest(group_id=group.id, name=name, secret_hash=hash_token(secret))
+        guest = GroupGuest(group_id=group.id, name=name, secret_hash=hash_token(secret), done=False)
         session.add(guest)
         await session.flush()
         return secret, await _guest_view(session, guest, group, host)
@@ -258,6 +261,7 @@ async def _guest_view(
         host=_host_name(host),
         city=host.city,
         name=guest.name,
+        done=guest.done,
         expires_at=group.expires_at,
         items=lines,
     )
@@ -296,6 +300,7 @@ async def set_mine(
         if more > 0 and dish_id not in mine and len(mine) >= MOST_DISHES:
             raise AppError("GROUP_LIMIT", f"You can add {MOST_DISHES} different dishes at most.")
         if more:
+            guest.done = False  # they went on choosing
             there_are = await session.scalar(
                 select(func.coalesce(func.sum(CartItem.quantity), 0)).where(
                     CartItem.cart_id == cart.id, CartItem.dish_id == dish_id
@@ -310,6 +315,18 @@ async def set_mine(
             await _change(session, host, cart, change, enforce_hours)
             if more > 0:
                 await shares.write(session, cart.id, guest_id, dish_id, quantity)
+        return await _guest_view(session, guest, group, host)
+
+
+async def say_done(sessions: Sessions, guest_id: int, done: bool) -> GuestView:
+    """Tell the host that this guest has chosen, or not yet after all. The cart stays as it is, and
+    so does a bill that the host is looking at."""
+    async with sessions() as session, session.begin():
+        _, _, host = await _group_of_guest(session, guest_id)
+        await lock_cart(session, host.id)
+        guest, group, host = await _group_of_guest(session, guest_id)
+        guest.done = done
+        await session.flush()
         return await _guest_view(session, guest, group, host)
 
 

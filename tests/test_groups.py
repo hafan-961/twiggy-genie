@@ -545,3 +545,40 @@ async def test_old_groups_are_forgotten(new_host, sessions):
         user_id = await host_id(host)
         cart = select(CartItem.quantity).join(Cart).where(Cart.user_id == user_id)
         assert (await session.scalars(cart)).all() == [1]
+
+
+async def test_a_friend_says_that_they_are_done(new_host):
+    host = await new_host()
+    ravi = await host.invite("Ravi")
+    await ravi.set(DOSA, 1)
+
+    async def done() -> bool:
+        [friend] = (await host.ask("GET", "/api/group")).json()["friends"]
+        return friend["done"]
+
+    async def say(value) -> httpx.Response:
+        return await host.http.put("/api/join/done", json={"done": value}, headers=ravi.headers)
+
+    assert not await done()
+    bill = (await host.ask("POST", "/api/orders/preview", {})).json()
+    assert (await say(True)).json()["done"] and await done()
+    assert await host.cart("/api/cart") == {DOSA: 1}
+    assert not (await say(False)).json()["done"] and not await done()
+    await say(True)
+    # It isn't a change of the cart, so the bill still holds.
+    flags = dict.fromkeys(bill["requires"], True)
+    order = {"confirmation_id": bill["confirmation_id"], **flags}
+    placed = await host.ask("POST", "/api/orders", order)
+    assert placed.status_code == 201, placed.text
+    said_no(await say(False), "GROUP_PLACED")
+
+
+async def test_choosing_more_means_not_done_yet(new_host):
+    host = await new_host()
+    ravi, meera = await host.invite("Ravi"), await host.invite("Meera")
+    await ravi.set(DOSA, 1)
+    await host.http.put("/api/join/done", json={"done": True}, headers=ravi.headers)
+    await meera.set(DOSA, 1)  # someone else's change says nothing about Ravi
+    friends = (await host.ask("GET", "/api/group")).json()["friends"]
+    assert {each["name"]: each["done"] for each in friends} == {"Ravi": True, "Meera": False}
+    assert not (await ravi.set(DOSA, 2)).json()["done"]

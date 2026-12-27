@@ -10,6 +10,8 @@ Last updated: 2026-12-27.
   out only their own dishes. Rules in [groups.py](../app/core/groups.py), pages in `frontend/src/group/`. Their changes go
   through `apply_change` in cart.py, so every rule and the limit hold, and a waiting confirmation id stops working. They never
   see the address, budget, distance or delivery time, and their names never reach Genie or MCP. Migration `f4a7d1c96b30`.
+- **"I'm done" for friends:** a button under their total. They then see their dishes and total, and can still change them,
+  which makes them "still choosing" again. The host sees who is done, and can order without waiting. Migration `a91c4e60d7b2`.
 - **Suggestions:** rules in [moment.py](../app/core/moment.py), weather in [weather.py](../app/weather.py) (Open-Meteo, asked for
   all six cities at once, never waited for), messages in [occasions.py](../app/agent/occasions.py). Accounts of
   `POST /api/eval/token` have no moment unless a case sets one, so evals and hidden tests don't depend on the hour.
@@ -389,6 +391,7 @@ All work is on GitHub in `main` (pull request 3), with `[skip render]`. The live
   the login page on (`bd905ed`) is not merged yet. Render may deploy each push to `main` by itself, so
   until the final deploy the message of the last commit pushed there needs `[skip render]`. To deploy:
   "Manual Deploy" in the Render dashboard.
+  On 2026-12-27 the user asked for everything to go live, so that merge has no `[skip render]`.
 - Before deploying, check in the Render dashboard: `GEMINI_API_KEY` and `GROQ_API_KEY` are set, and
   the build and start commands match [render.yaml](../render.yaml) (the `npm` step, and
   `--timeout-graceful-shutdown`).
@@ -400,8 +403,8 @@ All work is on GitHub in `main` (pull request 3), with `[skip render]`. The live
   in `CREDITS.md` there and linked from the profile). They replace the emoji.
 - "Show restaurants" lists places with rating, cuisine and time; tapping one or typing its number
   shows its menu. No model call.
-- The cart and the confirmation show item total, delivery fee, taxes, discount and "to pay". The
-  three middle lines are ₹0: the user chose not to invent charges or a minimum order.
+- The cart and the confirmation show item total, delivery fee ("Free") and "to pay": the user chose
+  not to invent charges or a minimum order. The ₹0 lines for taxes and discount were taken out on 2026-12-27.
 - New suggested prompts, including "Track my order" once there is an order.
 - Dish cards show cuisine, veg or non-veg, Jain, spice, allergens, price, prep, delivery, rating, city
   and distance. `DishOut` gained `cuisine`, `city` and `distance_km`, so MCP results have them too.

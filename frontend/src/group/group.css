@@ -79,6 +79,12 @@
       & span {
         @apply text-[15px] leading-5 text-smoke;
       }
+      & small {
+        @apply ml-2 text-[14px] font-[560] text-smoke;
+      }
+      & .done {
+        @apply text-beet;
+      }
     }
     & .stop {
       @apply -ml-2.5 justify-self-start;
@@ -143,6 +149,10 @@
     }
     & .field {
       border-color: var(--color-haldi-edge);
+    }
+    & .chosen li {
+      @apply flex justify-between gap-4 py-2;
+      border-top: 1px solid var(--color-haldi-edge);
     }
     & a.btn {
       @apply justify-self-start;

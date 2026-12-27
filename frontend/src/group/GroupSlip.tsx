@@ -11,6 +11,9 @@ import type { GroupControl } from './useGroup.ts'
 function withWhom(group: GroupControl) {
   const names = group.view?.friends.map(({ name }) => name) ?? []
   if (!names.length) return 'Nobody has joined yet'
+  if (group.view?.friends.every(({ done }) => done)) {
+    return names.length > 1 ? 'Your friends are done' : `${names[0]} is done`
+  }
   const others = names.length > 2 ? `${names.length - 1} more` : names[1]
   return `With ${names[0]}${others ? ` and ${others}` : ''}`
 }
@@ -96,9 +99,12 @@ function Inside({ group, onClose }: Omit<Props, 'open'>) {
           <h3 id="friends">Friends</h3>
           {view.friends.length === 0 && <p>Nobody has joined yet.</p>}
           <ul>
-            {view.friends.map(({ name, items }) => (
+            {view.friends.map(({ name, done, items }) => (
               <li key={name}>
-                <b>{name}</b>
+                <b>
+                  {name}
+                  <small className={done ? 'done' : ''}>{done ? 'Done' : 'Still choosing'}</small>
+                </b>
                 <span>
                   {items.map((item) => `${item.quantity} × ${item.name}`).join(', ') ||
                     'Nothing added yet'}

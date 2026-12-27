@@ -6,7 +6,7 @@ export type GroupView = {
   link_made_at: string
   expires_at: string
   room_for: number
-  friends: { name: string; items: { dish_id: string; name: string; quantity: number }[] }[]
+  friends: { name: string; done: boolean; items: { dish_id: string; name: string; quantity: number }[] }[]
 }
 
 export type Invitation = { host: string; city: string }
@@ -28,6 +28,7 @@ export type GuestView = {
   host: string
   city: string
   name: string
+  done: boolean // they said that they have chosen
   expires_at: string
   items: GroupLine[]
 }

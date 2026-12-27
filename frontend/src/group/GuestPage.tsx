@@ -9,7 +9,7 @@ import { useWide } from '../useWide.ts'
 import { count, rupees } from '../words.ts'
 import GroupMenu from './GroupMenu.tsx'
 import SharedCart from './SharedCart.tsx'
-import { Over } from './Slip.tsx'
+import { Done, Over } from './Slip.tsx'
 import type { GroupLine } from './types.ts'
 import { useGuest } from './useGuest.ts'
 import { asWho } from './who.ts'
@@ -23,6 +23,7 @@ export default function GuestPage({ secret }: { secret: string }) {
   const [popup, setPopup] = useState<Problem | null>(null)
   const [adding, setAdding] = useState('')
   const [open, setOpen] = useState(false) // the cart, on a phone
+  const [finishing, setFinishing] = useState(false)
   const sheet = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (open) sheet.current?.querySelector('h2')?.focus()
@@ -60,6 +61,16 @@ export default function GuestPage({ secret }: { secret: string }) {
       setPopup(problemOf(error))
     }
   }
+  async function sayDone(done: boolean) {
+    setFinishing(true)
+    try {
+      await guest.sayDone(done)
+      setOpen(false)
+    } catch (error) {
+      setPopup(problemOf(error))
+    }
+    setFinishing(false)
+  }
   const mine = view.items.filter((line) => line.mine > 0)
   const shop: Shop = {
     items: mine.map(asCartItem),
@@ -74,7 +85,32 @@ export default function GuestPage({ secret }: { secret: string }) {
   }
   const many = mine.reduce((sum, line) => sum + line.mine, 0)
   const total = mine.reduce((sum, line) => sum + line.mine * line.price, 0)
-  const cart = <SharedCart view={view} total={total} onQuantity={(id, quantity) => void set(id, quantity)} />
+  const trouble = (
+    <Dialog open={popup !== null} onClose={() => setPopup(null)} label={popup?.title ?? ''} className="limit">
+      {popup && (
+        <Notice {...popup}>
+          <Button onClick={() => setPopup(null)}>Close</Button>
+        </Notice>
+      )}
+    </Dialog>
+  )
+  if (view.done) {
+    return (
+      <>
+        <Done view={view} total={total} busy={finishing} onChange={() => void sayDone(false)} />
+        {trouble}
+      </>
+    )
+  }
+  const cart = (
+    <SharedCart
+      view={view}
+      total={total}
+      onQuantity={(id, quantity) => void set(id, quantity)}
+      onDone={() => void sayDone(true)}
+      finishing={finishing}
+    />
+  )
 
   return (
     <div className="app guest with">
@@ -115,13 +151,7 @@ export default function GuestPage({ secret }: { secret: string }) {
           </Dialog>
         </section>
       )}
-      <Dialog open={popup !== null} onClose={() => setPopup(null)} label={popup?.title ?? ''} className="limit">
-        {popup && (
-          <Notice {...popup}>
-            <Button onClick={() => setPopup(null)}>Close</Button>
-          </Notice>
-        )}
-      </Dialog>
+      {trouble}
     </div>
   )
 }

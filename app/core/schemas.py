@@ -224,6 +224,7 @@ class FriendItem(BaseModel):
 
 class JoinedFriend(BaseModel):
     name: str
+    done: bool  # they said that they have chosen
     items: list[FriendItem]
 
 
@@ -282,5 +283,6 @@ class GuestView(BaseModel):
     host: str
     city: str
     name: str  # their own
+    done: bool
     expires_at: datetime
     items: list[GroupLine]

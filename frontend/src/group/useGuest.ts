@@ -20,6 +20,8 @@ export type GuestControl = {
   reload: () => void
   /** How many of a dish they want, 0 for none. Throws an ApiError if the server refuses. */
   set: (dishId: string, quantity: number) => Promise<void>
+  /** Tells the host that they have chosen, or not yet after all. */
+  sayDone: (done: boolean) => Promise<void>
 }
 
 export function useGuest(secret: string): GuestControl {
@@ -92,7 +94,8 @@ export function useGuest(secret: string): GuestControl {
       throw error
     }
   }
+  const sayDone = (done: boolean) => ask(() => call<GuestView>('/join/done', 'PUT', { done }))
   // One failed look is no reason to take away what is there.
   const problem = (!view && noCart) || (!dishes && noDishes) || null
-  return { view, dishes, problem, over, reload, set }
+  return { view, dishes, problem, over, reload, set, sayDone }
 }

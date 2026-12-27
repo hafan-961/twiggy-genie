@@ -46,6 +46,10 @@ class MineIn(BaseModel):
     quantity: int = Field(ge=0, le=groups.MOST_PIECES)
 
 
+class DoneIn(BaseModel):
+    done: bool
+
+
 # --- the host ---
 
 
@@ -119,3 +123,9 @@ async def change_my_dishes(
     return await groups.set_mine(
         sessions, guest_id, **body.model_dump(), enforce_hours=settings.enforce_hours
     )
+
+
+@router.put("/join/done", dependencies=[VISITS])
+async def say_done(request: Request, body: DoneIn, guest_id: GuestId, sessions: Db) -> GuestView:
+    CHANGES.count(request, f"guest {guest_id}")
+    return await groups.say_done(sessions, guest_id, body.done)

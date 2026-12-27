@@ -1,6 +1,6 @@
 // The host's cart as a friend sees it: who added what. Only their own can be changed.
 import Picture from '../Picture.tsx'
-import { Quantity } from '../parts.tsx'
+import { Button, Quantity } from '../parts.tsx'
 import { dishName, rupees } from '../words.ts'
 import type { GuestView } from './types.ts'
 import { asWho } from './who.ts'
@@ -9,9 +9,12 @@ type Props = {
   view: GuestView
   total: number // of their own dishes
   onQuantity: (dishId: string, quantity: number) => void
+  /** They have chosen. */
+  onDone: () => void
+  finishing: boolean
 }
 
-export default function SharedCart({ view, total, onQuantity }: Props) {
+export default function SharedCart({ view, total, onQuantity, onDone, finishing }: Props) {
   const { host, items } = view
   return (
     <section className="bill">
@@ -49,6 +52,9 @@ export default function SharedCart({ view, total, onQuantity }: Props) {
           <p className="total">
             Your dishes <b>{rupees(total)}</b>
           </p>
+          <Button kind="main" busy={finishing && 'One moment…'} onClick={onDone}>
+            I'm done
+          </Button>
         </div>
       )}
     </section>

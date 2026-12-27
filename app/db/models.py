@@ -196,6 +196,7 @@ class GroupGuest(Base):
     group_id: Mapped[int] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), index=True)
     name: Mapped[str]  # typed by a stranger: never for a model
     secret_hash: Mapped[str] = mapped_column(unique=True)
+    done: Mapped[bool] = mapped_column(server_default=sql("false"))  # they have chosen
 
 
 class GroupShare(Base):
