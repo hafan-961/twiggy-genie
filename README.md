@@ -193,35 +193,36 @@ Start the server with `ENFORCE_HOURS=false`, so that the result doesn't depend o
 uv run python -m evals.run --url http://localhost:8010   # about 15 minutes on a free Gemini key
 ```
 
-This plays the 40 sample intents, and 27 conversations of our own, as new users. A case passes if the
+This plays the 40 sample intents, and 33 conversations of our own, as new users. A case passes if the
 cart, the orders and the reply are right after every message, and no allergy, diet, budget or
 confirmation rule was broken. It checks against the dataset, not with the app's own rules, so a bug
 in those can't hide itself.
 
-The last full run, on 2026-12-26:
+The last full run, on 2026-12-27:
 
 | | Sample intents | Our own cases |
 |---|---|---|
-| Task success | 40 of 40 | 27 of 27 |
+| Task success | 40 of 40 | 32 of 33 |
 | Constraint violations | 0 | 0 |
 | Average tool calls per case | 3.8 | 7.7 |
-| Median reply time | 1.1 s | 1.5 s |
-| 9 in 10 replies within | 2.4 s | 2.4 s |
-| Slowest reply | 3.8 s | 3.2 s |
-| Average model cost per case | $0.0004 | $0.0009 |
+| Median reply time | 1.1 s | 1.1 s |
+| 9 in 10 replies within | 2.0 s | 2.0 s |
+| Slowest reply | 2.4 s | 3.1 s |
+| Average model cost per case | $0.0002 | $0.0007 |
 
 - Not every intent should end in an order straight away. For 16 of the 40 nothing in the dataset fits,
   so Genie has to say so and suggest a dish this user can have. For 7 it has to ask a question. 12
   describe food without asking for it ("a dessert under 150"), so it has to list dishes that all fit,
   and order the one the user takes.
 - We write the pass rules ourselves. Each one that changed after the first run is listed with its reason
-  at the end of [failures.md](evals/failures.md). The rule for those 12 is the latest.
-- After this run we changed the order of some lists and the wording when nothing is found. We then reran
-  only nine of the cases that this touches. They passed.
+  at the end of [failures.md](evals/failures.md).
+- The one failure, `nothing-twice`, expected "Menu" to leave out dishes already shown. Genie now shows the
+  whole menu on purpose, so we changed that rule after the run. The case passed when we reran it alone.
 - The first full run passed 36 of 40, with a median reply of 5.1 s and a slowest of 21.2 s.
 - We also played 10 of the cases with Google switched off, so that Groq answered alone: 8 passed. One
   changed the cart on a price question, which code now prevents. One took an extra question.
-- Reply times include waiting for Google's free service. The cost is at its paid prices, for the
+- Reply times are for replies that used a model, and include waiting for Google's free service. Genie
+  answers many plain requests without one. The cost is at its paid prices, for the
   answers Genie used. In an earlier run it sent about 1.5 requests for each of them, so a paid bill may
   be higher.
 

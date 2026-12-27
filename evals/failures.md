@@ -468,3 +468,6 @@ The rules were written before the first full run. These changed later:
   amount. Over Rs 2,000 it still needs two after the preview.
 - **Every case** now also fails if an English message gets a Hindi or Hinglish answer (18 above). The
   last full run was before this rule, but none of its replies breaks it.
+- **Our own case `nothing-twice`:** "Menu" had to leave out the dishes already shown. Since 29 above it always shows the
+  whole menu, so the case now expects a list of dishes that fit. The last full run (2026-12-27) was before this change and
+  counts the case as failed; it passed when we ran it again on its own.

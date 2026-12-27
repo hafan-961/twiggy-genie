@@ -19,6 +19,8 @@ From the user's own chat and the check of the whole brief below.
 - **Web app:** the cart is looked at every 10 seconds while someone uses the page. A restaurant's page names the other size.
 - **Evals:** a price for gpt-oss-20b, a run waits after a 429 and saves as it goes, and the judge reads the bill's dishes, counts
   and total, and the prices in lists. New cases for the two "every other restaurant is closed" descriptions.
+- **Full run of 2026-12-27:** 40 of 40 sample intents, 32 of 33 of our own, no rule broken. The failure was an outdated
+  rule in `nothing-twice` (see the end of failures.md); corrected, and the case passed alone.
 - **Left as it is:** `place_order` may take both flags in the first call (as approved), unknown MCP inputs are ignored, and an
   allergy said in a chat stays after the cart is emptied. There is no page to change a password or end a token.
 

@@ -380,7 +380,7 @@ OWN_CASES = [
         Step("i need somelunch", lists_dishes),
         Step("recommand me somethign whihc fits me", lists_others),
         Step("abything else", lists_others),
-        Step("Menu", lists_others),
+        Step("Menu", lists_dishes),  # the whole menu, so also what they have seen
         Step("list me all restaurents", lists_restaurants),
         allergens=("soy", "peanut", "egg"),
     ),
