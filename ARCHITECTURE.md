@@ -18,6 +18,10 @@ Claude, Cursor, MCP Inspector ────────────────�
 - **Genie is an ordinary MCP client.** It calls this service's own `/mcp` with the user's token and
   has no other way to reach the data. Whatever protects Claude's users protects Genie's.
 
+- **[moment.py](app/core/moment.py)** maps a time of day and a kind of weather to kinds of dishes. It
+  only changes what comes first. [weather.py](app/weather.py) refreshes in the background, and no
+  request waits for it. Without weather only the time counts.
+
 ## From a message to an order
 
 1. The browser posts a message to `/api/chat`, which streams events back: tool calls, text, dishes
@@ -46,6 +50,7 @@ Claude, Cursor, MCP Inspector ────────────────�
 | `tokens` | Login and MCP tokens | Only a SHA-256 hash is stored, with an expiry |
 | `restaurants`, `dishes` | The dataset, with its own ids | `description` is stored but never returned |
 | `carts`, `cart_items` | One cart per user, from any number of restaurants | `version` goes up on every change. Also keeps allergies and the limit given for this order |
+| `groups`, `group_guests`, `group_shares` | A shared cart's link, the friends who joined, and how many of each dish they added | Only hashes of the link and of each friend's secret. The `cart_items` row is the truth: shares never exceed it and go when it goes |
 | `confirmations` | Ids from `preview_order` | User, cart version, a hash of what was shown, expiry, time used |
 | `orders`, `order_items` | Placed orders, with names and prices at that time | `confirmation_id` is unique |
 | `conversations` | Which user owns a chat | LangGraph keeps the chat's state in its own tables |
@@ -64,6 +69,7 @@ id gets the same answer as one that doesn't exist.
 | No order without a preview | `place_order` in [orders.py](app/core/orders.py) needs an unused, unexpired id that matches the user, the cart version and the hash |
 | No double order | A row lock on the cart, and the unique `confirmation_id` |
 | A second yes over ₹2,000 or over budget | `place_order` refuses without the matching flag |
+| A friend with a group link can't order or see private data | Their secret isn't a user token and only works on `/api/join/*`. [groups.py](app/core/groups.py) can't preview or place, and returns its own shapes without address, budget or distance |
 | Hidden instructions in restaurant data do nothing | No tool or route returns a description, and Genie's model can't call `preview_order`, `place_order` or `cancel_order` |
 
 ## Decisions and trade-offs

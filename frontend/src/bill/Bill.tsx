@@ -30,12 +30,16 @@ export type BillProps = {
   onEdit: (field: ProfileField) => void
   /** Closes the bill next to the page. The sheet on a phone has its own cross. */
   onHide?: () => void
+  /** A slip above the cart. */
+  above?: ReactNode
+  /** Friends who added this dish, in a group order: "Ravi 2". Or empty. */
+  addedBy: (dishId: string) => string
   /** What lies on the table below the cart. */
   below?: ReactNode
 }
 
 export default function Bill(props: BillProps) {
-  const { cart, waiting, following, onHide, below } = props
+  const { cart, waiting, following, onHide, above, below } = props
   const { id, order } = following
   const filled = Boolean(cart?.items.length)
 
@@ -87,6 +91,7 @@ export default function Bill(props: BillProps) {
           <b>{tracking ? 'Back' : 'Track'}</b>
         </button>
       )}
+      {!bill && above}
       {bill ?? <CartPad {...props} />}
       {!bill && below}
     </div>

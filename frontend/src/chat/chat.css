@@ -47,6 +47,9 @@
       & .nothing {
         margin-top: clamp(24px, 5vh, 56px);
       }
+      & .for-now + .picks {
+        margin-top: clamp(24px, 4vh, 40px);
+      }
       & .nothing {
         @apply text-center text-[17px] text-balance;
       }

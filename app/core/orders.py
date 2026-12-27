@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import rules, simulator
+from app.core import groups, rules, simulator
 from app.core.cart import (
     Row,
     cart_eta,
@@ -178,6 +178,7 @@ async def place_order(
             for item, dish, _ in rows
         )
         await empty_cart(session, cart)
+        await groups.end(session, user_id, placed=True)
         await session.flush()
         return await _order_view(session, order, step_seconds)
 

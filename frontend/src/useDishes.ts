@@ -10,6 +10,9 @@ export type DishesControl = {
   why: string | null // if there are none: "No restaurant in Pune is open right now. ..."
   problem: Problem | null
   reload: () => void
+  /** What to send along to leave out the same dishes, and what else decides about them. */
+  query: string
+  rules: string
 }
 
 /** `rules`: what decides which dishes suit them. Another one gets a new list. */
@@ -59,5 +62,5 @@ export function useDishes(avoid: string[], rules: string): DishesControl {
     }
   }, [none, query, rules])
 
-  return { dishes: open, why, problem, reload }
+  return { dishes: open, why, problem, reload, query, rules }
 }

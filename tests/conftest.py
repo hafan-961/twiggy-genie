@@ -13,6 +13,8 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
 
+os.environ["WEATHER"] = "false"  # no test may depend on it, or on the network
+
 from app.config import Settings
 from app.core import auth
 from app.db.models import Cart

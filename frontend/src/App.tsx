@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError, problemOf, whenSignedOut } from './api.ts'
 import { Diet } from './food/placePhotos.ts'
+import JoinPage from './group/JoinPage.tsx'
 import Ordering from './Ordering.tsx'
 import { Button, Logo, Notice } from './parts.tsx'
 import Start from './start/Start.tsx'
 import type { Problem, Profile } from './types.ts'
+import { useRoute } from './useRoute.ts'
 
 export default function App() {
   // undefined: still checking. null: signed out.
@@ -20,7 +22,12 @@ export default function App() {
         else setProblem(problemOf(error))
       })
   }
-  useEffect(check, [])
+  // A friend's link works with or without an account, and never touches one's own cart.
+  const [page, link] = useRoute()
+  const joining = page === 'join'
+  useEffect(() => {
+    if (!joining) check()
+  }, [joining])
 
   const signedIn = Boolean(profile)
   useEffect(() => {
@@ -39,6 +46,8 @@ export default function App() {
     setNote('')
     setProfile(null)
   }
+
+  if (joining) return <JoinPage key={link} link={link ?? ''} />
 
   if (problem) {
     return (

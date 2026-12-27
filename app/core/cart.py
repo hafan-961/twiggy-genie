@@ -10,7 +10,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import contact, geo, rules
+from app.core import contact, geo, rules, shares
 from app.core.catalog import diner_for
 from app.core.errors import AppError
 from app.core.schemas import MAX_RUPEES, CartChange, CartLine, CartView, Limits
@@ -163,6 +163,8 @@ async def restore_limit(sessions: Sessions, user_id: int) -> None:
         cart.version += 1
         if was_off and user.default_budget is not None:
             await _fit(session, await cart_rows(session, cart.id), user.default_budget)
+            await session.flush()
+            await shares.trim(session, cart.id)
 
 
 async def _fit(session: AsyncSession, rows: list[Row], limit: int) -> None:
@@ -221,62 +223,80 @@ async def change_cart(
     async with sessions() as session, session.begin():
         user = await session.get_one(User, user_id)
         cart = await lock_cart(session, user_id)
-        items = {
-            item.dish_id: item
-            for item in await session.scalars(select(CartItem).where(CartItem.cart_id == cart.id))
-        }
-        dish_id = change.dish_id.strip().upper()
-        quantity = change.quantity
-        before = cart_total(await cart_rows(session, cart.id))
-
-        if change.replace_dish_id:
-            old = items.pop(change.replace_dish_id.strip().upper(), None)
-            if old is None:
-                raise AppError("NOT_FOUND", "The dish to replace isn't in your cart.")
-            quantity = old.quantity if quantity is None else quantity
-            await session.delete(old)
-            await session.flush()
-
-        current = items.get(dish_id)
-        if change.mode == "add":
-            added = 1 if quantity is None else quantity
-            if added == 0:
-                raise AppError("INVALID_INPUT", "Use mode=set with quantity=0 to remove a dish.")
-            quantity = added + (current.quantity if current else 0)
-
-        if quantity == 0:
-            if current is None and not change.replace_dish_id:
-                raise AppError("NOT_FOUND", "That dish isn't in your cart.")
-            if current is not None:
-                await session.delete(items.pop(dish_id))
-        else:
-            if quantity > MAX_QUANTITY:
-                raise AppError("INVALID_INPUT", f"At most {MAX_QUANTITY} of one dish.")
-            dish = await session.get(Dish, dish_id)
-            if dish is None:
-                raise AppError("NOT_FOUND", "No dish with that id. Use get_menu to find one.")
-            restaurant = await session.get_one(Restaurant, dish.restaurant_id)
-            diner = diner_for(user, cart.extra_allergens)
-            if error := rules.block_reason(diner, restaurant, dish, enforce_hours=enforce_hours):
-                raise error
-
-            had = current.quantity if current else 0
-            if current is None:
-                current = CartItem(
-                    cart_id=cart.id, dish_id=dish_id, quantity=quantity, past_limit=0
-                )
-                items[dish_id] = current
-                session.add(current)
-            current.quantity = quantity
-            if quantity < had or cart.max_total == MAX_RUPEES:
-                current.past_limit = max(0, current.past_limit + quantity - had)
-
-        if not items and cart.max_total == MAX_RUPEES:
-            cart.max_total = None  # "no limit" was for the order that has just been emptied
-        if hold_to_limit:
-            await session.flush()
-            total = cart_total(await cart_rows(session, cart.id))
-            rules.check_order_limit(before, total, cart.max_total, user.default_budget)
-        cart.version += 1
-        await session.flush()
+        await apply_change(
+            session, user, cart, change, enforce_hours=enforce_hours, hold_to_limit=hold_to_limit
+        )
         return _build_view(user, cart, await cart_rows(session, cart.id), enforce_hours)
+
+
+async def apply_change(
+    session: AsyncSession,
+    user: User,
+    cart: Cart,
+    change: CartChange,
+    *,
+    enforce_hours: bool,
+    hold_to_limit: bool,
+    less_is_fine: bool = False,
+) -> None:
+    """The change itself, on a cart that the caller has locked. `less_is_fine`: taking some out is
+    allowed even if the dish can't be ordered any more, such as when its restaurant has closed."""
+    items = {
+        item.dish_id: item
+        for item in await session.scalars(select(CartItem).where(CartItem.cart_id == cart.id))
+    }
+    dish_id = change.dish_id.strip().upper()
+    quantity = change.quantity
+    before = cart_total(await cart_rows(session, cart.id))
+
+    if change.replace_dish_id:
+        old = items.pop(change.replace_dish_id.strip().upper(), None)
+        if old is None:
+            raise AppError("NOT_FOUND", "The dish to replace isn't in your cart.")
+        quantity = old.quantity if quantity is None else quantity
+        await session.delete(old)
+        await session.flush()
+
+    current = items.get(dish_id)
+    had = current.quantity if current else 0
+    if change.mode == "add":
+        added = 1 if quantity is None else quantity
+        if added == 0:
+            raise AppError("INVALID_INPUT", "Use mode=set with quantity=0 to remove a dish.")
+        quantity = added + had
+
+    if quantity == 0:
+        if current is None and not change.replace_dish_id:
+            raise AppError("NOT_FOUND", "That dish isn't in your cart.")
+        if current is not None:
+            await session.delete(items.pop(dish_id))
+    else:
+        if quantity > MAX_QUANTITY:
+            raise AppError("INVALID_INPUT", f"At most {MAX_QUANTITY} of one dish.")
+        dish = await session.get(Dish, dish_id)
+        if dish is None:
+            raise AppError("NOT_FOUND", "No dish with that id. Use get_menu to find one.")
+        restaurant = await session.get_one(Restaurant, dish.restaurant_id)
+        diner = diner_for(user, cart.extra_allergens)
+        error = rules.block_reason(diner, restaurant, dish, enforce_hours=enforce_hours)
+        if error and not (less_is_fine and quantity < had):
+            raise error
+
+        if current is None:
+            current = CartItem(cart_id=cart.id, dish_id=dish_id, quantity=quantity, past_limit=0)
+            items[dish_id] = current
+            session.add(current)
+        current.quantity = quantity
+        if quantity < had or cart.max_total == MAX_RUPEES:
+            current.past_limit = max(0, current.past_limit + quantity - had)
+
+    if not items and cart.max_total == MAX_RUPEES:
+        cart.max_total = None  # "no limit" was for the order that has just been emptied
+    if hold_to_limit:
+        await session.flush()
+        total = cart_total(await cart_rows(session, cart.id))
+        rules.check_order_limit(before, total, cart.max_total, user.default_budget)
+    cart.version += 1
+    await session.flush()
+    if quantity < had:
+        await shares.trim(session, cart.id)

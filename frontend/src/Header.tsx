@@ -24,12 +24,14 @@ type Props = {
   chatting: boolean
   onStartOver: () => void
   onProfile: () => void
+  /** Ordering with friends. On a phone an empty cart has no place of its own to start it from. */
+  onGroup: () => void
   onSaved: (profile: Profile) => Promise<void>
   /** Set while the bill next to the page is closed: this opens it. */
   cart: { label: string; onShow: () => void } | null
 }
 
-export default function Header({ page = '', chatting, onStartOver, cart, ...rest }: Props) {
+export default function Header({ page = '', chatting, onStartOver, onGroup, cart, ...rest }: Props) {
   const wide = useWide()
   const back = chatting ? 'Back to chat' : 'Ask Genie'
   return (
@@ -63,6 +65,7 @@ export default function Header({ page = '', chatting, onStartOver, cart, ...rest
             <IconButton label="New chat" icon="pen" onClick={onStartOver} />
           ))
         )}
+        {!wide && <IconButton label="Order with friends" icon="people" onClick={onGroup} />}
         <IconButton label="Your profile" icon="person" onClick={rest.onProfile} />
         {cart && (
           <Button className="show-cart" onClick={cart.onShow}>

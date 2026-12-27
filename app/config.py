@@ -25,6 +25,9 @@ class Settings(BaseSettings):
         default_factory=lambda: os.environ.get("RENDER_EXTERNAL_URL", "http://localhost:8010")
     )
     enforce_hours: bool = True  # false: orders at any hour, to develop or show it at night
+    # The weather in our cities, from Open-Meteo.com, for what comes first. false: only the time of
+    # day counts.
+    weather: bool = True
     token_ttl_days: int = 30
     order_step_seconds: int = Field(60, gt=0)
     # Logging in with Google, Facebook or X. One without both its keys is off, and not shown.

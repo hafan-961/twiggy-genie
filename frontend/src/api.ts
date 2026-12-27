@@ -20,10 +20,10 @@ export function whenSignedOut(run: (() => void) | null) {
   onSignedOut = run
 }
 
-async function send(path: string, method: string, body: unknown) {
+async function send(path: string, method: string, body: unknown, extra: Record<string, string> = {}) {
   const response = await fetch('/api' + path, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...extra },
     body: body ? JSON.stringify(body) : undefined,
   })
   if (response.ok) return response
@@ -38,9 +38,13 @@ async function send(path: string, method: string, body: unknown) {
 
 export async function api<T = null>(
   path: string,
-  { method = 'GET', body }: { method?: string; body?: unknown } = {},
+  {
+    method = 'GET',
+    body,
+    headers,
+  }: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
 ): Promise<T> {
-  const response = await send(path, method, body)
+  const response = await send(path, method, body, headers)
   return response.status === 204 ? (null as T) : response.json()
 }
 

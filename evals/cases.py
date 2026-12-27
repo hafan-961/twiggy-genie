@@ -57,6 +57,9 @@ class Case:
     profile: dict
     steps: tuple[Step, ...]
     max_total: int | None = None
+    # {"time": "morning", "weather": "rainy"}: what counts as now (app/core/moment.py). Without
+    # one, neither the hour nor the weather makes a difference.
+    moment: dict | None = None
 
     def user(self) -> User:
         return User(

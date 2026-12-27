@@ -253,6 +253,8 @@ uv run ruff check .
 | Preference memory (bonus G2) | Done: Genie asks "Your usual from Tadka Cafe 73 (1 x Butter Chicken, Rs 341)?", and puts dishes you order often first. Past orders with "Order again" are in the profile. Also "order my usual", "same as last time", and what you say you like, don't like or can't eat. It counts in later chats, and you can see and delete it in your profile |
 | Hinglish | Done, also in Hindi letters. Genie answers in the language of the message. Allergies, price limits, yes and no are understood in code too, not only by the model |
 | Voice ordering | Done, with the browser's own speech: tap the microphone, speak, and Genie reads its reply aloud. Tested in Chrome with a simulated microphone. Safari and Edge offer the same speech feature but are not tested, and Firefox shows no microphone |
+| Group orders | Done: "Order with friends" at the cart gives a link. Friends need no account: they type a first name and add dishes. The host's diet, allergies and limit count for what friends add, everyone sees who added what, and only the host can review and place the order. The link lasts 6 hours |
+| Suggestions by time of day and weather | Done: the start screen and Genie put dishes first that suit the hour and the weather in your city, and say why ("It's raining in Mumbai"). "Breakfast ideas" and "barish mein kya khau?" work too. It only changes the order: diet, allergies, limits and dislikes always count. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0); `WEATHER=false` switches it off |
 | Deployment | Live at https://twiggy-genie-xp1e.onrender.com (config in [render.yaml](render.yaml)) |
 
 ## AI usage log
@@ -262,7 +264,8 @@ uv run ruff check .
 - Claude Code (Claude Opus 5.6): trying Genie on the real model and fixing what that showed, the
   evals, live order tracking, faster replies, backup models, Hinglish, voice, "my usual", the
   redesign of the web app, the login page, login with Google, Facebook and X, orders from several
-  restaurants, what Genie remembers, and ARCHITECTURE.md.
+  restaurants, what Genie remembers, and ARCHITECTURE.md. Two subagents built group orders and the
+  suggestions by time and weather; a main agent reviewed, merged and tested them.
 - Genie itself runs on Google's `gemini-3.1-flash-lite`. Its backups are OpenAI's `gpt-oss-120b` and
   `gpt-oss-20b`, running on Groq, and Google's `gemini-3.5-flash-lite`, `gemini-3-flash-preview` and
   `gemini-4-helium`.
