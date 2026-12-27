@@ -111,6 +111,8 @@ class Genie:
                     "type": "done",
                     "awaiting_confirmation": bool(state.get("pending")),
                     "yes_or_no": wants_yes_or_no(state),
+                    "diet": state.get("limits", {}).get("diet"),  # asked for in this chat
+                    "avoid": state.get("allergens", []),  # and what to leave out
                     "usage": state.get("usage", {}),
                 }
             )

@@ -4,6 +4,8 @@ Every change locks the cart row, so it can't slip between the checks and the
 insert inside place_order.
 """
 
+from collections.abc import Iterable
+
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -124,7 +126,7 @@ async def remember_limits(
     """Store limits the user stated, in their own transaction.
 
     They must stick even when the change that carried them is refused.
-    Allergies only accumulate; the latest money limit wins.
+    Allergies only accumulate, until allow_again; the latest money limit wins.
     """
     added = {a.strip().lower() for a in exclude_allergens if a.strip()}
     if not added and max_total is None:
@@ -150,12 +152,56 @@ async def forget_earlier_limit(sessions: Sessions, user_id: int) -> None:
 
 
 async def restore_limit(sessions: Sessions, user_id: int) -> None:
-    """Drop what was said about money for this order, so that the budget counts again."""
+    """Drop what was said about money for this order, so that the budget counts again. If it was
+    switched off, what was added past it comes out, the last dish first."""
     async with sessions() as session, session.begin():
+        user = await session.get_one(User, user_id)
         cart = await lock_cart(session, user_id)
-        if cart.max_total is not None:
-            cart.max_total = None
+        if cart.max_total is None:
+            return
+        was_off, cart.max_total = cart.max_total == MAX_RUPEES, None
+        cart.version += 1
+        if was_off and user.default_budget is not None:
+            await _fit(session, await cart_rows(session, cart.id), user.default_budget)
+
+
+async def _fit(session: AsyncSession, rows: list[Row], limit: int) -> None:
+    over = cart_total(rows) - limit
+    # First what was added while the limit was off. The rest only if that isn't enough, as after
+    # a dish was added by an assistant, which may go over it.
+    for only_past_limit in (True, False):
+        for item, dish, _ in reversed(rows):
+            most = item.past_limit if only_past_limit else item.quantity
+            taken = min(most, max(0, -(-over // dish.price)))
+            item.quantity -= taken
+            item.past_limit = max(0, item.past_limit - taken)
+            over -= taken * dish.price
+    for item, _, _ in rows:
+        item.past_limit = 0
+        if item.quantity == 0:
+            await session.delete(item)
+
+
+async def allow_again(sessions: Sessions, user_id: int, names: Iterable[str] | None) -> set[str]:
+    """Stop leaving out what was said in a chat. None: all of it. The profile stays as it is, and
+    what it still rules out is returned."""
+    async with sessions() as session, session.begin():
+        user = await session.get_one(User, user_id)
+        cart = await lock_cart(session, user_id)
+        gone = _avoided(cart.extra_allergens if names is None else names)
+        kept = set()
+        for each in cart.extra_allergens:  # "nuts" without "peanut" is "tree_nut"
+            avoided = _avoided([each])
+            kept |= avoided - gone if avoided & gone else {each}
+        if kept != set(cart.extra_allergens):
+            cart.extra_allergens = sorted(kept)
             cart.version += 1
+        return gone & _avoided(user.allergens)
+
+
+def _avoided(names: Iterable[str]) -> set[str]:
+    found = rules.parse_allergens(names)
+    return {*found.tags, *found.name_terms}
 
 
 async def change_cart(
@@ -214,11 +260,16 @@ async def change_cart(
             if error := rules.block_reason(diner, restaurant, dish, enforce_hours=enforce_hours):
                 raise error
 
+            had = current.quantity if current else 0
             if current is None:
-                items[dish_id] = CartItem(cart_id=cart.id, dish_id=dish_id, quantity=quantity)
-                session.add(items[dish_id])
-            else:
-                current.quantity = quantity
+                current = CartItem(
+                    cart_id=cart.id, dish_id=dish_id, quantity=quantity, past_limit=0
+                )
+                items[dish_id] = current
+                session.add(current)
+            current.quantity = quantity
+            if quantity < had or cart.max_total == MAX_RUPEES:
+                current.past_limit = max(0, current.past_limit + quantity - had)
 
         if not items and cart.max_total == MAX_RUPEES:
             cart.max_total = None  # "no limit" was for the order that has just been emptied

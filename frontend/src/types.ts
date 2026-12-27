@@ -177,6 +177,8 @@ export type ChatEvent =
       type: 'done'
       awaiting_confirmation: boolean
       yes_or_no: boolean
+      diet?: string | null // asked for in this chat, on top of the profile's
+      avoid?: string[] // and the allergies said in it
       usage: Record<string, { calls: number }> // by model
     }
   | { type: 'error'; code: string; message: string; language?: Language }

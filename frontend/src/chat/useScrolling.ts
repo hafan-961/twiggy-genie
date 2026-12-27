@@ -11,7 +11,7 @@ const atEnd = (area: HTMLElement, height = area.clientHeight) =>
 export function useScrolling(
   messages: Message[],
   answering: boolean,
-  hidden: boolean,
+  hidden: boolean, // another page is open, or the start screen
   voiced: Voiced | null, // the answer still grows while it is read aloud
 ) {
   const busy = answering || voiced !== null
@@ -21,7 +21,9 @@ export function useScrolling(
   const ours = useRef(0) // where we scrolled to, to tell that from what you did
   const place = useRef(0) // where it was. The browser forgets that while another page is open
 
+  const away = useRef(hidden)
   useLayoutEffect(() => {
+    away.current = hidden
     if (!hidden) ref.current!.scrollTop = place.current
   }, [hidden])
 
@@ -45,12 +47,12 @@ export function useScrolling(
     const area = ref.current!
     let height = area.clientHeight
     const onScroll = () => {
-      if (!area.clientHeight) return // hidden
+      if (away.current || !area.clientHeight) return
       place.current = area.scrollTop
       if (Math.abs(area.scrollTop - ours.current) > 1) follow.current = atEnd(area)
     }
     const sizes = new ResizeObserver(() => {
-      if (!area.clientHeight) return
+      if (away.current || !area.clientHeight) return
       if (area.clientHeight !== height && atEnd(area, height)) area.scrollTop = area.scrollHeight
       height = area.clientHeight
       if (!running.current) follow.current = atEnd(area)

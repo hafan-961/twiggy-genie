@@ -18,10 +18,11 @@ import {
 } from './choose.ts'
 import Compare from './Compare.tsx'
 import { KindCard } from './DishCard.tsx'
+import More from './More.tsx'
 import OneDish from './OneDish.tsx'
 import Page, { Nothing, NotYet } from './Page.tsx'
 import Pick from './Pick.tsx'
-import { fullRows } from './rows.ts'
+import { fullRows, toFirstNew } from './rows.ts'
 
 type Props = {
   food: DishesControl
@@ -40,7 +41,8 @@ export default function DishesPage({ food, shop, browsing, onBrowse }: Props) {
     onBrowse({ wish: wish.map((old, i) => (i === index ? choice : old)), opened: [] })
   const open = (name: string) => ({
     open: opened.includes(name),
-    onOpen: () => onBrowse({ wish, opened: [...opened, name] }),
+    onOpen: (now: boolean) =>
+      onBrowse({ wish, opened: now ? [...opened, name] : opened.filter((other) => other !== name) }),
   })
   // What decides among the places that make a dish: the time, if that is all they asked for
   const by = wish[2] && !wish[1] ? 'time' : ''
@@ -137,29 +139,32 @@ type GroupProps = {
   by: string
   few: number
   open: boolean
-  onOpen: () => void
+  onOpen: (open: boolean) => void
 }
 
 function Group({ title, kinds, from, by, few, open, onOpen }: GroupProps) {
   const list = useRef<HTMLUListElement>(null)
   const shown = open ? kinds : kinds.slice(0, few)
   const spans = fullRows(shown.length, [4, 3, 2])
-  function more() {
-    onOpen()
-    // The button is gone then. Go on from the first new one.
-    requestAnimationFrame(() =>
-      list.current?.children[few]?.querySelector('a')?.focus({ preventScroll: true }),
-    )
+  function toggle() {
+    onOpen(!open)
+    if (!open) toFirstNew(list, few)
   }
-  const folded = shown.length < kinds.length
+  const folds = kinds.length > few
   return (
     <>
       {title && (
         <div className="over-dishes">
           <h2>{title}</h2>
-          {folded && (
-            <button type="button" className="link" aria-label={`Show all ${kinds.length} ${title} dishes`} onClick={more}>
-              Show all {kinds.length}
+          {folds && (
+            <button
+              type="button"
+              className="link"
+              aria-label={open ? `Show less, ${title}` : `Show all ${kinds.length} ${title} dishes`}
+              aria-expanded={open}
+              onClick={toggle}
+            >
+              {open ? 'Show less' : `Show all ${kinds.length}`}
             </button>
           )}
         </div>
@@ -176,10 +181,8 @@ function Group({ title, kinds, from, by, few, open, onOpen }: GroupProps) {
           />
         ))}
       </ul>
-      {folded && !title && (
-        <div className="more">
-          <Button onClick={more}>Show {kinds.length - few} more</Button>
-        </div>
+      {folds && !title && (
+        <More list={list} few={few} many={kinds.length} open={open} onOpen={onOpen} />
       )}
     </>
   )

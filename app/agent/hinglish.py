@@ -145,6 +145,7 @@ _PAIRS = (
     "जाएगी jayegi|जाओ jao|जाता jaata|जानकारी jaankari|जिनके jinke|जिनी Genie|जैन Jain|"
     "जैसे jaise|जो jo|जोड़ jod|जोड़ना jodna|ट्रैक track|ठीक theek|डाइट diet|डाल daal|"
     "डालिए daaliye|डिलीवरी delivery|डिश dish|डेमो demo|तक tak|तरह tarah|तीखा teekha|"
+    "चैट chat|वीगन vegan|होना hona|ज़रूरी zaroori|"
     "तीखी teekhi|तेज़ tez|तैयार taiyaar|तो toh|था tha|दाम daam|दिखाई dikhayi|"
     "दिखाओ dikhao|दिया diya|दूँ doon|दूसरा doosra|दूसरी doosri|दूसरे doosre|दे de|"
     "देख dekh|देखने dekhne|देखिए dekhiye|देने dene|दोपहर dopahar|नंबर number|नकली nakli|"

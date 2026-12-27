@@ -17,12 +17,22 @@ From the user's own chat and the check of the whole brief below.
   with one name.
 - **Accounts:** two password hashes at a time (64 MB each), and 10 tries a minute for each email as well as each address.
 - **Web app:** the cart is looked at every 10 seconds while someone uses the page. A restaurant's page names the other size.
+- **What they don't want:** "avoid non veg", "no soy" and "don't need vegan food" are read without a model (31 in
+  failures.md). A diet asked for in a chat shows at the top of the page.
+- **Taking it back:** each rule said in a chat has an × at the top of the page and in the profile panel ("Only in this chat").
+  It sends plain words, such as "Dairy is fine again", which [allowing.py](../app/core/allowing.py) reads without a model. The
+  profile is never changed this way. "New chat" clears them too (`DELETE /api/cart/allergens`). MCP can't take one back.
+- **Limit turned back on:** what was added while it was off comes out until the cart fits the budget
+  (`cart_items.past_limit`, migration `e5b20c9f7a18`), and the page says what went.
+- **Logo:** opens the start screen (`#/home`) from everywhere, also in a chat. The chat is kept, behind "Back to chat".
+- **"Show less"** follows every "Show all" and "Show more": dishes, a restaurant's page and the chat
+  ([More.tsx](../frontend/src/food/More.tsx)).
 - **Evals:** a price for gpt-oss-20b, a run waits after a 429 and saves as it goes, and the judge reads the bill's dishes, counts
   and total, and the prices in lists. New cases for the two "every other restaurant is closed" descriptions.
 - **Full run of 2026-12-27:** 40 of 40 sample intents, 32 of 33 of our own, no rule broken. The failure was an outdated
   rule in `nothing-twice` (see the end of failures.md); corrected, and the case passed alone.
 - **Left as it is:** `place_order` may take both flags in the first call (as approved), unknown MCP inputs are ignored, and an
-  allergy said in a chat stays after the cart is emptied. There is no page to change a password or end a token.
+  allergy said in a chat stays after the cart is emptied, until it is taken back or a new chat starts. There is no page to change a password or end a token.
 
 ## Two address lines, a pin code and a phone number (2026-12-27)
 
@@ -417,7 +427,7 @@ The user approved the plan and the mock-up, then asked for it to be built.
 - **Photos:** a new set for all 46 dishes (5.7 MB together), none served in steel. 31 come from Wikimedia
   Commons (light and colour corrected) and 15 from Foodiesfeed (CC0). 12 of those 15 are AI-made, and
   `CREDITS.md` says which.
-- **17 photos replaced (2026-12-27):** supplied by the project owner, cropped to the food. Their source
+- **18 photos replaced (2026-12-27):** supplied by the project owner, cropped to the food. Their source
   and licence are not known (`frontend/public/dishes/CREDITS.md`); the fruit custard one is marked © Gulp 'n Gone.
 - **Fixed on the way:** "New chat" also drops a limit said in the old chat, and "Veg Thali (Coastal)"
   has its photo.

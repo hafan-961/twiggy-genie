@@ -39,7 +39,7 @@ with AI, it says so here too.
 - Paneer Butter Masala: supplied by the project owner; source and licence not known
 - Paneer Tikka Salad: [photo](https://commons.wikimedia.org/wiki/File:Paneer_Tikka_Masala_(2026)_02.jpg) by Gpkp, CC BY-SA 4.0
 - Pani Puri: supplied by the project owner; source and licence not known
-- Pav Bhaji: [photo](https://commons.wikimedia.org/wiki/File:Paav_Bhaji.JPG) by Namitakhaire, CC BY-SA 4.0
+- Pav Bhaji: supplied by the project owner; source and licence not known
 - Peanut Chikki: [photo](https://commons.wikimedia.org/wiki/File:Peanut_Chikki.JPG) by Zeel Patel, CC BY-SA 4.0
 - Prawn Curry: [photo](https://www.foodiesfeed.com/free-food-photo/delicious-shrimp-and-seafood-stew) from Foodiesfeed, CC0
 - Quinoa Salad: [AI-made picture](https://www.foodiesfeed.com/free-food-photo/quinoa-avocado-salad) from Foodiesfeed, CC0

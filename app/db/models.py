@@ -162,6 +162,7 @@ class CartItem(Base):
     dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"), primary_key=True)
     quantity: Mapped[int]
     added: Mapped[int] = mapped_column(Identity())  # the order the dishes are listed in
+    past_limit: Mapped[int] = mapped_column(server_default="0")  # added while the limit was off
 
 
 class Confirmation(Base):

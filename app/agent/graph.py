@@ -93,7 +93,7 @@ from app.agent.wording import (
     wants_restaurant_list,
     without_what,
 )
-from app.core import memory, rules
+from app.core import allowing, memory, rules
 from app.core.allergens import allergen_names
 from app.core.memory import Fact, Memories, Told
 from app.core.schemas import MAX_RUPEES
@@ -123,7 +123,7 @@ class State(TypedDict, total=False):
     # Kept for the whole conversation
     history: list[dict]  # {"role": "user" or "assistant", "text"}
     shown: list[list[str]]  # what this chat has listed: [kind of dish, restaurant id]
-    allergens: list[str]  # stated in chat; only ever grows
+    allergens: list[str]  # stated in chat. Only plain words take one out: see _allow_again
     # max_total, max_eta_minutes, diet. None: taken back. After an order, only the diet stays.
     limits: dict
     agreed_total: int  # over their limit or budget, but they said yes to this much
@@ -346,6 +346,8 @@ async def route(state: State, runtime: Run) -> dict:
         return {**fresh, "pending": pending | {"made_sure": True}, "reply": reply, "next": "finish"}
 
     cart = (await tools.call("view_cart")).data
+    if back := await _allow_again(state, fresh, runtime, message, cart, offered):
+        return back
     if cart["items"] and asks_total(message) and not offer:
         # The bill has it. Shown once more, so that the yes after it is to what they just saw.
         return {**fresh, "cart": cart, "request": {"intent": "checkout"}, "next": "checkout"}
@@ -425,6 +427,7 @@ async def route(state: State, runtime: Run) -> dict:
         return {**now, "cart": cart, **kept, "next": "finish"}
 
     told, tells = memory.read(message), remembering.only_tells(message)
+    settles = remembering.only_rules_out(message)  # "avoid soy": for this chat
     if told.eats_eggs and cart["limits"]["diet"] == "eggetarian":  # so there is nothing new
         told = replace(told, facts=tuple(fact for fact in told.facts if fact.kind != "diet"))
     limits = dict(state.get("limits", {}))
@@ -460,7 +463,7 @@ async def route(state: State, runtime: Run) -> dict:
             request.dishes = []
         if wants_change(message) or asks_for_theirs(message):  # "what else do they have?"
             request.cuisine = request.spice = request.restaurant = None
-    elif tells and not told.avoid:  # an allergy is worth a second look, by the model
+    elif settles or tells and not told.avoid:  # an allergy is worth a second look, by the model
         request = Request(intent="menu", has_food_signal=True)
     else:
         names = {"user": "User", "assistant": "Genie"}
@@ -502,8 +505,20 @@ async def route(state: State, runtime: Run) -> dict:
             _go_on(request, last)
         elif about_shown := shown.is_asked_about(request, message, offer, last):
             request.diet = None  # "is it veg?" doesn't ask for anything
-    if tells:
+    if tells or settles:
         request = _to_go_with(told, last if offer else {}, request.new_allergens)
+    # "Non veg" is no allergy, whatever the model says. It's a diet.
+    diets = [each for each in request.new_allergens if rules.is_a_diet(each)]
+    request.new_allergens = [each for each in request.new_allergens if each not in diets]
+    refused = rules.refuses_nonveg(message)
+    if any(rules.split_nonveg(each.replace("_", " "))[1] for each in diets):
+        refused = refused or not (only_asks or rules.wants_nonveg(message))
+    if refused:
+        request.diet = "veg"
+        if settles:  # "chicken biryani", from before, is over
+            request.dishes = [dish for dish in request.dishes if not _MEAT.search(dish.lower())]
+    elif rules.refuses_vegan(message) and request.diet == "veg":
+        request.diet = None
     request.diet = told.diet or request.diet
 
     mentioned = [] if only_asks else rules.mentioned_allergens(message)
@@ -532,7 +547,7 @@ async def route(state: State, runtime: Run) -> dict:
         fresh["agreed_total"] = 0
     # With a butter chicken in the cart, "what veg dishes do you have?" is about those dishes, and
     # not about the chicken.
-    for_now = request.diet in ("veg", "jain") and not (told.diet or sets_a_diet(message))
+    for_now = request.diet in ("veg", "jain") and not (told.diet or refused or sets_a_diet(message))
     for_now = for_now and any(not _diet_allows(request.diet, item) for item in cart["items"])
     if request.diet == "nonveg" or told.eats_everything:
         limits["diet"] = None  # "non-veg" is a wish, not a rule: they can have a lassi with it
@@ -542,6 +557,9 @@ async def route(state: State, runtime: Run) -> dict:
         limits["diet"] = "jain" if re.search("jain|जैन", message.lower()) else request.diet
 
     note = await _learn(runtime, told, tells, cart["limits"]["diet"])
+    if settles:
+        note = remembering.ruled_out(message)
+        tells = True  # from here on it is the same: the list they had, now with that in mind
     # Only a diet they ask for now. If they put a chicken dish in by hand since, they meant it.
     diet = limits.get("diet") if request.diet and not for_now else None
     cart, removed = await _drop_unsafe(tools, runtime, cart, allergens, diet, told.avoid)
@@ -707,6 +725,8 @@ def _the_most(state: State, runtime: Run, offer: dict, by: str) -> dict:
     }
 
 
+_MEAT = re.compile(r"\b(?:chicken|mutton|lamb|meat|fish|prawn|crab|keema|gosht|egg)s?\b")
+
 # What models have made of "can you add a dosa to my cart?"
 _MISREAD = ("menu", "other", "set_quantity", "checkout")
 
@@ -817,6 +837,48 @@ async def _forget(state: State, runtime: Run, cart: dict) -> dict | None:
         if not memories.facts:
             text += " Your profile is as it was: your diet, allergies and budget."
     return {"limits": limits, "reply": _say({}, runtime, text), "next": "finish"}
+
+
+async def _allow_again(
+    state: State, fresh: dict, runtime: Run, message: str, cart: dict, offered: dict
+) -> dict | None:
+    """ "Dairy is fine again", "remove the no gluten option". For this chat: what is in the profile
+    stays there."""
+    avoided = {*state.get("allergens", []), *allergen_names(cart["limits"]["allergens"])}
+    limits = dict(state.get("limits", {}))
+    diet = limits.get("diet", runtime.context.memories.diet)
+    back = allowing.read(message, sorted(avoided), bool(diet))
+    if not back:
+        return None
+    in_profile = set()
+    if back.allergens:
+        in_profile = await runtime.context.memories.allow_again(back.allergens)
+        runtime.context.emit({"type": "cart"})
+        cart = (await runtime.context.tools.call("view_cart")).data
+    if back.diet:
+        limits["diet"] = None
+    offer = offered.get("offer")
+    last = (offer or {}).get("request") or state.get("request") or {}
+    request = _to_go_with(Told(), last if offer else {}, [])
+    request.agrees = False
+    if back.diet and request.diet in ("veg", "jain"):
+        request.diet = None
+    update = {
+        **fresh,
+        "allergens": [a for a in state.get("allergens", []) if a not in back.allergens],
+        "limits": limits,
+        "cart": cart,
+        "request": {**request.model_dump(), "add": False, "wish": "", "whole": False},
+    }
+    update["reply"] = _say(
+        update, runtime, remembering.allowed(back.allergens, in_profile, back.diet and diet)
+    )
+    if offered["pending"] and cart["items"]:  # they were about to say yes
+        return {**update, "changed": True, "next": "checkout"}
+    if cart["items"] and not offer:
+        reply = _say(update, runtime, "Would you like to add something else?")
+        return {**update, "pending_more": True, "reply": reply, "next": "finish"}
+    return {**update, **await _decide(runtime, request, message, offered, state | update, last)}
 
 
 def _greet(state: State, runtime: Run, offer: dict | None) -> dict | None:

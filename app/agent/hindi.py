@@ -431,6 +431,27 @@ _SENTENCES = _rules(
         lambda m: f"अब से {_and(m[1])} वाली कोई भी डिश नहीं दिखाई जाएगी।",
     ),
     (
+        r"In this chat I'll leave out every dish with (.+)\.",
+        lambda m: f"इस चैट में {_and(m[1])} वाली कोई भी डिश नहीं दिखाई जाएगी।",
+    ),
+    (
+        r"In this chat I'll show you only vegetarian dishes\.",
+        "इस चैट में सिर्फ़ शाकाहारी डिश दिखाई जाएगी।",
+    ),
+    (
+        r"Okay, dishes with (.+) can show up in this chat again\.",
+        lambda m: f"ठीक है, इस चैट में {_and(m[1])} वाली डिश फिर से दिखाई जाएगी।",
+    ),
+    (
+        r"Okay, it doesn't have to be (?!vegan)(\S+)\.",
+        lambda m: f"ठीक है, {_DIETS[m[1].lower()]} होना ज़रूरी नहीं है।",
+    ),
+    (
+        r"Your profile says no (.+), so I still leave that out\.",
+        lambda m: f"आपकी प्रोफ़ाइल में {_and(m[1])} नहीं लिखा है, इसलिए वह अभी भी नहीं दिखाई जाएगी।",
+    ),
+    (r"Okay, it doesn't have to be vegan\.", "ठीक है, वीगन होना ज़रूरी नहीं है।"),
+    (
         r"The cheapest of those is (?:the )?(.+) from (.+), for Rs (\d+)\.",
         lambda m: f"इनमें सबसे सस्ता {m[2]} का {m[1]} है, Rs {m[3]} में।",
     ),

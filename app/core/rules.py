@@ -33,7 +33,8 @@ DIET_ALIASES = {"vegetarian": "veg", "non-veg": "nonveg", "non_veg": "nonveg"}
 _LETTER = r"[a-z_\u0900-\u0963]"  # Latin or Hindi
 # "no peanuts or cashews", "without dairy", "allergic to soy": what follows the trigger.
 _BEFORE = re.compile(
-    r"\b(?:no|without|avoid|allergic to|allergy to|(?:can'?t|cannot|can not) (?:eat|have|take)"
+    r"\b(?:(?:no|don'?t|do not) (?:need|want)(?: of| for)?(?! to\b)"
+    r"|no|without|avoid|allergic to|allergy to|(?:can'?t|cannot|can not) (?:eat|have|take)"
     r"|(?:don'?t|do not|never) eat|bina|allergy hai)\b|बिना "
 )
 # "gluten free", "dairy-free", "peanut allergy": the word before the trigger.
@@ -54,7 +55,7 @@ _NO_ALLERGY = re.compile(
 _JOINERS = ("and", "or", "nor", "any", "the", "aur", "ya", "bhi", "और", "या", "भी")
 # Vegan is vegetarian without these. Restaurants label no dish as vegan, but they do label them.
 VEGAN_AVOIDS = frozenset(("dairy", "egg"))
-_VEGAN = re.compile(r"(?<!not )(?<!not a )(?<!non )(?<!non-)\bvegan\b")
+_VEGAN = re.compile(r"\b(?P<non>non[\s-]*)?vegan\b")
 _MONEY_LIMIT = re.compile(
     r"\b(?:under|below|within|less than|max(?:imum)?(?: of)?)\s*(?:rs\.?|₹|inr)?\s*"
     r"(\d{2,6})\b(?!\s*(?:min|km|cal|hour))"
@@ -70,11 +71,12 @@ def mentioned_allergens(text: str) -> list[str]:
     """Allergies plainly stated in a message. A backstop for the model, so it errs towards
     blocking: only words we recognise count."""
     # Phones write "can’t" with their own kind of apostrophe.
+    vegan = wants_vegan(text)  # before the commas go: "no, vegan"
     text = _NO_ALLERGY.sub(".", " ".join(text.lower().split()))
     text = " ".join(text.replace(",", " ").replace("’", "'").split())
     text = join_split_words(text)
     found = {match.group(1).replace(" ", "_") for match in _AFTER.finditer(text)}
-    found |= VEGAN_AVOIDS if wants_vegan(text) else set()
+    found |= VEGAN_AVOIDS if vegan else set()
     lists = [re.findall(rf"{_LETTER}+|[.;!?]", text[m.end() :]) for m in _BEFORE.finditer(text)]
     lists += [reversed(text[: m.start()].split()) for m in _AFTER_HINDI.finditer(text)]
     for words in lists:
@@ -88,7 +90,15 @@ def mentioned_allergens(text: str) -> list[str]:
 
 
 def wants_vegan(text: str) -> bool:
-    return bool(_VEGAN.search(text.lower()))
+    """ "Vegan food", or "nothing non-vegan". Not "I don't need vegan food"."""
+    text = _plain(text)
+    return any(bool(m["non"]) == _turned_down(text, m) for m in _VEGAN.finditer(text))
+
+
+def refuses_vegan(text: str) -> bool:
+    """ "I don't need vegan food": so it may have dairy and egg in it."""
+    said = any(not m["non"] for m in _VEGAN.finditer(text.lower()))
+    return said and not wants_vegan(text)
 
 
 def stated_limit(text: str) -> int | None:
@@ -135,7 +145,7 @@ _NONVEG = re.compile(
 )
 # These may turn it around: "no non veg", "anything but non veg". In Hindi they come after it.
 _MAYBE_NOT = re.compile(
-    r"\b(?:no|not|never|without|avoid|except|but|hate|stop|bina|(?:do|does|ca|wo|is|are)n['’]?t)\b"
+    r"\b(?:no|not|never|without|avoid|except|but|hate|stop|bina|(?:do|does|ca|wo|is|are|would|should|could)n['’]?t)\b"
 )
 _MAYBE_NOT_HINDI = re.compile(r"\s*(?:\S+\s+){0,2}(?:nahin?|mat|नहीं|नही|मत)(?!\S)")
 
@@ -146,16 +156,70 @@ def split_nonveg(text: str) -> tuple[str, bool]:
     return (" ".join(rest.split()), True) if found else (text, False)
 
 
+# What may stand between "don't" and "non veg". Any other word may change the meaning: "don't you
+# have non veg?", "don't show me veg, only non veg".
+_REFUSED_BEFORE = re.compile(
+    r"\b(?:no|not|never|nothing|without|avoid(?:ing)?|skip|exclude|leave out|hide|stop|hate"
+    r"|(?:anything|everything|all) (?:but|except)|except|allergic to|cannot"
+    r"|(?:do|does|did|ca|wo|is|are)n?['’]?t|do not|bina)"
+    r"(?: (?:a|all|an|any|be|been|eat|eating|for|get|give|have|having|in|like|looking|me|my|need"
+    r"|of|order|really|see|serve|show|showing|some|suggest|take|that|the|to|us|want|with))* $"
+)
+_REFUSED_AFTER = re.compile(
+    r"\s*(?:(?:food|khana|wala|wali|items?|dish(?:es)?|खाना) )?"
+    r"(?:(?:ke )?bina\b|के बिना|(?:nahin?|mat|नहीं|नही|मत)"
+    r"(?:(?: (?:chahiye|khan[ai]|kha\w+|dikha\w*|dal\w*|de\w*|do|चाहिए|खा\S*|दिखा\S*|दे\S*))+"
+    r"(?: (?:hai|hun|hu|hoon|है|हूँ|हूं))?)?\s*(?:[,.;!?\n]|$))"
+)
+_VEG_FOOD = re.compile(r"\bveg(?:etarian)?\b(?=(?: (?:food|dish(?:es)?|items?|khana))?\W*$)")
+
+
+def _plain(text: str) -> str:
+    return text.lower().replace("’", "'")
+
+
+def _turned_down(text: str, said: re.Match[str]) -> bool:
+    """Whether the words around it refuse it: "avoid non veg", "non veg nahi chahiye"."""
+    before = re.split(r"[,.;:!?\n]", text[: said.start()])[-1]
+    return bool(_REFUSED_BEFORE.search(before) or _REFUSED_AFTER.match(text[said.end() :]))
+
+
+def refuses_nonveg(text: str) -> bool:
+    """ "Avoid non veg", "no meat please": they want vegetarian food. A question doesn't say so."""
+    text = _plain(text)
+    if "?" in text or re.match(r"\s*(?:why|is|are|what|which|how|do you|don'?t you)\b", text):
+        return False
+    return any(_turned_down(text, said) for said in _NONVEG.finditer(text))
+
+
+def _refuses_veg(text: str) -> bool:
+    """ "I don't want veg food". Not "no veg biryani", which is a dish."""
+    said = _VEG_FOOD.search(text)
+    return bool(said and "?" not in text and _turned_down(text, said))
+
+
+def is_a_diet(word: str) -> bool:
+    """ "Non veg" or "vegan": models have taken these for an allergy."""
+    rest = split_nonveg(word.replace("_", " "))[0]
+    return not rest or bool(
+        re.fullmatch(r"\W*(?:non\W*)?(?:veg|vegan|vegetarian|jain)\W*", rest.lower())
+    )
+
+
 def wants_nonveg(text: str) -> bool:
     """Whether a message plainly asks for non-veg food. A model may see only the "veg" in that.
     "No non veg" and "veg and non veg" don't count: what those mean is for the model to say."""
-    text = text.lower()
+    text = _plain(text)
+    if not _NONVEG.search(text) and _refuses_veg(text):
+        return True
     if re.search(r"\bveg(?:etarian)?\b", split_nonveg(text)[0]):
         return False
     for part in re.split(r"[,.;:!?\n]", text):
         said = _NONVEG.search(part)
         if said and not (
-            _MAYBE_NOT.search(part[: said.start()]) or _MAYBE_NOT_HINDI.match(part[said.end() :])
+            _MAYBE_NOT.search(part[: said.start()])
+            or _MAYBE_NOT_HINDI.match(part[said.end() :])
+            or _turned_down(part, said)
         ):
             return True
     return False

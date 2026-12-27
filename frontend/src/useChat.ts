@@ -4,6 +4,7 @@ import { ApiError, chat, problemOf } from './api.ts'
 import { HINDI } from './hindi.ts'
 import type { ChatEvent, GenieMessage, Language, Message, Order, Part, Waiting } from './types.ts'
 import { spoken as inShort, type Line, type Voiced } from './talk/spoken.ts'
+import { goToGenie } from './useRoute.ts'
 import { speak, stopSpeaking } from './voice.ts'
 import { inWords, placesOf, pretty } from './words.ts'
 
@@ -13,6 +14,7 @@ type State = {
   waiting: Waiting
   yesOrNo: boolean // Genie asked something that a yes or no answers
   avoid: string[] // allergies said in this chat
+  diet?: string | null // and a diet
   told: Record<number, number> // how many steps of each order the chat has told about
 }
 const NOTHING: State = {
@@ -103,6 +105,7 @@ export type ChatControl = {
   waiting: Waiting
   yesOrNo: boolean
   avoid: string[]
+  diet?: string | null
   busy: boolean
   /** The running turn is about the order on the bill, so the cart must hold still. */
   settling: boolean
@@ -250,6 +253,7 @@ export function useChat({ user, onCart, onProfile, onOrder, onDone }: Options): 
       if (event.type === 'done') {
         if (event.awaiting_confirmation) waiting = previewed ? 'yes' : 'second yes'
         yesOrNo = event.yes_or_no
+        set((s) => ({ ...s, diet: event.diet, avoid: event.avoid ?? s.avoid }))
         const asked = Object.entries(event.usage).map(([model, { calls }]) => [model, calls])
         show({ ai: Object.fromEntries(asked) })
       }
@@ -295,6 +299,7 @@ export function useChat({ user, onCart, onProfile, onOrder, onDone }: Options): 
   async function send(said: string, how: { quiet?: boolean; spoken?: boolean } = {}) {
     const text = said.trim()
     if (!text || busy) return
+    if (!how.quiet) goToGenie() // from the start screen, to see the answer
     await run(text, how, (all) => (how.quiet ? all : [...all, { role: 'user', text }]))
   }
 
@@ -347,6 +352,7 @@ export function useChat({ user, onCart, onProfile, onOrder, onDone }: Options): 
     waiting: state.waiting,
     yesOrNo: state.yesOrNo,
     avoid: state.avoid,
+    diet: state.diet,
     busy,
     settling,
     announcement,

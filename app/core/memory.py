@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import rules
+from app.core import cart, rules
 from app.db.models import Memory, User
 from app.db.session import Sessions
 
@@ -440,6 +440,10 @@ class Memories:
             known = await load(session, self._user_id)
         self.facts = tuple(map(fact_of, known))
         return new
+
+    async def allow_again(self, allergens: Iterable[str]) -> set[str]:
+        """Stop leaving these out in the chat. Returns the ones that the profile still rules out."""
+        return await cart.allow_again(self._sessions, self._user_id, allergens)
 
     async def forget(self, facts: Iterable[Fact]) -> None:
         gone = set(facts)

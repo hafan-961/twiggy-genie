@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, problemOf } from '../api.ts'
 import { KNOWN_AREA, PROVIDERS } from '../options.ts'
-import { Button, Dialog, IconButton, Notice } from '../parts.tsx'
+import { Button, Dialog, Icon, IconButton, Notice } from '../parts.tsx'
 import type { NewProfile, Order, Problem, Profile } from '../types.ts'
 import { inWords } from '../words.ts'
 import AssistantToken from './AssistantToken.tsx'
@@ -18,6 +18,9 @@ type Props = {
   profile: Profile
   /** Where to start. null: closed. */
   field: ProfileField | null
+  /** What was only said in the chat: "No dairy". */
+  inChat: { name: string; stop: () => void }[]
+  busy: boolean // Genie is still answering
   onClose: () => void
   onSaved: (profile: Profile) => void
   onAgain: (order: Order) => void
@@ -37,7 +40,15 @@ export default function ProfilePanel({ field, onClose, ...rest }: Props) {
   )
 }
 
-function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'field'>) {
+function Panel({
+  profile,
+  inChat,
+  busy: answering,
+  onClose,
+  onSaved,
+  onAgain,
+  onLogOut,
+}: Omit<Props, 'field'>) {
   const saved = asForm(profile)
   const [form, setForm] = useState(saved)
   const [errors, setErrors] = useState<ProfileErrors>({})
@@ -94,6 +105,27 @@ function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'fi
         </div>
         <IconButton label="Close" icon="cross" onClick={onClose} />
       </header>
+      {inChat.length > 0 && (
+        <section className="in-chat" aria-label="Only in this chat">
+          <h3>Only in this chat</h3>
+          <div>
+            {inChat.map(({ name, stop }) => (
+              <button
+                key={name}
+                type="button"
+                disabled={answering}
+                aria-label={`Remove “${name}” from this chat`}
+                onClick={stop}
+              >
+                <span className="chip on">
+                  {name}
+                  <Icon name="cross" size={12} />
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <form noValidate onSubmit={save}>
         <NameField {...fields} />
         <FoodFields {...fields} />

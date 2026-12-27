@@ -55,6 +55,12 @@ def hindi(text):
             ["Rasmalai", "सुरक्षित नहीं", "dairy, tree_nut"],
         ),
         ("From now on I'll leave out every dish with dairy or eggs.", ["dairy या eggs", "नहीं"]),
+        ("In this chat I'll leave out every dish with soy or eggs.", ["चैट", "soy या eggs", "नहीं"]),
+        ("In this chat I'll show you only vegetarian dishes.", ["चैट", "सिर्फ़ शाकाहारी"]),
+        ("Okay, dishes with soy or eggs can show up in this chat again.", ["soy या eggs", "फिर से"]),
+        ("Okay, it doesn't have to be vegetarian.", ["शाकाहारी", "ज़रूरी नहीं"]),
+        ("Your profile says no dairy, so I still leave that out.", ["प्रोफ़ाइल", "dairy नहीं"]),
+        ("Okay, it doesn't have to be vegan.", ["वीगन", "ज़रूरी नहीं"]),
         ("I removed Lemon Rice: it has peanut.", ["Lemon Rice", "peanut"]),
         ("Grill Co 43 is closed until 10:30 am. Choose another.", ["Grill Co 43 सुबह 10:30 बजे तक"]),
         (

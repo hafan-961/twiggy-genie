@@ -9,6 +9,8 @@ const listen = (changed: () => void) => {
 
 export const link = {
   genie: '#/',
+  /** The start screen, also when something has been said. The chat is kept. */
+  home: '#/home',
   dishes: '#/dishes',
   /** Who makes it. `by`: what matters most. */
   kind: (slug: string, by = '') => `#/dishes/${slug}${by && `/${by}`}`,

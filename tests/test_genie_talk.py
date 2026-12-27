@@ -4,7 +4,7 @@ a yes with a number, changes to several dishes, and questions about a label."""
 import pytest
 from langchain_core.messages import AIMessage
 
-from app.agent import claims, labels, places
+from app.agent import claims, labels, places, remembering
 from app.agent.counting import changes, only_count
 from app.agent.hindi import language_to_use
 from app.agent.wording import is_done_choosing, is_yes, sets_a_diet, wants_menu, without_what
@@ -551,3 +551,83 @@ async def test_two_restaurants_with_one_name_are_not_mixed_up(new_chat):
     await chat.send("list all restaurants")
     reply, _ = await chat.send("menu of dosa junction")
     assert reply.startswith("Which one: Dosa Junction 97 or Dosa Junction 7?")
+
+
+# --- "avoid soy", "avoid non veg", "I don't need vegan food" ---
+
+
+def shown_dishes(events):
+    return [BY_ID[d["id"]] for each in dish_lists(events) for d in each["dishes"]]
+
+
+async def test_a_user_who_does_not_need_vegan_food_and_avoids_non_veg(new_chat, monkeypatch):
+    """Their own chat. It hid dairy and egg, looked for biryani, talked about the empty cart, and
+    took "non veg" for an allergy."""
+    chat = await new_chat()
+    await chat.send("hi")
+    reply, events = await no_model(chat, monkeypatch, "hi dont need vegan food")
+    assert reply.startswith("Okay, it doesn't have to be vegan.")
+    assert shown_dishes(events) and dish_lists(events)[0]["exclude_allergens"] == []
+
+    reply, events = await no_model(chat, monkeypatch, "avoid soy food")
+    assert reply.startswith("In this chat I'll leave out every dish with soy.")
+    assert shown_dishes(events) and not any("soy" in d["allergens"] for d in shown_dishes(events))
+    assert events[-1]["diet"] is None
+
+    reply, events = await no_model(chat, monkeypatch, "avoid non veg")
+    assert reply.startswith("In this chat I'll show you only vegetarian dishes.")
+    assert "cart is empty" not in reply and events[-1]["diet"] == "veg"
+    assert shown_dishes(events) and {d["veg_type"] for d in shown_dishes(events)} == {"veg"}
+    assert dish_lists(events)[0]["exclude_allergens"] == ["soy"]
+    _, events = await no_model(chat, monkeypatch, "show more")
+    assert {d["veg_type"] for d in shown_dishes(events)} == {"veg"}
+
+
+async def test_avoiding_non_veg_takes_it_out_of_the_cart(new_chat, monkeypatch):
+    chat = await with_a_bill(new_chat, dish(max_price=300, veg_type="nonveg"))
+    reply, _ = await no_model(chat, monkeypatch, "avoid non veg")
+    assert "it isn't vegetarian" in reply and await names(chat) == {}
+
+
+async def test_avoiding_non_veg_ends_the_search_for_chicken(new_chat, monkeypatch):
+    chat = await new_chat()
+    reply, _ = await no_model(chat, monkeypatch, "add a chicken biryani")
+    assert "no chicken biryani" in reply
+    reply, events = await no_model(chat, monkeypatch, "avoid non veg")
+    assert "biryani" not in reply and {d["veg_type"] for d in shown_dishes(events)} == {"veg"}
+
+
+async def test_a_diet_is_never_an_allergy(new_chat):
+    """Whatever the model makes of it, in words that code can't read all of."""
+    chat = await new_chat()
+    said = {"intent": "menu", "new_allergens": ["non veg", "soy"]}
+    _, events = await chat.send("my guests wouldn't touch any non veg, nor soy", said)
+    assert dish_lists(events)[0]["exclude_allergens"] == ["soy"]
+    assert {d["veg_type"] for d in shown_dishes(events)} == {"veg"}
+
+
+async def test_vegan_still_leaves_out_dairy_and_egg(new_chat):
+    chat = await new_chat()
+    _, events = await chat.send("vegan food please", {"intent": "menu", "diet": "veg"})
+    assert dish_lists(events)[0]["exclude_allergens"] == ["dairy", "egg"]
+    assert {d["veg_type"] for d in shown_dishes(events)} == {"veg"}
+
+
+@pytest.mark.parametrize(
+    "message, only_that",
+    [
+        ("avoid soy food", True),
+        ("no peanuts and no soy", True),
+        ("hi, no non veg please", True),
+        ("mujhe non veg nahi chahiye", True),
+        ("i want soy food but no dairy", False),
+        ("no nuts, show me a dosa", False),
+        ("avoid vegan and show non veg", False),
+        ("does it have no soy", False),
+        ("i'm allergic to soy", False),  # that is about them, and goes into the profile
+        ("vegan dinner please", False),
+        ("no veg biryani", False),
+    ],
+)
+def test_only_rules_something_out(message, only_that):
+    assert remembering.only_rules_out(message) is only_that

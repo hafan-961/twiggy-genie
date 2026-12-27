@@ -443,6 +443,15 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
   ([counting.py](../app/agent/counting.py)). Only a list of foods, or the word "allergic", becomes an allergy.
 - **Kept fixed by:** `tests/test_genie_talk.py`, `tests/test_plainly.py` and `tests/test_memory.py`.
 
+## 31. "I don't need vegan food" hid the dairy (2026-12-27)
+
+- **What happened:** in a user's own chat, "hi dont need vegan food" left out dairy and egg and looked for a biryani nobody had
+  asked for. "Avoid non veg" was answered with "your cart is empty", and "non veg" was kept as an allergy.
+- **Why:** the word "vegan" counted whatever stood before it. A model read the rest, and took a diet for an allergy.
+- **Fix:** words decide. A message that only rules something out ("avoid soy food", "no non veg", "non veg nahi chahiye") is
+  read by code, which says what it will leave out and shows what is left. A diet can't be an allergy any more, whatever the
+  model says. The page shows "Veg in this chat".
+
 ## Changes to the pass rules
 
 The rules were written before the first full run. These changed later:
