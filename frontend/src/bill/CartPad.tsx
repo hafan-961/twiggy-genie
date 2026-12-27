@@ -38,9 +38,10 @@ type LinesProps = {
   settling: boolean
   refused: Refusal
   onChange: (dishId: string, quantity: number) => void
+  addedBy: BillProps['addedBy']
 }
 
-function Lines({ cart, settling, refused, onChange }: LinesProps) {
+function Lines({ cart, settling, refused, onChange, addedBy }: LinesProps) {
   // What is added from now on gets written in, so that you see where it went.
   const [before] = useState(() => cart.items.map((item) => item.dish_id))
   const several = placesOf(cart.items).length > 1
@@ -52,6 +53,7 @@ function Lines({ cart, settling, refused, onChange }: LinesProps) {
         const about = [several && restaurant_name, size, quantity > 1 && `${rupees(price)} each`]
           .filter(Boolean)
           .join(', ')
+        const friends = addedBy(dish_id)
         const isNew = !before.includes(dish_id)
         const blocked = whyNot(cart, item)
         const why = blocked ?? (refused?.id === dish_id ? refused.why : '')
@@ -66,7 +68,10 @@ function Lines({ cart, settling, refused, onChange }: LinesProps) {
               {dish} <span className="amount">{rupees(line_total)}</span>
             </p>
             <div className="many">
-              <small>{about}</small>
+              <small>
+                {about}
+                {friends && <span className="by-friends">{friends}</span>}
+              </small>
               <button
                 type="button"
                 className="delete"
@@ -147,7 +152,7 @@ function Empty({ cart: { limits }, onEdit }: { cart: CartView; onEdit: BillProps
 type Props = Pick<
   BillProps,
   'cart' | 'problem' | 'busy' | 'settling' | 'onReload' | 'onQuantity' | 'onReview' | 'onEdit'
-  | 'onRestoreLimit'
+  | 'onRestoreLimit' | 'addedBy'
 >
 
 const NOTHING = { unlabelled: '', isnt: '', warnings: [] } // to say about an empty cart
@@ -213,6 +218,7 @@ export default function CartPad({ cart, problem, busy, settling, ...on }: Props)
           settling={settling}
           refused={problem ? null : refused}
           onChange={change}
+          addedBy={on.addedBy}
         />
       )}
       {cart && filled && (

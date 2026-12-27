@@ -18,7 +18,7 @@ from starlette.routing import Route
 from app.agent.fallback import build_model
 from app.agent.genie import Genie
 from app.agent.llm import Model
-from app.api import account, chat, shop, social, voice
+from app.api import account, chat, groups, shop, social, voice
 from app.api.deps import new_rate_limit_store
 from app.config import Settings
 from app.core.errors import AppError
@@ -31,6 +31,8 @@ STATUS = {
     "UNAUTHORIZED": 401,
     "BAD_LOGIN": 401,
     "NOT_FOUND": 404,
+    "GROUP_ENDED": 410,
+    "GROUP_PLACED": 410,
     "INVALID_INPUT": 422,
     "UNKNOWN_CITY": 422,
     "RATE_LIMITED": 429,
@@ -89,6 +91,7 @@ def create_app(
     app.include_router(account.router)
     app.include_router(social.router)
     app.include_router(shop.router)
+    app.include_router(groups.router)
     app.include_router(chat.router)
     app.include_router(voice.router)
 

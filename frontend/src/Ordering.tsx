@@ -11,6 +11,9 @@ import { NOTHING_CHOSEN } from './food/choose.ts'
 import DishesPage from './food/DishesPage.tsx'
 import DishPage from './food/DishPage.tsx'
 import { RestaurantPage, RestaurantsPage } from './food/RestaurantsPage.tsx'
+import { GroupDialog, GroupSlip } from './group/GroupSlip.tsx'
+import { forgetLink } from './group/kept.ts'
+import { useGroup } from './group/useGroup.ts'
 import Header from './Header.tsx'
 import { Button, Dialog, Notice } from './parts.tsx'
 import { ruleName, takenBack, type ChatRule } from './start/chatRules.ts'
@@ -22,6 +25,7 @@ import { forgetChat, useChat } from './useChat.ts'
 import { useDishes } from './useDishes.ts'
 import { useOrder } from './useOrder.ts'
 import { goToGenie, useRoute } from './useRoute.ts'
+import { useWatching } from './useWatching.ts'
 import { useWide } from './useWide.ts'
 import { inWords, news, placesOf, rupees } from './words.ts'
 
@@ -35,15 +39,14 @@ const focus = (what: string) =>
   requestAnimationFrame(() => document.querySelector<HTMLElement>(what)?.focus())
 
 /** A question or a problem on top of the page, so that it is seen wherever that has scrolled to. */
-const LOOK_MS = 10_000
-const WATCHED_MS = 3 * 60_000
-
 type Popup = Problem & { yes?: { label: string; go: () => void }; no: string }
 
 export default function Ordering({ profile, onSaved, onLogOut }: Props) {
   const wide = useWide()
   const cart = useCart()
   const following = useOrder()
+  const group = useGroup(cart.view)
+  const [groupOpen, setGroupOpen] = useState(false)
   const [billOpen, setBillOpen] = useState(false) // on a phone
   const [editing, setEditing] = useState<ProfileField | null>(null)
   const [popup, setPopup] = useState<Popup | null>(null)
@@ -100,20 +103,7 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
   // Or changes it while this page is open, next to it. Not when nobody has touched the page for a
   // while: each look keeps the database awake.
   const { busy } = chat
-  useEffect(() => {
-    let touched = Date.now()
-    const onTouch = () => (touched = Date.now())
-    const events = ['pointermove', 'pointerdown', 'keydown', 'focus'] as const
-    for (const name of events) window.addEventListener(name, onTouch, { passive: true })
-    const timer = setInterval(() => {
-      const there = document.visibilityState === 'visible' && Date.now() - touched < WATCHED_MS
-      if (there && !busy) reload()
-    }, LOOK_MS)
-    return () => {
-      clearInterval(timer)
-      for (const name of events) window.removeEventListener(name, onTouch)
-    }
-  }, [reload, busy])
+  useWatching(reload, busy)
 
   const items = cart.view?.items ?? []
   const avoid = [
@@ -273,6 +263,8 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
     onCancel: () => chat.send('no', { quiet: true }),
     following,
     onEdit: setEditing,
+    above: <GroupSlip group={group} onOpen={() => setGroupOpen(true)} />,
+    addedBy: group.addedBy,
   }
   // The button you used is gone after either, so go on from the other side.
   function showBill() {
@@ -303,6 +295,7 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
             if (inChat.length) cart.allowAgain() // "no dairy" was for that chat, too
           }}
           onProfile={() => setEditing('diet')}
+          onGroup={() => setGroupOpen(true)}
           onSaved={saved}
           cart={
             wide && !showsBill
@@ -380,6 +373,7 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
           </Notice>
         )}
       </Dialog>
+      <GroupDialog group={group} open={groupOpen} onClose={() => setGroupOpen(false)} />
       <ProfilePanel
         profile={profile}
         field={editing}
@@ -396,6 +390,7 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
         onAgain={(order) => void orderAgain(order.items)}
         onLogOut={() => {
           forgetChat()
+          forgetLink()
           onLogOut()
         }}
       />

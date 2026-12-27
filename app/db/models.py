@@ -6,7 +6,9 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Identity,
+    Index,
     MetaData,
     String,
     Text,
@@ -163,6 +165,58 @@ class CartItem(Base):
     quantity: Mapped[int]
     added: Mapped[int] = mapped_column(Identity())  # the order the dishes are listed in
     past_limit: Mapped[int] = mapped_column(server_default="0")  # added while the limit was off
+
+
+class Group(Base):
+    """A cart that friends add to from a shared link. See app/core/groups.py."""
+
+    __tablename__ = "groups"
+    __table_args__ = (
+        # One at a time for each host
+        Index(
+            "uq_groups_going_on", "user_id", unique=True, postgresql_where=sql("ended_at IS NULL")
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    link_hash: Mapped[str] = mapped_column(unique=True)
+    link_made_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+    placed: Mapped[bool] = mapped_column(server_default=sql("false"))  # it ended with an order
+
+
+class GroupGuest(Base):
+    """A friend who opened the link. They have no account, only a secret in their browser."""
+
+    __tablename__ = "group_guests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str]  # typed by a stranger: never for a model
+    secret_hash: Mapped[str] = mapped_column(unique=True)
+
+
+class GroupShare(Base):
+    """How many of a dish in the cart a friend added. The cart's own row is the truth: without it
+    there is no share, and app/core/shares.py keeps the shares within its quantity."""
+
+    __tablename__ = "group_shares"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["cart_id", "dish_id"], ["cart_items.cart_id", "cart_items.dish_id"], ondelete="CASCADE"
+        ),
+        Index("ix_group_shares_cart_id", "cart_id", "dish_id"),
+        CheckConstraint("quantity BETWEEN 1 AND 50", name="quantity"),
+    )
+
+    guest_id: Mapped[int] = mapped_column(
+        ForeignKey("group_guests.id", ondelete="CASCADE"), primary_key=True
+    )
+    dish_id: Mapped[str] = mapped_column(primary_key=True)
+    cart_id: Mapped[int]
+    quantity: Mapped[int]
 
 
 class Confirmation(Base):

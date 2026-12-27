@@ -10,7 +10,8 @@
 
   /* --- the fields they share --- */
   .start,
-  .panel {
+  .panel,
+  .join {
     & fieldset {
       @apply min-w-0;
     }
