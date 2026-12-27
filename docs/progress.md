@@ -15,6 +15,7 @@ Last updated: 2026-12-27.
 - **Suggestions:** rules in [moment.py](../app/core/moment.py), weather in [weather.py](../app/weather.py) (Open-Meteo, asked for
   all six cities at once, never waited for), messages in [occasions.py](../app/agent/occasions.py). Accounts of
   `POST /api/eval/token` have no moment unless a case sets one, so evals and hidden tests don't depend on the hour.
+- **Live since 2026-12-27**, with a test login for the judges at the top of the README.
 - **Checked:** all tests, both features together with the real models, and Chrome at 1440 and 390 px. A friend's change while
   the bill waits: "yes" shows the new bill and orders nothing.
 - **Not checked:** the full evals since this change, a real phone, Safari.

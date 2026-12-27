@@ -3,6 +3,19 @@
 Order food from any AI assistant over MCP. A food-ordering API, an MCP server at `/mcp`, and
 Genie, a web chat agent that uses the same tools.
 
+## Try it live
+
+https://twiggy-genie-xp1e.onrender.com
+
+| Test login | |
+|---|---|
+| Email | `judges@gmail.com` |
+| Password | `12345678` |
+
+The account is in Bengaluru, eats everything and is allergic to shellfish, so Twiggy never offers it a dish
+with shellfish. Everyone who tests shares its cart, so sign up for your own account if someone else is testing too.
+Nearly all restaurants are closed from 11 pm to 10 am, India time.
+
 ## Run it locally
 
 Needs [uv](https://docs.astral.sh/uv/), Node.js 22 or newer, and a local PostgreSQL install (for
