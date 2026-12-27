@@ -164,6 +164,10 @@ function Panel({
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
           © OpenStreetMap contributors
         </a>
+        .{' '}
+        <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
+          Weather data by Open-Meteo.com
+        </a>
         .
       </p>
       <LogOut onLogOut={onLogOut} />

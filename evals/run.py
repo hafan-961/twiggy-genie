@@ -93,8 +93,8 @@ class Pace:
 class Chat:
     """One new user talking to Genie through the public API."""
 
-    def __init__(self, http: httpx.AsyncClient, pace: Pace):
-        self._http, self._pace = http, pace
+    def __init__(self, http: httpx.AsyncClient, pace: Pace, moment: dict | None = None):
+        self._http, self._pace, self._moment = http, pace, moment
         self._conversation = None
         self._orders: set[int] = set()
         self._yeses = 0
@@ -137,6 +137,8 @@ class Chat:
         await self._pace.wait(needs_model=not confirming)  # code alone handles a yes
 
         body = {"message": message, "conversation_id": self._conversation}
+        if self._moment:
+            body["moment"] = self._moment
         reply, tools, done = "", [], {}
         started = time.monotonic()
         async with self._http.stream(
@@ -222,7 +224,7 @@ class Result:
 async def play(case: Case, http: httpx.AsyncClient, pace: Pace) -> Result:
     """Run one case, stopping at the first thing that goes wrong."""
     result = Result(case.id, case.kind, case.profile)
-    chat, user = Chat(http, pace), case.user()
+    chat, user = Chat(http, pace, case.moment), case.user()
     user.address = await chat.start(case.profile)
     for step in case.steps:
         user.allergens |= set(step.new_allergens)

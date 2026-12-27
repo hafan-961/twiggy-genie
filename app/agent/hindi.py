@@ -68,6 +68,7 @@ _CUISINES = {
     **{"healthy": "हेल्दी", "north indian": "नॉर्थ इंडियन", "south indian": "साउथ इंडियन"},
     **{"seafood": "सीफ़ूड", "street food": "स्ट्रीट फ़ूड"},
 }
+_MEALS = {"breakfast": "नाश्ते", "lunch": "लंच", "lunchtime": "लंच", "dinner": "डिनर"}
 _WHOSE = {"limit": "आपकी लिमिट", "budget": "आपका बजट"}
 
 
@@ -720,6 +721,42 @@ _SENTENCES = _rules(
         lambda m: f"{_facts(m[1])}, इसलिए वह पहले।",
     ),
     (r"(you(?:'re| like| don't like| avoid) .+)\.", lambda m: f"{_facts(m[1])}।"),
+    # The time of day and the weather (app/core/moment.py)
+    (
+        r"It's (breakfast time|lunchtime|dinner time), so \w+ dishes come first\.",
+        lambda m: f"{_MEALS[m[1].lower().split(' ')[0]]} का समय है, इसलिए उसकी डिश पहले।",
+    ),
+    (r"It's snack time, so snacks come first\.", "स्नैक्स का समय है, इसलिए स्नैक्स पहले।"),
+    (r"It's late, so light dishes come first\.", "रात हो गई है, इसलिए हल्की डिश पहले।"),
+    (
+        r"It's raining in (.+), so chaat and hot snacks come first\.",
+        r"\1 में बारिश हो रही है, इसलिए चाट और गरम स्नैक्स पहले।",
+    ),
+    (
+        r"It's hot in (.+), so light and cool dishes come first\.",
+        r"\1 में गर्मी है, इसलिए हल्की और ठंडी डिश पहले।",
+    ),
+    (
+        r"It's cold in (.+), so warming dishes come first\.",
+        r"\1 में ठंड है, इसलिए गरमाहट वाली डिश पहले।",
+    ),
+    (
+        r"These are good for (breakfast|lunch|dinner)\.",
+        lambda m: f"ये {_MEALS[m[1].lower()]} के लिए अच्छी हैं।",
+    ),
+    (r"These are good for a snack\.", "ये स्नैक्स के लिए अच्छी हैं।"),
+    (r"These are light, for late at night\.", "ये हल्की हैं, देर रात के लिए।"),
+    (r"Chaat and hot snacks go well with rain\.", "बारिश में चाट और गरम स्नैक्स अच्छे लगते हैं।"),
+    (
+        r"Light and cool dishes go well with a hot day\.",
+        "गर्मी में हल्की और ठंडी डिश अच्छी लगती हैं।",
+    ),
+    (r"Warming dishes go well with a cold day\.", "ठंड में गरमाहट वाली डिश अच्छी लगती हैं।"),
+    (r"I can't tell the weather right now\.", "अभी मौसम का पता नहीं है।"),
+    (
+        r"It's neither rainy, hot nor cold in (.+) right now\.",
+        r"\1 में अभी न बारिश है, न गर्मी, न ठंड।",
+    ),
     # Hello. A model writes most greetings, in the language of the message.
     (rf"Hi{_NAME}!", _named("नमस्ते", "!")),
     (rf"Hey again{_NAME}!", _named("फिर से नमस्ते", "!")),

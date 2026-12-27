@@ -5,6 +5,7 @@ Run: uv run uvicorn app.main:app --port 8010
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -18,13 +19,14 @@ from starlette.routing import Route
 from app.agent.fallback import build_model
 from app.agent.genie import Genie
 from app.agent.llm import Model
-from app.api import account, chat, shop, social, voice
+from app.api import account, chat, moment, shop, social, voice
 from app.api.deps import new_rate_limit_store
 from app.config import Settings
 from app.core.errors import AppError
 from app.db.session import create_engine_and_sessions
 from app.mcp_server.server import build_mcp
 from app.voice import Voice
+from app.weather import WeatherNow
 
 # HTTP status for each error code; rule refusals not listed here are 409 Conflict.
 STATUS = {
@@ -70,11 +72,13 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        app.state.weather.look()  # so that the first visitor finds it
         async with mcp.session_manager.run():
             yield
             if genie:
                 await genie.close()
             await app.state.voice.close()
+            await app.state.weather.close()
         await engine.dispose()
 
     app = FastAPI(title="Twiggy", lifespan=lifespan)
@@ -83,6 +87,8 @@ def create_app(
     app.state.genie = genie
     app.state.login_transport = login_transport
     app.state.voice = Voice(settings)
+    app.state.weather = WeatherNow(settings.weather)
+    app.state.clock = lambda: datetime.now(UTC)  # for the time of day. Tests set their own
     app.state.rate_limits = new_rate_limit_store()
     app.add_exception_handler(AppError, app_error_response)
     app.add_exception_handler(RequestValidationError, invalid_response)
@@ -91,6 +97,7 @@ def create_app(
     app.include_router(shop.router)
     app.include_router(chat.router)
     app.include_router(voice.router)
+    app.include_router(moment.router)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
