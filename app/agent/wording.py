@@ -27,6 +27,8 @@ YES = {
     "yes place the order",
     "go ahead",
     "yes go ahead",
+    *("go for it", "lets go", "let s go", "lets do it", "let s do it", "ji", "ha", "haan ha"),
+    *("जी", "हा", "हाँ कर दीजिए"),
     "order it",
     "yes order it",
     *("order", "order now", "place my order", "proceed with the order", "proceed with my order"),
@@ -68,14 +70,34 @@ YES = {
 }
 _SURE = {
     *("yes", "yess", "y", "yeah", "yea", "yep", "yup", "sure", "confirm", "confirmed"),
-    *("haan", "haa", "han", "bilkul"),
+    *("ya", "yaa", "yah", "yas", "yessir", "absolutely", "certainly", "definitely", "course"),
+    *("haan", "haa", "han", "haanji", "hanji", "bilkul", "kardo"),  # see _KAR_DO
+    *("हाँ", "हां", "यस", "बिल्कुल", "कन्फर्म", "करदो"),
 }
 _POLITE = {"genie", "ji", "just", "now", "ok", "okay", "please", "pls", "plz", "then"}
 _WITH_A_YES = {
     *_POLITE,
     *("ahead", "do", "go", "it", "kar", "karo", "my", "of", "course", "order", "place", "thank"),
     *("thanks", "that", "the", "thing", "this", "you"),
+    # "Yes, go ahead and place the order", "yes that's right", "haan bhai order kar do"
+    *("all", "am", "and", "checkout", "continue", "correct", "done", "everything", "fine", "for"),
+    *("good", "great", "i", "is", "let", "lets", "looks", "m", "perfect", "proceed", "right", "s"),
+    *("to", "want", "with", "bhai", "bhaiya", "boss", "bro", "dear", "ha", "hai", "man", "sir"),
+    *("theek", "thik", "yaar"),
+    *("जी", "हा", "ठीक", "है", "भाई", "ऑर्डर", "आर्डर", "प्लीज", "प्लीज़", "करो", "करें"),
 }
+# "Kar do" is "do it", but "do kar do" is "make it two".
+_KAR_DO = re.compile(
+    r"\bkar ?(?:do|lo|de|dena|dijiye|dijiyega)\b|\bkar[dl]o\b"
+    r"|(?<!\S)कर ?(?:दो|दीजिए|दीजिये|दें|दे|लो|देना)(?!\S)"
+)
+# These say how many, so it isn't just a yes or a no: "2 kar do", "yes, two please".
+_HOW_MANY = re.compile(
+    r"\d|[०-९]|\b(?:two|three|four|five|six|seven|eight|nine|ten|dozen|both|ek|teen|tin|cha+r"
+    r"|pa+nch|dono)\b|\bdo (?:kar|order|plates?|chahiye|aur|de|mang)|(?<!\S)(?:दो (?=कर|ऑर्डर|प्लेट)"
+    r"|(?:एक|तीन|चार|पांच|पाँच|दोनों)(?!\S))",
+)
+_THUMBS_UP = re.compile("[👍👌✅✔🙌💯]")
 # Less than a yes. It's enough for a dish we suggested, but not to place an order.
 _FINE = {
     *("alright", "chalega", "chalo", "continue", "fine", "k", "kk", "ok", "okay", "okey", "okie"),
@@ -121,15 +143,32 @@ def _without(message: str, words: set[str]) -> str:
     return " ".join(word for word in _plain(message).split() if word not in words)
 
 
+def says_how_many(message: str) -> bool:
+    return bool(_HOW_MANY.search(message.lower()))
+
+
 def is_yes(message: str) -> bool:
-    words = _words(message)
+    """Not "yes, 2 please", which changes the order, nor "order now?", which only asks."""
+    if says_how_many(message) or message.rstrip().endswith("?"):
+        return False
+    said = _KAR_DO.sub(lambda do: "करदो" if do[0][0] == "क" else "kardo", _plain(message))
+    words = {re.sub(r"(.)\1{2,}", r"\1", word) for word in said.split()}  # "yesss"
     in_a_yes = words & _SURE and words <= _SURE | _WITH_A_YES
+    if in_a_yes and "do" in words and words & {"haan", "haa", "han", "kardo"}:
+        return False  # "haan do" may be two
     return bool(in_a_yes) or _plain(message) in YES or _without(message, _POLITE) in YES
+
+
+def asks_whether_to(message: str) -> bool:
+    """ "Order now?", "yes?": a yes, but with a question mark."""
+    return message.rstrip().endswith("?") and is_yes(message.rstrip(" ?"))
 
 
 def goes_ahead(message: str) -> bool:
     """ "Ok", "ok continue", "sounds good"."""
     words = _words(message)
+    if not words:
+        return bool(_THUMBS_UP.search(message))
     return bool(words & _FINE) and words <= _FINE | _WITH_FINE or _plain(message) in _GO_ON
 
 
@@ -145,7 +184,22 @@ def is_yes_to_an_order(message: str) -> bool:
 
 
 def is_no(message: str) -> bool:
-    return _plain(message) in NO
+    return _plain(message) in NO and not says_how_many(message)
+
+
+# "Nothing else", "no, that's all", "bas itna hi": they are done choosing.
+_ALL_DONE = re.compile(
+    r"(?:(?:no|nope|nah|ok|okay|and|but|i|think|genie|ji|yes|nahi|nahin|haan|just|please) )*"
+    r"(?:nothing(?: else| more| for now)?|no more|no other|(?:that|thats|that s|this|it)"
+    r"(?: is| s| will be| ll be)? (?:all|it|enough)|that will do|(?:i m|im|i am|we re|we are) done"
+    r"|bas(?: itna| yahi)?(?: hi)?|itna hi|(?:aur )?kuch (?:aur )?nahin?|aur nahin?|enough|done"
+    r"|बस(?: इतना)?(?: ही)?|(?:और )?कुछ (?:और )?नहीं|और नहीं)"
+    r"(?: (?:now|for|today|thanks|thank|you|please|ji|bhai|chahiye|hai|genie|चाहिए|जी|है))*"
+)
+
+
+def is_done_choosing(message: str) -> bool:
+    return bool(_ALL_DONE.fullmatch(_plain(message)))
 
 
 # "Hi", "hello again", "good morning, Genie", also in a hurry: "hlo", "hii", "hu". Not "hi, get me a
@@ -285,7 +339,22 @@ def wants_menu(message: str) -> bool:
     hindi = {"मेन्यू", "मेनू"}
     if words & hindi and words <= hindi | {"दिखाओ", "दिखा", "दो", "दिखाइए", "पूरा", "मुझे", "बताओ"}:
         return True
-    about = {"card", "entire", "full", "menu", "on", "s", "today", "whole"}
+    about = {"card", "chart", "entire", "full", "menu", "on", "s", "today", "whole", "list", "now"}
+    about |= {"available", "check", "complete", "food", "genie", "hi", "hey", "just", "it", "open"}
+    about |= {"send", "look", "at", "need", "like", "again", "back", "go", "in", "here"}
+    about |= {
+        "bhejo",
+        "chahiye",
+        "dekhna",
+        "dikhana",
+        "dikhaiye",
+        "do",
+        "de",
+        "ka",
+        "mujhe",
+        "pura",
+    }
+    about |= {"poora", "zara", "bhai", "aaj"}
     return "menu" in words and words <= _ASKING | about
 
 
@@ -325,6 +394,59 @@ def wants_restaurant_list(message: str) -> bool:
     words = _words(message)
     named = words & {*_RESTAURANTS, "places"} or {"list", "restaurant"} <= words
     return bool(named) and words <= _LISTING | _RESTAURANTS | {"places", "restaurant"}
+
+
+def asks_to_cancel(message: str) -> bool:
+    """ "Cancel my order", "cancel #12". "Cancel it" may be about anything."""
+    words = message.lower()
+    cancels = re.search(r"\bcancel|\bradd\b|रद्द|कैंसल|कैंसिल", words)
+    return bool(cancels and re.search(r"\border|#? ?\d+|ऑर्डर|आर्डर", words))
+
+
+def asks_to_empty(message: str) -> bool:
+    words = (
+        r"\b(?:empty|clear|remove|delete|discard|scrap|reset|start (?:over|again|afresh)|take|drop"
+        r"|hata\w*|khali|nikal\w*|cancel)\b|खाली|हटा|निकाल"
+    )
+    return bool(re.search(words, message.lower()))
+
+
+# "I'm vegetarian" is in app/core/memory.py. These say it of the whole order.
+_ABOUT_A_DIET = {
+    *("a", "actually", "all", "am", "and", "be", "but", "eat", "everything", "food", "for", "from"),
+    *("i", "is", "it", "jain", "keep", "m", "make", "me", "must", "no", "now", "ok", "on", "only"),
+    *(
+        "order",
+        "please",
+        "pure",
+        "should",
+        "sorry",
+        "strictly",
+        "the",
+        "this",
+        "to",
+        "today",
+        "veg",
+    ),
+    *("vegetarian", "want", "wants", "whole", "my", "oh", "also", "non", "nonveg", "meat", "eats"),
+    *("hai", "hona", "chahiye", "sirf", "khana", "sab", "शाकाहारी", "जैन", "वेज", "सिर्फ़", "खाना"),
+}
+
+
+def sets_a_diet(message: str) -> bool:
+    """ "And Jain, actually", "make it all veg": of what is in the cart too. Not "what veg dishes do
+    you have?", nor "a veg starter for my wife"."""
+    return _words(message) <= _ABOUT_A_DIET
+
+
+def without_what(message: str) -> str:
+    """ "The rice", in "the usual but without the rice"."""
+    text = message.lower()
+    after = re.search(
+        r"\b(?:without|except|excluding|minus|leave out|skip|remove|drop|not|no)\b(.*)", text
+    )
+    before = re.search(r"([\w\s\u0900-\u097f]+?)(?: (?:ke )?(?:bina|chhod\w*)\b| के बिना)", text)
+    return after[1] if after else before[1] if before else ""
 
 
 def says_instead(message: str) -> bool:
@@ -378,12 +500,17 @@ def picked_place(message: str, names: list[str]) -> str | None:
     """The restaurant a short answer takes from the list just shown: "2", or its name."""
     if not names:
         return None
-    said = _plain(message)
+    # With the numbers: Dosa Junction 7 isn't Dosa Junction 97.
+    said = " ".join(re.findall(r"\d+|[a-z]+|[\u0900-\u0963]+", message.lower()))
     # What the web app sends in a chat in Hindi
     said = said.removesuffix(" का मेन्यू दिखाओ").removesuffix(" ka menu dikhao")
+    said = re.sub(r"^(?:show (?:me )?)?(?:the )?menu of ", "", said)
     for name in names:
-        if said in {_plain(f"{before}{name}") for before in ("", "show the menu of ", "menu of ")}:
+        if said == name.lower():
             return name
+    called = [name for name in names if said == re.sub(r" \d+$", "", name.lower())]
+    if called:  # two with the same name: the question is which
+        return called[0] if len(called) == 1 else None
     picked = [] if is_yes(message) else choices(message, len(names))
     return names[picked[0]] if len(picked) == 1 else None
 
@@ -539,6 +666,48 @@ def picks_by(message: str) -> str | None:
     by = {_MOST[word] for word in words & _MOST.keys()}
     about = {*_MOST, "price", "priced", "rated", "sabse", "wala", "wali"}
     return by.pop() if len(by) == 1 and words <= _TAKING | about else None
+
+
+def asks_which_is(message: str) -> str | None:
+    """ "Which one is the cheapest?", about the dishes shown."""
+    words = _words(message)
+    by = {_MOST[word] for word in words & _MOST.keys()} - {"rating"}
+    around = {
+        "which",
+        "what",
+        "whats",
+        "s",
+        "is",
+        "are",
+        "one",
+        "dish",
+        "the",
+        "of",
+        "them",
+        "these",
+    }
+    around |= {
+        "those",
+        "in",
+        "price",
+        "kaun",
+        "kaunsa",
+        "sa",
+        "si",
+        "hai",
+        "sabse",
+        "and",
+        "so",
+        "ok",
+    }
+    asks = words & {"which", "what", "whats", "kaun", "kaunsa"}
+    return by.pop() if asks and len(by) == 1 and words <= around | _MOST.keys() else None
+
+
+def orders_the_rest(message: str) -> bool:
+    """ "No thanks, place the order", "ok order it": the cart as it is."""
+    rest = re.sub(r"^\W*(?:no|nope|nah|nahi)\b\W*(?:thanks|thank you)?\W*", "", message.lower())
+    return is_yes_to_an_order(rest)
 
 
 def sorted_by(message: str) -> str | None:

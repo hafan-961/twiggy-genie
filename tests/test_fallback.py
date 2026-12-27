@@ -226,3 +226,9 @@ async def test_takes_plain_text_but_not_an_empty_or_refused_answer(service):
     service.message = None
     with pytest.raises(httpx.HTTPStatusError, match="429"):
         await service.act([HumanMessage("hi")], [])
+
+
+async def test_nobody_waits_a_minute(monkeypatch):
+    monkeypatch.setattr(fallback, "LONGEST_SECONDS", 0.3)
+    with pytest.raises(AllModelsBusy):
+        await answered_by(FallbackModel([Scripted("slow", *[9] * 9), Scripted("slower", *[9] * 9)]))

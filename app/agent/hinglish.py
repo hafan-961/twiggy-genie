@@ -130,7 +130,7 @@ def _is_known(word: str) -> bool:
 
 # Every word that hindi.py writes. Where people say the English word, it's that.
 _PAIRS = (
-    "अंदर andar|अक्सर aksar|अगर agar|अच्छी acchi|अनुमान estimate|अपनी apni|अपने apne|"
+    "अंडा anda|अंदर andar|बनने banne|अक्सर aksar|अगर agar|अच्छी acchi|अनुमान estimate|अपनी apni|अपने apne|"
     "अब ab|अभी abhi|आ aa|आएगा aayega|आगे aage|आता aata|आप aap|आपका aapka|आपकी aapki|"
     "आपके aapke|आपको aapko|आपने aapne|आया aaya|इंडियन Indian|इतना itna|इनमें inme|इस is|"
     "इसकी iski|इसके iske|इसमें isme|इसलिए isliye|इससे isse|इसे ise|उसका uska|उसमें usme|"
@@ -139,12 +139,13 @@ _PAIRS = (
     "कहिए kahiye|का ka|कार्ट cart|कि ki|किया kiya|किस kis|किसी kisi|की ki|कीजिए kijiye|"
     "कुछ kuch|कुल kul|के ke|को ko|कोई koi|कोशिश koshish|कौन kaun|क्या kya|खाते khaate|"
     "खाना khana|खाने khane|खाली khaali|खुला khula|खुले khule|खुलेगा khulega|खुशी khushi|"
-    "गई gayi|गया gaya|चलेगा chalega|चाइनीज़ Chinese|चाहिए chahiye|चीज़ें cheezein|"
+    "गई gayi|गया gaya|चलेगा chalega|चाइनीज़ Chinese|चाहिए chahiye|चीज़ें cheezein|चीज़ cheez|लिखी likhi|"
     "चुका chuka|चुके chuke|चुनिए chuniye|चेकआउट checkout|छिपाई chhupayi|छोड़ chhod|"
     "जगह jagah|जब jab|जल्दी jaldi|ज़रा zara|ज़्यादा zyada|जा ja|जाएगा jayega|"
     "जाएगी jayegi|जाओ jao|जाता jaata|जानकारी jaankari|जिनके jinke|जिनी Genie|जैन Jain|"
     "जैसे jaise|जो jo|जोड़ jod|जोड़ना jodna|ट्रैक track|ठीक theek|डाइट diet|डाल daal|"
     "डालिए daaliye|डिलीवरी delivery|डिश dish|डेमो demo|तक tak|तरह tarah|तीखा teekha|"
+    "चैट chat|वीगन vegan|होना hona|ज़रूरी zaroori|"
     "तीखी teekhi|तेज़ tez|तैयार taiyaar|तो toh|था tha|दाम daam|दिखाई dikhayi|"
     "दिखाओ dikhao|दिया diya|दूँ doon|दूसरा doosra|दूसरी doosri|दूसरे doosre|दे de|"
     "देख dekh|देखने dekhne|देखिए dekhiye|देने dene|दोपहर dopahar|नंबर number|नकली nakli|"

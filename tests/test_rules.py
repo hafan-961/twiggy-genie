@@ -370,3 +370,49 @@ def test_order_limit(before, total, asked, budget, refused):
     with pytest.raises(AppError) as error:
         rules.check_order_limit(before, total, asked, budget)
     assert error.value.code == "LIMIT_EXCEEDED"
+
+
+@pytest.mark.parametrize(
+    "text, vegan",
+    [
+        ("vegan food please", True),
+        ("I don't eat meat I'm vegan", True),
+        ("no, vegan", True),
+        ("nothing non-vegan", True),
+        ("hi dont need vegan food", False),
+        ("I don’t want any vegan food", False),
+        ("I'm not a vegan", False),
+        ("vegan nahi chahiye", False),
+        ("non-vegan is fine", False),
+    ],
+)
+def test_vegan_only_if_they_want_it(text, vegan):
+    assert rules.wants_vegan(text) is vegan
+    assert rules.mentioned_allergens(text) == (["dairy", "egg"] if vegan else [])
+
+
+@pytest.mark.parametrize(
+    "text, refused",
+    [
+        ("avoid non veg", True),
+        ("avoid non veg food", True),
+        ("no meat please", True),
+        ("anything but non veg", True),
+        ("non veg nahi chahiye", True),
+        ("नॉन वेज मत दिखाओ", True),
+        ("no, non veg", False),
+        ("nothing but non veg", False),
+        ("don't you have non veg", False),
+        ("is there no non veg?", False),
+        ("non veg nahi hai", False),  # "there is none"
+        ("dont show me veg only non veg", False),
+        ("I don't want veg food", False),
+    ],
+)
+def test_refuses_non_veg_in_plain_words(text, refused):
+    assert rules.refuses_nonveg(text) is refused
+
+
+def test_no_veg_food_means_non_veg():
+    assert rules.wants_nonveg("I don't want veg food")
+    assert not rules.wants_nonveg("no veg biryani")

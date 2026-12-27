@@ -55,6 +55,12 @@ def hindi(text):
             ["Rasmalai", "सुरक्षित नहीं", "dairy, tree_nut"],
         ),
         ("From now on I'll leave out every dish with dairy or eggs.", ["dairy या eggs", "नहीं"]),
+        ("In this chat I'll leave out every dish with soy or eggs.", ["चैट", "soy या eggs", "नहीं"]),
+        ("In this chat I'll show you only vegetarian dishes.", ["चैट", "सिर्फ़ शाकाहारी"]),
+        ("Okay, dishes with soy or eggs can show up in this chat again.", ["soy या eggs", "फिर से"]),
+        ("Okay, it doesn't have to be vegetarian.", ["शाकाहारी", "ज़रूरी नहीं"]),
+        ("Your profile says no dairy, so I still leave that out.", ["प्रोफ़ाइल", "dairy नहीं"]),
+        ("Okay, it doesn't have to be vegan.", ["वीगन", "ज़रूरी नहीं"]),
         ("I removed Lemon Rice: it has peanut.", ["Lemon Rice", "peanut"]),
         ("Grill Co 43 is closed until 10:30 am. Choose another.", ["Grill Co 43 सुबह 10:30 बजे तक"]),
         (
@@ -368,3 +374,23 @@ async def test_a_model_never_puts_allergies_into_its_own_words():
     text = "The label lists dairy, but no nuts."
     said, asked = await translated(text, "1| इसमें कुछ नहीं है।")
     assert said == text and asked == []
+
+
+@pytest.mark.parametrize(
+    "english",
+    [
+        "I've removed the Fruit Custard. It's 3 x Jeera Rice now.",
+        "There's no paneer in your cart, only the Masala Dosa and the Jeera Rice.",
+        "What would you like to change?",
+        "Shall I take everything out of your cart?",
+        "Shall I cancel order #12, Rs 340?",
+        "The label of the Pani Puri (Regular) lists gluten and dairy, but not eggs.",
+        "The label of the Jeera Rice lists no allergens.",
+        "Under Rs 300, here's the menu:",
+        'There is more on the menu: say "show more", or name a dish, a restaurant or a cuisine: '
+        "Chinese, Desserts.",
+    ],
+)
+def test_the_new_sentences_need_no_model(english):
+    assert all(ready for _, ready in rules_in_hindi._line(english))
+    assert all(ready for _, ready in rules_in_hindi._line(english, "Hinglish"))

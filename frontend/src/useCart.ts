@@ -35,8 +35,10 @@ export type CartControl = {
   reload: () => Promise<void>
   /** Throws an ApiError if the server refuses. */
   change: (change: CartChange) => Promise<void>
-  /** Turns an ignored limit back on. */
-  restoreLimit: () => Promise<void>
+  /** Turns an ignored limit back on. The server takes out what went past it. Gives the new cart. */
+  restoreLimit: () => Promise<CartView | void>
+  /** A new chat: what the old one left out may show up again. */
+  allowAgain: () => Promise<void>
 }
 
 export function useCart(): CartControl {
@@ -81,7 +83,19 @@ export function useCart(): CartControl {
   )
 
   const restoreLimit = useCallback(
-    () => ask(() => api<CartView>('/cart/limit', { method: 'DELETE' })).catch(reload),
+    async () => {
+      let after: CartView | undefined
+      try {
+        await ask(async () => (after = await api<CartView>('/cart/limit', { method: 'DELETE' })))
+        return after
+      } catch {
+        await reload()
+      }
+    },
+    [ask, reload],
+  )
+  const allowAgain = useCallback(
+    () => ask(() => api<CartView>('/cart/allergens', { method: 'DELETE' })).catch(reload),
     [ask, reload],
   )
 
@@ -89,5 +103,5 @@ export function useCart(): CartControl {
     reload()
   }, [reload])
 
-  return { view, problem, reload, change, restoreLimit }
+  return { view, problem, reload, change, restoreLimit, allowAgain }
 }

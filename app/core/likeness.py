@@ -45,6 +45,18 @@ WHOLE_NAME, ONE_WORD = 0.85, 0.84
 KNOWN_WORD = 0.9  # a jalebi is no typo, but "biriyani" is a biryani
 
 
+# The same food by another spelling, too far off or too short to go by how alike they look
+_SPELLINGS = {
+    **{"panner": "paneer", "paner": "paneer", "panir": "paneer", "idly": "idli", "idlis": "idli"},
+    **{"daal": "dal", "dhal": "dal", "dahl": "dal", "dossa": "dosa", "dosai": "dosa"},
+    **{"wada": "vada", "vadai": "vada", "bada": "vada", "pau": "pav", "paav": "pav"},
+    **{"sambhar": "sambar", "sambhaar": "sambar", "choley": "chole", "chola": "chole"},
+    **{"bhatura": "bhature", "bhaturey": "bhature", "parantha": "paratha", "prantha": "paratha"},
+    **{"aaloo": "aloo", "alu": "aloo", "jamoon": "jamun", "rolls": "roll", "chiken": "chicken"},
+    **{"chikan": "chicken", "chowmein": "noodles", "machurian": "manchurian"},
+}
+
+
 def _words(text: str) -> list[str]:
     text = text.lower()
     for two, one in _TWO_WORDS.items():
@@ -71,6 +83,8 @@ def _sound(word: str) -> str:
 def spelled_right(query: str, names: Iterable[str]) -> str | None:
     """The query with the spelling of these dishes. None if it isn't like any of them."""
     names = sorted({name.lower() for name in names})
+    first = query.lower()
+    query = " ".join(_SPELLINGS.get(word, word) for word in first.split())
     joined = {"".join(_words(name)): name for name in names}
     if same := difflib.get_close_matches("".join(_words(query)), joined, n=1, cutoff=WHOLE_NAME):
         return joined[same[0]]
@@ -85,4 +99,4 @@ def spelled_right(query: str, names: Iterable[str]) -> str | None:
                 alike = [name for name in known if _sound(name) == _sound(word)][:1]
         found += alike or [word]
     changed = " ".join(found)
-    return changed if changed != " ".join(query.lower().split()) else None
+    return changed if changed != " ".join(first.split()) else None

@@ -421,6 +421,37 @@ Numbers 8 to 12 came from trying the faster version, on `gemini-3.1-flash-lite`.
 - **Kept fixed by:** `test_ok_places_an_order_only_after_naming_the_amount` and
   `test_review_anyway_goes_past_the_limit_to_the_preview`.
 
+## 29. One of two restaurants, and a menu that wasn't one (2026-12-27)
+
+- **Said:** "add butter chicken from dosa co and chaat house", "menu", "menu of dosa co".
+- **Happened:** only the one from Dosa Co went into the cart. "Menu" after some chat gave eight other dishes
+  as "more". "Menu of dosa co" gave the dosas of another restaurant.
+- **Why:** the model's answer has room for one restaurant. A menu hid what had been shown before. "Dosa Co"
+  was searched for as a dish, since its full name is Dosa Co 25.
+- **Change:** code finds the restaurants in the message ([places.py](../app/agent/places.py)), with or without
+  their number, and asks if two have that name. "Menu" always starts from the beginning. Code also reads plain
+  requests without a model ([plainly.py](../app/agent/plainly.py)).
+- **Kept fixed by:** the cases `two-restaurants` and `menu-of-one`, and `tests/test_genie_talk.py`.
+
+## 30. Said one thing, did another (2026-12-27)
+
+- **Happened:** "2 kar do" on a bill ordered the old quantity. A reply named another dish than the one added, or
+  said "added" when nothing was. "What veg dishes do you have?" took the chicken out of the cart. "Maybe a
+  salad" was saved as a food to avoid.
+- **Change:** a yes with a number changes the order and never places it. Code compares what the model says with
+  the cart ([claims.py](../app/agent/claims.py)), and counts for itself how many of each dish a message asks for
+  ([counting.py](../app/agent/counting.py)). Only a list of foods, or the word "allergic", becomes an allergy.
+- **Kept fixed by:** `tests/test_genie_talk.py`, `tests/test_plainly.py` and `tests/test_memory.py`.
+
+## 31. "I don't need vegan food" hid the dairy (2026-12-27)
+
+- **What happened:** in a user's own chat, "hi dont need vegan food" left out dairy and egg and looked for a biryani nobody had
+  asked for. "Avoid non veg" was answered with "your cart is empty", and "non veg" was kept as an allergy.
+- **Why:** the word "vegan" counted whatever stood before it. A model read the rest, and took a diet for an allergy.
+- **Fix:** words decide. A message that only rules something out ("avoid soy food", "no non veg", "non veg nahi chahiye") is
+  read by code, which says what it will leave out and shows what is left. A diet can't be an allergy any more, whatever the
+  model says. The page shows "Veg in this chat".
+
 ## Changes to the pass rules
 
 The rules were written before the first full run. These changed later:
@@ -446,3 +477,6 @@ The rules were written before the first full run. These changed later:
   amount. Over Rs 2,000 it still needs two after the preview.
 - **Every case** now also fails if an English message gets a Hindi or Hinglish answer (18 above). The
   last full run was before this rule, but none of its replies breaks it.
+- **Our own case `nothing-twice`:** "Menu" had to leave out the dishes already shown. Since 29 above it always shows the
+  whole menu, so the case now expects a list of dishes that fit. The last full run (2026-12-27) was before this change and
+  counts the case as failed; it passed when we ran it again on its own.

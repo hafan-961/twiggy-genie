@@ -74,7 +74,7 @@ export default function Compare({ dishes, shop, said, by: asked, heading }: Prop
         </ul>
         {heading === 'h2' && sorted.length > FEW && (
           <Button kind="quiet" aria-expanded={all} onClick={() => setAll(!all)}>
-            {all ? 'Show fewer' : `Show all ${sorted.length} places`}
+            {all ? 'Show less' : `Show all ${sorted.length} places`}
           </Button>
         )}
       </div>

@@ -14,6 +14,7 @@ from app.config import Settings
 from app.core import cart, catalog, orders
 from app.core.schemas import (
     CUISINES,
+    LONGEST_QUERY,
     AllergenList,
     CartChange,
     CartView,
@@ -48,7 +49,10 @@ def register_tools(mcp: FastMCP, settings: Settings, sessions: Sessions) -> None
     async def search_restaurants(
         query: Annotated[
             str | None,
-            Field(description="Dish, restaurant or cuisine name. Leave diet and allergies out"),
+            Field(
+                max_length=LONGEST_QUERY,
+                description="Dish, restaurant or cuisine name. Leave diet and allergies out",
+            ),
         ] = None,
         cuisine: Annotated[
             str | None,

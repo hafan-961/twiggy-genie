@@ -5,6 +5,8 @@ import { Button, Icon, IconButton, Logo } from './parts.tsx'
 import { link } from './useRoute.ts'
 import { onlyByName } from './start/food.ts'
 import StopAvoiding from './start/StopAvoiding.tsx'
+import type { ChatRule } from './start/chatRules.ts'
+import StopInChat from './start/StopInChat.tsx'
 import type { Profile } from './types.ts'
 import { useWide } from './useWide.ts'
 import { allergenName, inWords, isLabelled } from './words.ts'
@@ -14,6 +16,10 @@ type Props = {
   page?: string
   profile: Profile
   avoid: string[] // from the profile, and said in the chat
+  chatDiet?: string | null // asked for in the chat
+  busy: boolean // Genie is still answering
+  /** Take back what was only said in the chat. */
+  onStopInChat: (rule: ChatRule) => void
   /** Something has been said. */
   chatting: boolean
   onStartOver: () => void
@@ -28,7 +34,7 @@ export default function Header({ page = '', chatting, onStartOver, cart, ...rest
   const back = chatting ? 'Back to chat' : 'Ask Genie'
   return (
     <header className="top">
-      <a className="brand" href={link.genie} aria-label="Twiggy Genie, start">
+      <a className="brand" href={link.home} aria-label="Twiggy Genie, start">
         <Logo size={34} />
         <span>Twiggy Genie</span>
       </a>
@@ -42,7 +48,7 @@ export default function Header({ page = '', chatting, onStartOver, cart, ...rest
       </nav>
       <Rules {...rest} />
       <div className="right">
-        {page ? (
+        {page && (chatting || page !== 'home') ? (
           <a className={wide ? 'link' : 'icon-btn'} href={link.genie} title={wide ? undefined : back}>
             {wide ? back : <Icon name="chat" />}
             {!wide && <span className="sr-only">{back}</span>}
@@ -73,14 +79,24 @@ export default function Header({ page = '', chatting, onStartOver, cart, ...rest
 function Rules({
   profile,
   avoid,
+  chatDiet,
+  busy,
+  onStopInChat,
   onProfile,
   onSaved,
-}: Pick<Props, 'profile' | 'avoid' | 'onProfile' | 'onSaved'>) {
+}: Pick<
+  Props,
+  'profile' | 'avoid' | 'chatDiet' | 'busy' | 'onStopInChat' | 'onProfile' | 'onSaved'
+>) {
   const row = useRef<HTMLDivElement>(null)
   const first = useRef<HTMLButtonElement>(null)
   const [stopping, setStopping] = useState<string | null>(null) // the allergy they tapped
+  const [inChat, setInChat] = useState<ChatRule | null>(null) // or one that was said in the chat
 
-  const diet = (DIETS.find(({ id }) => id === profile.diet) ?? DIETS[0]).short
+  const nameOf = (diet: string) => (DIETS.find(({ id }) => id === diet) ?? DIETS[0]).short
+  // "Avoid non veg" counts for the chat only. In a Jain's or a vegetarian's it changes nothing.
+  const stricter = chatDiet && chatDiet !== profile.diet && profile.diet !== 'jain'
+  const diet = stricter ? `${nameOf(chatDiet)} in this chat` : nameOf(profile.diet)
   const saved = (id: string) => profile.allergens.includes(id) // the others were said in the chat
   // What nobody can check comes first, so that it isn't the one behind "+2 more".
   const rules = [...avoid.filter((id) => !isLabelled(id)), ...avoid.filter(isLabelled)]
@@ -108,7 +124,7 @@ function Rules({
 
   const hidden = rules.slice(fit.room).map((id) => `no ${allergenName(id)}`)
   // With nothing to leave out there is little to say, so on a narrow page this gives way.
-  const free = profile.diet === 'nonveg' && rules.length === 0
+  const free = profile.diet === 'nonveg' && rules.length === 0 && !stricter
   return (
     <div
       className={`rules ${free ? 'free' : ''}`}
@@ -119,21 +135,22 @@ function Rules({
       <button
         ref={first}
         type="button"
-        title="Change what you eat"
-        aria-label={`You eat ${diet.toLowerCase()}. Change it`}
-        onClick={onProfile}
+        title={stricter ? 'Remove this from the chat' : 'Change what you eat'}
+        aria-label={`You eat ${diet.toLowerCase()}. ${stricter ? 'Remove' : 'Change'} it`}
+        onClick={stricter ? () => setInChat({ diet: chatDiet }) : onProfile}
       >
         <span className="chip on">
           <Icon name="tick" size={14} />
           {diet}
+          {stricter && <Icon name="cross" size={12} />}
         </span>
       </button>
       {rules.slice(0, fit.room).map((id) => (
         <Avoiding
           key={id}
           allergen={id}
-          onStop={saved(id) ? () => setStopping(id) : undefined}
-          onProfile={onProfile}
+          inChat={!saved(id)}
+          onStop={() => (saved(id) ? setStopping(id) : setInChat({ allergen: id }))}
         />
       ))}
       {hidden.length > 0 && (
@@ -155,33 +172,39 @@ function Rules({
           if (document.activeElement === document.body) first.current?.focus()
         }}
       />
+      <StopInChat
+        rule={inChat}
+        busy={busy}
+        onStop={onStopInChat}
+        onClose={() => setInChat(null)}
+      />
     </div>
   )
 }
 
 type AvoidingProps = {
   allergen: string
-  onStop?: () => void // only for what is in the profile
-  onProfile: () => void
+  inChat: boolean // only said in the chat, so not in the profile
+  onStop: () => void
 }
 
 /** "No soy". It says so if restaurants don't label it: then nobody can be sure. */
-function Avoiding({ allergen, onStop, onProfile }: AvoidingProps) {
+function Avoiding({ allergen, inChat, onStop }: AvoidingProps) {
   const name = allergenName(allergen)
   const sure = isLabelled(allergen)
-  const notes = [...(onStop ? [] : ['Said in this chat']), ...(sure ? [] : [onlyByName(name)])]
-  const label = onStop ? `Stop avoiding ${name}` : `No ${name}`
+  const notes = [...(inChat ? ['Said in this chat'] : []), ...(sure ? [] : [onlyByName(name)])]
+  const label = `Stop avoiding ${name}`
   return (
     <button
       type="button"
       title={notes.join('. ') || label}
       aria-label={[label, ...notes].join('. ')}
-      onClick={onStop ?? onProfile}
+      onClick={onStop}
     >
       <span className={`chip ${sure ? 'on' : 'unsure'}`}>
         {sure ? <Icon name="tick" size={14} /> : <Icon name="unsure" size={16} />}
         No {name}
-        {onStop && <Icon name="cross" size={12} />}
+        <Icon name="cross" size={12} />
       </span>
     </button>
   )

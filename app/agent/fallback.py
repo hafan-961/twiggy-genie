@@ -23,6 +23,8 @@ ROUNDS = 3
 # to the same model is usually quick.
 REST_SECONDS = 60
 SILENT_TOO_OFTEN = 3
+# Nobody waits longer than this for a chat. Then code does what it can, or says it's busy.
+LONGEST_SECONDS = 20
 # Before asking again when everyone has failed.
 PAUSE_SECONDS = 1
 
@@ -66,6 +68,13 @@ class FallbackModel:
         return await self._first_answer(lambda model: model.act(messages, tools))
 
     async def _first_answer[T](self, ask: Callable[[Model], Awaitable[T]]) -> T:
+        try:
+            async with asyncio.timeout(LONGEST_SECONDS):
+                return await self._race(ask)
+        except TimeoutError:
+            raise AllModelsBusy from None
+
+    async def _race[T](self, ask: Callable[[Model], Awaitable[T]]) -> T:
         order = sorted(self.models, key=self._is_resting)  # stays in order otherwise
         rounds = max(ROUNDS, len(order) + 1)
         failed: set[Model] = set()

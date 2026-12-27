@@ -21,18 +21,29 @@ export type ChatProps = {
   profile: Profile
   hasOrdered: boolean
   usual: Order | null
+  /** They want the start screen, whatever has been said. */
+  home: boolean
   /** Another page is open. The chat stays as it is, with what was being typed. */
   hidden: boolean
 }
 
 const touch = window.matchMedia('(pointer: coarse)')
 
-export default function Chat({ chat, shop, food, profile, hasOrdered, usual, hidden }: ChatProps) {
+export default function Chat({
+  chat,
+  shop,
+  food,
+  profile,
+  hasOrdered,
+  usual,
+  home,
+  hidden,
+}: ChatProps) {
   const { messages, busy } = chat
   const talk = useTalk(chat)
-  const empty = messages.length === 0
+  const empty = home || messages.length === 0
   const lastReply = messages.findLast((message) => message.role === 'genie')
-  const area = useScrolling(messages, busy, hidden, chat.voiced)
+  const area = useScrolling(messages, busy, hidden || home, chat.voiced)
   const box = useRef<HTMLTextAreaElement>(null)
   const you = firstName(profile.name)
 

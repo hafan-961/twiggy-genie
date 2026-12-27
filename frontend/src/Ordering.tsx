@@ -13,6 +13,7 @@ import DishPage from './food/DishPage.tsx'
 import { RestaurantPage, RestaurantsPage } from './food/RestaurantsPage.tsx'
 import Header from './Header.tsx'
 import { Button, Dialog, Notice } from './parts.tsx'
+import { ruleName, takenBack, type ChatRule } from './start/chatRules.ts'
 import { asLabelled } from './start/food.ts'
 import ProfilePanel, { type ProfileField } from './start/ProfilePanel.tsx'
 import type { CartChange, Dish, Order, Problem, Profile } from './types.ts'
@@ -34,6 +35,9 @@ const focus = (what: string) =>
   requestAnimationFrame(() => document.querySelector<HTMLElement>(what)?.focus())
 
 /** A question or a problem on top of the page, so that it is seen wherever that has scrolled to. */
+const LOOK_MS = 10_000
+const WATCHED_MS = 3 * 60_000
+
 type Popup = Problem & { yes?: { label: string; go: () => void }; no: string }
 
 export default function Ordering({ profile, onSaved, onLogOut }: Props) {
@@ -93,6 +97,24 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
     return () => document.removeEventListener('visibilitychange', look)
   }, [reload, find])
 
+  // Or changes it while this page is open, next to it. Not when nobody has touched the page for a
+  // while: each look keeps the database awake.
+  const { busy } = chat
+  useEffect(() => {
+    let touched = Date.now()
+    const onTouch = () => (touched = Date.now())
+    const events = ['pointermove', 'pointerdown', 'keydown', 'focus'] as const
+    for (const name of events) window.addEventListener(name, onTouch, { passive: true })
+    const timer = setInterval(() => {
+      const there = document.visibilityState === 'visible' && Date.now() - touched < WATCHED_MS
+      if (there && !busy) reload()
+    }, LOOK_MS)
+    return () => {
+      clearInterval(timer)
+      for (const name of events) window.removeEventListener(name, onTouch)
+    }
+  }, [reload, busy])
+
   const items = cart.view?.items ?? []
   const avoid = [
     ...new Set([
@@ -145,7 +167,7 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
       await change({
         dish_id: dish.id,
         quantity: said?.quantity ?? 1,
-        exclude_allergens: said?.exclude_allergens ?? chat.avoid,
+        exclude_allergens: chat.avoid, // not the list's: they may have taken one back since
         // A list from "under ₹200" must not bring back a limit they chose to ignore.
         max_total: ignored ? undefined : said?.max_total,
       })
@@ -205,6 +227,32 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
     return cart.reload()
   }
 
+  /** Over the limit is only for an order without one, so what went past it comes out. */
+  async function turnLimitOn() {
+    const after = await cart.restoreLimit()
+    if (!after) return
+    const left = new Map(after.items.map((item) => [item.dish_id, item.quantity]))
+    const out = items
+      .map((item) => ({ name: item.name, many: item.quantity - (left.get(item.dish_id) ?? 0) }))
+      .filter(({ many }) => many > 0)
+      .map(({ name, many }) => `${many} × ${name}`)
+    if (!out.length) return
+    setPopup({
+      title: `Your ${rupees(after.limits.default_budget ?? 0)} limit is back on`,
+      text: `I took out ${inWords(out, 'and')}, so that your cart fits it.`,
+      no: 'Okay',
+    })
+  }
+
+  // Only said in the chat. What is in the profile is changed there.
+  const inChat: ChatRule[] = avoid
+    .filter((id) => !profile.allergens.includes(id))
+    .map((allergen) => ({ allergen }))
+  if (chat.diet && chat.diet !== profile.diet && profile.diet !== 'jain') {
+    inChat.unshift({ diet: chat.diet })
+  }
+  const stopInChat = (rule: ChatRule) => void chat.send(takenBack(rule))
+
   const limit = cart.view?.limits.max_total
   const overLimit = !!limit && !!cart.view && cart.view.total > limit
   const bill: BillProps = {
@@ -214,7 +262,7 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
     onQuantity: (dish_id, quantity) => change({ dish_id, quantity }),
     onRestoreLimit: () => {
       chat.cartChanged()
-      cart.restoreLimit()
+      void turnLimitOn()
     },
     waiting: chat.waiting,
     busy: chat.busy,
@@ -244,11 +292,15 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
           page={page}
           profile={profile}
           avoid={avoid}
+          chatDiet={chat.diet}
+          busy={chat.busy}
+          onStopInChat={stopInChat}
           chatting={said}
           onStartOver={() => {
             chat.startOver()
             // "Under ₹150" was said in the old chat, so it goes with it. An ignored limit stays off.
             if (cart.view?.limits.max_total) cart.restoreLimit()
+            if (inChat.length) cart.allowAgain() // "no dairy" was for that chat, too
           }}
           onProfile={() => setEditing('diet')}
           onSaved={saved}
@@ -272,6 +324,7 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
           profile={profile}
           hasOrdered={following.hasOrdered}
           usual={following.usual}
+          home={page === 'home'}
           hidden={['dishes', 'dish', 'restaurants'].includes(page)}
         />
         {page === 'dishes' && !rest[0] && (
@@ -330,6 +383,14 @@ export default function Ordering({ profile, onSaved, onLogOut }: Props) {
       <ProfilePanel
         profile={profile}
         field={editing}
+        inChat={inChat.map((rule) => ({
+          name: ruleName(rule),
+          stop: () => {
+            setEditing(null)
+            stopInChat(rule)
+          },
+        }))}
+        busy={chat.busy}
         onClose={() => setEditing(null)}
         onSaved={saved}
         onAgain={(order) => void orderAgain(order.items)}

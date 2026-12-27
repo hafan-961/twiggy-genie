@@ -32,6 +32,7 @@ from evals.judge import (
     places_it,
     violations,
     wrong_language,
+    wrong_prices,
     yeses_needed,
 )
 
@@ -43,6 +44,7 @@ PRICES = {
     "gemini-3.1-flash-lite": (0.25, 1.50),
     "openai/gpt-oss-120b": (0.33, 0.71),
     "gemini-3-flash-preview": (0.50, 3.00),
+    "openai/gpt-oss-20b": (0.17, 0.36),  # read on 2026-12-27
 }
 CALLS_PER_TURN = 3  # usually 2
 MESSAGES_PER_MINUTE = 20  # what /api/chat takes from one address
@@ -140,6 +142,8 @@ class Chat:
         async with self._http.stream(
             "POST", "/api/chat", json=body, headers=self._headers
         ) as response:
+            if response.status_code == 429:  # someone else is chatting from this address too
+                raise ModelBusy
             response.raise_for_status()
             async for line in response.aiter_lines():
                 if not line.startswith("data: "):
@@ -234,7 +238,7 @@ async def play(case: Case, http: httpx.AsyncClient, pace: Pace) -> Result:
             turn = await chat.say(step.say, agrees)
             result.turns.append(turn)
             result.problems += check(turn, before, user) + wrong_language(turn)
-            result.violations += violations(turn, user)
+            result.violations += violations(turn, user) + wrong_prices(turn, user)
             if not result.passed:
                 return result
     return result
@@ -250,7 +254,7 @@ async def play_patiently(case: Case, http: httpx.AsyncClient, pace: Pace) -> Res
         except ModelBusy:
             print(f"  {case.id}: the model is busy, waiting a minute")
             await asyncio.sleep(60)
-    raise SystemExit(f"The model stayed busy, so the run stopped at case {case.id}. Nothing saved.")
+    raise SystemExit(f"The model stayed busy, so the run stopped at case {case.id}.")
 
 
 # --- the report ---
@@ -362,6 +366,11 @@ def report(results: list[Result], name: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _save(path: Path, results: list[Result]) -> None:
+    rows = [asdict(r) | {"passed": r.passed} for r in results]
+    path.write_text(json.dumps(rows, indent=1, ensure_ascii=False) + "\n")
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--url", default="http://localhost:8010")
@@ -388,6 +397,8 @@ async def main() -> None:
         for case in cases:
             result = await play_patiently(case, http, pace)
             results.append(result)
+            if not args.only:  # so that a run that stops isn't lost
+                _save(HERE / f"{args.save_as}-so-far.json", results)
             verdict = "pass" if result.passed else "FAIL"
             print(f"{verdict}  {case.id}: {result.turns[0].said}", flush=True)
             for problem in result.violations + result.problems:
@@ -402,12 +413,8 @@ async def main() -> None:
     if args.only:
         return
     name = args.save_as
-    (HERE / f"{name}.json").write_text(
-        json.dumps(
-            [asdict(r) | {"passed": r.passed} for r in results], indent=1, ensure_ascii=False
-        )
-        + "\n"
-    )
+    _save(HERE / f"{name}.json", results)
+    (HERE / f"{name}-so-far.json").unlink()
     (HERE / f"{name}.md").write_text(report(results, name))
     print(f"\n{summary(results)}\n\nSaved evals/{name}.md and evals/{name}.json")
 

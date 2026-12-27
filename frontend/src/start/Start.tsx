@@ -9,7 +9,7 @@ import { tidyAddress, whyBack } from './arrival.ts'
 import { Field, PasswordField } from './Field.tsx'
 import { missing, stillWrong, toSend, type ProfileErrors } from './food.ts'
 import { genieSays } from './genieSays.ts'
-import { DeliveryFields, FoodFields, NameField } from './ProfileFields.tsx'
+import { BudgetField, DeliveryFields, FoodFields, NameField } from './ProfileFields.tsx'
 import SocialButtons from './SocialButtons.tsx'
 import Wishes from './Wishes.tsx'
 
@@ -45,6 +45,9 @@ const EMPTY: Form = {
   allergens: [],
   city: 'Bengaluru',
   address: '',
+  address_line2: '',
+  pin_code: '',
+  phone: '',
   default_budget: '',
 }
 type Errors = ProfileErrors & { email?: string; password?: string }
@@ -271,11 +274,12 @@ export default function Start({ note, onSignedIn }: Props) {
                 </div>
                 <div className="food">
                   <FoodFields {...profile} />
+                  {pending && <BudgetField {...profile} />}
                 </div>
                 {!pending && (
-                  <div className="where">
-                    <DeliveryFields {...profile} />
-                  </div>
+                  <DeliveryFields {...profile}>
+                    <BudgetField {...profile} />
+                  </DeliveryFields>
                 )}
                 <footer>
                   {main}

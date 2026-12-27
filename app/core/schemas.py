@@ -79,8 +79,11 @@ class Suggestion(DishAtPlace):
     )
 
 
+LONGEST_QUERY = 100
+
+
 class SearchFilters(BaseModel):
-    query: str | None = Field(None, description="Dish or restaurant name")
+    query: str | None = Field(None, max_length=LONGEST_QUERY, description="Dish or restaurant name")
     cuisine: str | None = None
     veg_only: bool = False
     jain_only: bool = False

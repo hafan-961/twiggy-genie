@@ -161,3 +161,13 @@
     }
   }
 }
+
+/* In the profile: what was only said in the chat, each with a way to take it back. */
+.in-chat {
+  & > div {
+    @apply flex flex-wrap gap-1.5;
+  }
+  & button {
+    @apply flex min-h-11 items-center rounded-full disabled:opacity-60;
+  }
+}

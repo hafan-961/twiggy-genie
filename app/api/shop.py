@@ -95,6 +95,13 @@ async def restore_limit(user_id: UserId, sessions: Db, settings: Config) -> Cart
     return await cart.view_cart(sessions, user_id, enforce_hours=settings.enforce_hours)
 
 
+@router.delete("/cart/allergens")
+async def allow_again(user_id: UserId, sessions: Db, settings: Config) -> CartView:
+    """A new chat: what the old one left out may be shown again. The profile still counts."""
+    await cart.allow_again(sessions, user_id, None)
+    return await cart.view_cart(sessions, user_id, enforce_hours=settings.enforce_hours)
+
+
 @router.post("/orders/preview")
 async def preview_order(
     body: PreviewIn, user_id: UserId, sessions: Db, settings: Config

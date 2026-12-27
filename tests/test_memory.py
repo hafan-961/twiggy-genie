@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.agent.remembering import asks_what_we_know, liking, only_tells, to_forget
 from app.core import auth, memory
 from app.core.memory import MOST_KEPT, Fact, Told, read
+from app.core.rules import mentioned_allergens
 from app.db.models import Memory, User
 
 
@@ -297,3 +298,51 @@ async def test_keeps_the_latest_ones_if_there_are_too_many(new_user, sessions):
     for food in foods:
         await known.learn(Told((Fact("likes", food),)))
     assert [fact.value for fact in known.facts] == foods[5:]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        *("I can't have a heavy dinner, maybe a salad", "I can't eat biryani every day"),
+        *("I can't eat another dosa", "I can't have dosa again", "I can't have dinner now"),
+        *("I don't have a nut allergy", "I'm not allergic to milk", "I have no egg allergy"),
+        *("I don't eat meat on Tuesdays", "on Tuesday I don't eat egg"),
+    ],
+)
+def test_what_is_no_allergy_is_not_kept_as_one(message):
+    told = read(message)
+    assert told.avoid == () and told.diet is None
+
+
+@pytest.mark.parametrize(
+    "message, avoid",
+    [
+        ("I can't eat mushrooms or brinjal", ("brinjal", "mushroom")),
+        ("I can't eat raw onions at all", ("onion",)),
+        ("I'm allergic to mushrooms since last year", ("mushroom",)),
+        ("I can't eat nuts every day", ()),
+        ("on Friday I found out that I'm allergic to eggs", ("egg",)),
+    ],
+)
+def test_a_real_one_still_is(message, avoid):
+    assert read(message).avoid == avoid
+
+
+@pytest.mark.parametrize(
+    "message, found",
+    [
+        *[(text, []) for text in ("I don't have a nut allergy", "I'm not allergic to milk")],
+        ("I'm not allergic to milk, but I'm allergic to eggs", ["egg"]),
+        ("don't add nuts, I have an egg allergy", ["egg"]),
+        ("no nuts please", ["nut"]),
+    ],
+)
+def test_the_backstop_reads_a_no_as_a_no(message, found):
+    assert mentioned_allergens(message) == found
+
+
+def test_a_vegetarian_who_eats_eggs():
+    for message in ("I'm vegetarian but I eat eggs", "I am veg, eggs are fine"):
+        told = read(message)
+        assert told.eats_eggs and told.diet == "veg" and told.avoid == ()
+    assert not read("I'm vegetarian and I don't eat eggs").eats_eggs

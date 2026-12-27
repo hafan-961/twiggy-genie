@@ -4,6 +4,49 @@ Where the build stands. The plan is in [plan.md](plan.md). Update this file afte
 
 Last updated: 2026-12-27.
 
+## Genie understands what people say (2026-12-27)
+
+From the user's own chat and the check of the whole brief below.
+
+- **Several restaurants, menus, counts:** see 29 and 30 in [failures.md](../evals/failures.md). New files in `app/agent`:
+  `places.py`, `counting.py`, `labels.py` (allergen questions, answered from the label), `claims.py` (is what the model says
+  true?) and `plainly.py`.
+- **`plainly.py` reads plain requests without a model**, only if it knows every word. If no model answers, Genie still lists
+  the dishes. Nobody waits longer than 20 seconds for the models.
+- **Search:** 100 letters at most, more spellings, a dish and its restaurant in one query, and the best price of two dishes
+  with one name.
+- **Accounts:** two password hashes at a time (64 MB each), and 10 tries a minute for each email as well as each address.
+- **Web app:** the cart is looked at every 10 seconds while someone uses the page. A restaurant's page names the other size.
+- **What they don't want:** "avoid non veg", "no soy" and "don't need vegan food" are read without a model (31 in
+  failures.md). A diet asked for in a chat shows at the top of the page.
+- **Taking it back:** each rule said in a chat has an × at the top of the page and in the profile panel ("Only in this chat").
+  It sends plain words, such as "Dairy is fine again", which [allowing.py](../app/core/allowing.py) reads without a model. The
+  profile is never changed this way. "New chat" clears them too (`DELETE /api/cart/allergens`). MCP can't take one back.
+- **Limit turned back on:** what was added while it was off comes out until the cart fits the budget
+  (`cart_items.past_limit`, migration `e5b20c9f7a18`), and the page says what went.
+- **Logo:** opens the start screen (`#/home`) from everywhere, also in a chat. The chat is kept, behind "Back to chat".
+- **"Show less"** follows every "Show all" and "Show more": dishes, a restaurant's page and the chat
+  ([More.tsx](../frontend/src/food/More.tsx)).
+- **Evals:** a price for gpt-oss-20b, a run waits after a 429 and saves as it goes, and the judge reads the bill's dishes, counts
+  and total, and the prices in lists. New cases for the two "every other restaurant is closed" descriptions.
+- **Full run of 2026-12-27:** 40 of 40 sample intents, 32 of 33 of our own, no rule broken. The failure was an outdated
+  rule in `nothing-twice` (see the end of failures.md); corrected, and the case passed alone.
+- **Left as it is:** `place_order` may take both flags in the first call (as approved), unknown MCP inputs are ignored, and an
+  allergy said in a chat stays after the cart is emptied, until it is taken back or a new chat starts. There is no page to change a password or end a token.
+
+## Two address lines, a pin code and a phone number (2026-12-27)
+
+- The sign-up forms (email and Google, Facebook, X) and the profile ask for address line 1, line 2 (optional), city, pin code
+  (6 digits) and phone number (10 digits, +91 in front). The rules are in [contact.py](../app/core/contact.py).
+- Over the API, pin code, phone and line 2 may be left out, as the brief doesn't list them. The test token is unchanged.
+- Migration `c3f1a7d2e904` only adds columns. Old accounts keep their address as line 1, and are asked for the rest when they
+  next save their profile.
+- Bill, preview and orders show one address with the pin code. The phone number is only in the user's own profile, never in MCP
+  or Genie. The address is taken out of the chat history before a model reads it.
+- Also fixed: "500.50" as a budget was saved as 50050, two sign-ups with one email at the same moment gave a 500, and a refused
+  form sent the typed password back.
+- **Not checked:** a real phone, Safari, and whether a pin code belongs to the city.
+
 ## The address decides the delivery time (2026-12-27)
 
 - [areas.py](../app/core/areas.py) finds the area named in an address in our own list of 517 places
@@ -35,28 +78,18 @@ Everything but voice, on the code of 2026-12-26 with the uncommitted changes.
 
 Open, the most urgent first:
 
-1. **Live site:** still the day 2 code, so `/` gives 404 and there is no Genie.
-2. **Opening hours:** 15 ordering tasks like the hidden tests all pass with `ENFORCE_HOURS=false`. With the hours on, 6 passed
-   at 00:41, and `add_to_cart D0001` was refused. The user has to decide whether to turn them off while judges test.
-3. **README:** no test login, and the MCP part names only localhost, not the live `/mcp`. The eval table isn't from the run
-   in `evals/results.md`, and `run.py` has no price for gpt-oss-20b. It says that only the chat needs a model key, but the
-   web app can't order without one either.
+1. ~~Live site is the old code~~: the user deployed on 2026-12-27.
+2. ~~Opening hours~~: the user was told to set `ENFORCE_HOURS=false` on Render.
+3. **README:** still no test login. It needs an account on the live site, made by the user. The rest is fixed.
 4. ~~Allergies in other words~~: fixed on 2026-12-27, see above.
-5. **Genie, yes and no** ([wording.py](../app/agent/wording.py)): "2 kar do", "order 2" and "yes, 2 please" order the old quantity. "yes, go
-   ahead and place the order" and "haan bhai" only show the bill again, but "order now?" orders. "one more please" and
-   "nothing else" show a list.
-6. **Genie, the cart** ([graph.py](../app/agent/graph.py)): "what veg dishes do you have?" removes the meat dishes. "Swap the paneer" without
-   any paneer swaps another dish. A checkout with a new quantity loses it. "The usual without the rice" adds the rice.
-7. **Genie, untrue sentences:** a dish removed for egg was then said not to mention egg. A model's text can name another dish
-   than the one added, or show raw JSON. "Maybe a salad" was saved as a food to avoid.
-8. **Search:** a text of 3,000 letters blocks the server for 7 seconds, as `query` has no longest length. "panner" and "idly" find
-   nothing. Of two dishes with one name, the dearer one can hide the cheaper.
+5. ~~Genie, yes and no~~: fixed on 2026-12-27, see above.
+6. ~~Genie, the cart~~: fixed on 2026-12-27, see above.
+7. ~~Genie, untrue sentences~~: fixed on 2026-12-27, see above.
+8. ~~Search~~: fixed on 2026-12-27, see above.
 9. ~~Address and delivery time~~: fixed on 2026-12-27, see above.
-10. **Web app:** the cart doesn't show changes made over MCP until the tab is opened again. A restaurant's page shows one size
-    of each dish. A budget of 500.50 is saved as 50050.
-11. **Smaller:** over Rs 2,000, `place_order` takes both flags in the very first call. One 429 ends a whole eval run. Two
-    sign-ups with one email at the same moment give a 500. Ten logins at once need about 800 MB. ARCHITECTURE.md still
-    says that Genie always answers in English.
+10. ~~Web app~~: fixed on 2026-12-27, see above.
+11. ~~Smaller~~: fixed on 2026-12-27, but for the two flags in the first `place_order` (left as approved).
+
 
 ## The total, and then one yes (2026-12-26)
 
@@ -394,6 +427,8 @@ The user approved the plan and the mock-up, then asked for it to be built.
 - **Photos:** a new set for all 46 dishes (5.7 MB together), none served in steel. 31 come from Wikimedia
   Commons (light and colour corrected) and 15 from Foodiesfeed (CC0). 12 of those 15 are AI-made, and
   `CREDITS.md` says which.
+- **18 photos replaced (2026-12-27):** supplied by the project owner, cropped to the food. Their source
+  and licence are not known (`frontend/public/dishes/CREDITS.md`); the fruit custard one is marked © Gulp 'n Gone.
 - **Fixed on the way:** "New chat" also drops a limit said in the old chat, and "Veg Thali (Coastal)"
   has its photo.
 - **Checked** in Chrome with the local database and the real model: 375, 768, 1024, 1440 and 1920 px

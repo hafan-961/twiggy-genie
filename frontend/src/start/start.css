@@ -96,6 +96,15 @@
       @apply ml-1.5 text-[15px] leading-none font-normal text-smoke;
     }
 
+    /* Where it goes: the address lines are wide, and the short fields stand in pairs. */
+    & .delivery {
+      @apply grid grid-cols-2 content-start gap-x-3;
+      row-gap: inherit;
+      & > :is(:nth-child(-n + 2), :nth-child(5):last-child) {
+        grid-column: 1 / -1;
+      }
+    }
+
     /* A field with something in it: ₹, a button, the arrow of the list. */
     & .around {
       @apply relative;
@@ -105,11 +114,14 @@
       &:has(.btn) .field {
         @apply pr-20;
       }
-      & .rupee {
+      & .before {
         @apply absolute top-0 left-4 text-[17px] leading-[53px];
       }
       &:has(.rupee) .field {
-        @apply max-w-60 pl-[30px];
+        @apply pl-[30px];
+      }
+      &:has(.plus91) .field {
+        @apply pl-[54px];
       }
       & select {
         @apply appearance-none pr-11;
@@ -245,11 +257,8 @@
     }
 
     /* Creating an account: who you are, what you eat, and where it goes. */
-    & :is(.you, .food, .where, footer) {
-      @apply grid content-start gap-[15px];
-    }
-    & .where .around:has(.rupee) .field {
-      @apply max-w-none;
+    & :is(.you, .food, .delivery, footer) {
+      @apply grid content-start gap-y-[15px];
     }
   }
   @keyframes print {
@@ -264,11 +273,28 @@
       & .slip {
         @apply grid-cols-2 gap-x-7;
       }
-      & :is(header, .where, footer) {
+      & :is(header, .slip > .delivery, footer) {
         grid-column: 1 / -1;
       }
-      & .where {
+      /* Half a column is narrow for "Bengaluru" and its arrow. */
+      & .you > .delivery {
+        grid-template-columns: 1.3fr 1fr;
+        & select {
+          @apply pr-9;
+        }
+        & .city .icon {
+          @apply right-3;
+        }
+      }
+      & .slip > .delivery {
         @apply grid-cols-3 gap-x-4;
+        & > * {
+          grid-column: auto;
+        }
+        /* It goes on below line 2, where the area can be as well. */
+        & > :first-child :is(.hint, .wrong) {
+          width: calc(200% + 16px);
+        }
       }
       & footer {
         @apply grid-cols-2 items-center gap-x-7;
@@ -290,9 +316,8 @@
       & h2 {
         @apply text-[30px] leading-8;
       }
-      & .you,
-      & .food {
-        @apply gap-2.5;
+      & :is(.you, .food, .delivery) {
+        @apply gap-y-2.5;
       }
       & .ask {
         @apply mb-0.5;
@@ -309,7 +334,7 @@
       & .around .btn {
         @apply -top-px;
       }
-      & .rupee {
+      & .before {
         @apply leading-[45px];
       }
     }

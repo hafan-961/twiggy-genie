@@ -5,11 +5,11 @@ app/core/memory.py decides what is worth remembering, and keeps it."""
 import re
 from collections.abc import Iterable
 
-from app.core import memory, rules
+from app.core import allergens, memory, rules
 from app.core.memory import Fact, Told
 
 # How to say what the profile calls "tree_nut"
-_ALLERGENS = {"tree_nut": "tree nuts", "peanut": "peanuts", "egg": "eggs"}
+_ALLERGENS = {"tree_nut": "tree nuts", "peanut": "peanuts", "egg": "eggs", "nut": "nuts"}
 
 _ASKS = re.compile(
     r"\bwhat (?:all |else )?(?:do|did|have|can) you (?:know|remember\w*|learn\w*|noted?)"
@@ -41,13 +41,14 @@ _ALSO_WANTS = re.compile(r"\b(?:show|get|give|order|add|want|suggest|bring)\b")
 # so then the model has to read it.
 TELLING = (
     "a absolutely actually all allergic allergies allergy also always am an and any anything are "
-    "at avoid big bland btw but by can cannot crazy digest dish dishes dislike do don eat eating "
-    "either enjoy especially ever every everything extremely fan fav favorite favorites favourite "
-    "favourites fond food foods free generally genie hate have hello hey hi hot i intolerance "
-    "intolerant is it jain just kind kinds like lot lots love m meat mild mostly much my namaste "
-    "never no non nor not of or person prefer pure really remember s severe severely so spice "
-    "spices spicy stand strict strictly stuff super t that the things time to too totally usually "
-    "ve veg vegan vegetarian vegetarians veggie very way with "
+    "at avoid big bland btw but by can cannot cant crazy digest dish dishes dislike do don dont "
+    "eat eating either enjoy especially ever every everything extremely fan fav favorite "
+    "favorites favourite favourites fond food foods free generally genie hate have hello hey "
+    "hi hot i intolerance intolerant is it jain just kind kinds like lot lots "
+    "love m meat mild mostly much my namaste never no non nor not of or person "
+    "prefer pure really remember s severe severely so spice spices spicy stand strict strictly "
+    "stuff super t that the things time to too totally usually ve veg vegan vegetarian "
+    "vegetarians veggie very way with "
     # "mujhe paneer bahut pasand hai", "main shakahari hoon"
     "accha achha aur bahut bhi ek h hai hain he hoon hu hun ka kam ke kha khana khata khati ki "
     "lagta lagte lagti lekin magar mai main mein mera mere mirch mirchi muje mujhe mujhko nahi "
@@ -59,6 +60,72 @@ TELLING = (
 
 def asks_what_we_know(message: str) -> bool:
     return bool(_ASKS.search(" ".join(message.lower().split())))
+
+
+# The same for what they don't want in this chat: "avoid soy food", "hi, no non veg please"
+_SETTLING = (
+    "a actually all also and any anything are avoid be but can cant contain containing contains "
+    "could dish dishes do does don dont eat everything except exclude food foods for free from "
+    "genie get give has have having hello hey hi hide i im in is it item items just keep kindly "
+    "leave like looking m me my must need never no non nonveg not nothing now of ok okay only or "
+    "order out please pls plz product products really related see should show skip some strictly "
+    "stuff suggest t that the thing things to today us want with without you "
+    "aur bhai bhi bina chahiye dal dalna dalo de dena dikhana dikhao do hai hun hoon hu ka ke "
+    "khana khata khate khati ki ko kuch mai main mat mein muje mujhe na nahi nahin sab "
+    "wala wale wali ya meat veg vegan vegetarian vegetarians veggie"
+)
+
+
+def only_rules_out(message: str) -> bool:
+    """ "Avoid soy food", "I don't need vegan food": a limit for this chat, and nothing else."""
+    text = message.lower().replace("’", "'")
+    asks = "?" in text or re.match(r"\W*(?:does|do you|is|are|why|what|which)\b", text)
+    if asks or memory.read(message) or rules.wants_nonveg(message):
+        return False
+    no_meat = rules.refuses_nonveg(text)
+    if rules.split_nonveg(text)[1] and not no_meat:  # "avoid vegan and show non veg"
+        return False
+    said = rules.mentioned_allergens(message)
+    if not (said or no_meat or rules.refuses_vegan(text)):
+        return False
+    rest = re.sub(r"\bvegan\b", " ", rules.split_nonveg(text)[0])
+    if re.search(r"\bveg", rest) or re.search(r"[^\x00-\x7f]", text):
+        return False
+    words = set(re.findall(r"[a-z_]+", allergens.join_split_words(text)))
+    foods = {word for word in words if rules.is_allergen(word)}
+    # "Soy food but no dairy" asks for one of them.
+    known = {allergens.lookup(word)[0] for word in foods} <= set(said)
+    return known and words - foods <= {*_SETTLING.split(), "allergic", "allergy"}
+
+
+def ruled_out(message: str) -> str:
+    """What to say to that."""
+    parts = []
+    if said := rules.mentioned_allergens(message):
+        vegan = rules.wants_vegan(message)
+        said = [name for name in said if not (vegan and name in rules.VEGAN_AVOIDS)]
+        said += ["dairy", "egg"] if vegan else []
+        parts.append(f"In this chat I'll leave out every dish with {' or '.join(_named(said))}.")
+    if rules.refuses_nonveg(message):
+        parts.append("In this chat I'll show you only vegetarian dishes.")
+    if rules.refuses_vegan(message):
+        parts.append("Okay, it doesn't have to be vegan.")
+    return " ".join(parts)
+
+
+def allowed(allergens: Iterable[str], in_profile: Iterable[str], diet: str | None) -> str:
+    """What to say when they take that back."""
+    in_profile, parts = sorted(in_profile), []
+    if free := [name for name in allergens if name not in in_profile]:
+        names = " or ".join(_named(free))
+        parts.append(f"Okay, dishes with {names} can show up in this chat again.")
+    if diet:
+        parts.append(f"Okay, it doesn't have to be {rules.DIET_NAMES[diet]}.")
+    if in_profile:
+        names = " or ".join(_named(in_profile))
+        parts.append(f"Your profile says no {names}, so I still leave that out.")
+        parts.append("You can change it there.")
+    return " ".join(parts)
 
 
 def only_tells(message: str) -> bool:

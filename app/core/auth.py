@@ -3,11 +3,14 @@
 import asyncio
 import hashlib
 import secrets
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import areas, catalog, geo, rules
@@ -16,8 +19,15 @@ from app.core.providers import PROVIDERS, Person
 from app.db.models import Cart, PendingLogin, SocialLogin, Token, User
 
 _hasher = PasswordHasher()
+# Each hash takes 64 MB, and a small server has 512. So two at a time, and the rest wait.
+_hashing = ThreadPoolExecutor(max_workers=2, thread_name_prefix="argon2")
 _DUMMY_HASH = _hasher.hash(secrets.token_urlsafe(16))
 PENDING_MINUTES = 30  # to fill in the profile after logging in with Google, Facebook or X
+
+
+async def _slowly[T](work: Callable[..., T], *args) -> T:
+    """Argon2 is slow on purpose, so keep it off the event loop."""
+    return await asyncio.get_running_loop().run_in_executor(_hashing, work, *args)
 
 
 def hash_token(token: str) -> str:
@@ -44,9 +54,16 @@ async def user_id_for_token(session: AsyncSession, token: str) -> int | None:
     )
 
 
-async def _point_of(session: AsyncSession, address: str, city: str) -> tuple[float, float]:
+def _area_of(line1: str, line2: str, city: str) -> areas.Area | None:
+    """People name their area on either line."""
+    return areas.find(f"{line1}, {line2}", city)
+
+
+async def _point_of(
+    session: AsyncSession, line1: str, line2: str, city: str
+) -> tuple[float, float]:
     """Where an address is: the area it names, or else the middle of the city."""
-    if area := areas.find(address, city):
+    if area := _area_of(line1, line2, city):
         return area.lat, area.lng
     return await catalog.city_centre(session, city)
 
@@ -59,7 +76,7 @@ async def _is_centre(session: AsyncSession, user: User) -> bool:
 async def counted_from(session: AsyncSession, user: User) -> tuple[str | None, bool]:
     """Where delivery times start: the area's name, if the address has one that we know, and
     whether it is the middle of the city instead. Neither: a point given with the profile."""
-    area = areas.find(user.address, user.city)
+    area = _area_of(user.address, user.address_line2, user.city)
     if area and (area.lat, area.lng) == (user.lat, user.lng):
         return area.name, False
     return None, await _is_centre(session, user)
@@ -73,16 +90,22 @@ async def create_user(
     name: str = "",
     allergens: list[str] | None = None,
     address: str = "",
+    address_line2: str = "",
+    pin_code: str | None = None,
+    phone: str | None = None,
     default_budget: int | None = None,
 ) -> User:
     city = geo.canonical_city(city)
-    lat, lng = await _point_of(session, address, city)
+    lat, lng = await _point_of(session, address, address_line2, city)
     user = User(
         name=name,
         diet=rules.normalize_diet(diet),
         allergens=allergens or [],
         city=city,
         address=address,
+        address_line2=address_line2,
+        pin_code=pin_code,
+        phone=phone,
         lat=lat,
         lng=lng,
         default_budget=default_budget,
@@ -100,14 +123,27 @@ async def _email_has_account(session: AsyncSession, email: str) -> bool:
     return await session.scalar(select(User.id).where(User.email == email)) is not None
 
 
+async def _give_email(session: AsyncSession, user: User, email: str) -> bool:
+    """False if someone else took it in the meantime: only the database can tell, for two who sign
+    up at the same moment."""
+    try:
+        async with session.begin_nested():
+            user.email = email
+    except IntegrityError:
+        await session.refresh(user)
+        return False
+    return True
+
+
 async def signup(session: AsyncSession, email: str, password: str, **profile) -> User:
     email = email.strip().lower()
+    taken = AppError("EMAIL_TAKEN", "That email already has an account. Log in instead.")
     if await _email_has_account(session, email):
-        raise AppError("EMAIL_TAKEN", "That email already has an account. Log in instead.")
+        raise taken
     user = await create_user(session, **profile)
-    user.email = email
-    # Argon2 is deliberately slow, so keep it off the event loop.
-    user.password_hash = await asyncio.to_thread(_hasher.hash, password)
+    if not await _give_email(session, user, email):
+        raise taken
+    user.password_hash = await _slowly(_hasher.hash, password)
     await session.flush()
     return user
 
@@ -124,7 +160,7 @@ async def authenticate(session: AsyncSession, email: str, password: str) -> User
     # Hash even for unknown emails, and for accounts without a password, so timing doesn't reveal
     # who has an account.
     stored = user.password_hash if user else None
-    matches = await asyncio.to_thread(_password_matches, stored or _DUMMY_HASH, password)
+    matches = await _slowly(_password_matches, stored or _DUMMY_HASH, password)
     if user is None or stored is None or not matches:
         raise AppError("BAD_LOGIN", "Wrong email or password.")
     return user
@@ -226,7 +262,7 @@ async def finish_signup(session: AsyncSession, token: str | None, **profile) -> 
     provider, person = await _take_pending(session, token)
     user = await create_user(session, **profile)
     if person.email and not await _email_has_account(session, person.email):
-        user.email = person.email
+        await _give_email(session, user, person.email)
     session.add(SocialLogin(provider=provider, subject=person.subject, user_id=user.id))
     await session.flush()
     return user
@@ -249,10 +285,12 @@ async def update_profile(session: AsyncSession, user: User, changes: dict) -> Us
     if "diet" in changes:
         user.diet = rules.normalize_diet(changes["diet"])
     city = geo.canonical_city(changes.get("city", user.city))
-    address = changes.get("address", user.address)
+    line1 = changes.get("address", user.address)
+    line2 = changes.get("address_line2", user.address_line2)
+    moved = (city, line1, line2) != (user.city, user.address, user.address_line2)
     # At the centre: we didn't know the area when they last saved it. We may now.
-    if (city, address) != (user.city, user.address) or await _is_centre(session, user):
-        user.lat, user.lng = await _point_of(session, address, city)
+    if moved or await _is_centre(session, user):
+        user.lat, user.lng = await _point_of(session, line1, line2, city)
     user.city = city
     if "default_budget" in changes and changes["default_budget"] != user.default_budget:
         # A new budget counts at once, also for a cart where the old limit was ignored.
@@ -261,7 +299,8 @@ async def update_profile(session: AsyncSession, user: User, changes: dict) -> Us
             .where(Cart.user_id == user.id, Cart.max_total.is_not(None))
             .values(max_total=None, version=Cart.version + 1)
         )
-    for field in ("name", "allergens", "address", "lat", "lng", "default_budget"):
+    given = ("name", "allergens", "address", "address_line2", "pin_code", "phone", "lat", "lng")
+    for field in (*given, "default_budget"):
         if field in changes:
             setattr(user, field, changes[field])
     await session.flush()

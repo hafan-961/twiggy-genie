@@ -39,6 +39,17 @@ export const onePerPlace = (dishes: Dish[], by: By) =>
   firstOfEach([...dishes].sort(best(by)), (dish) => dish.restaurant_id)
 export const onePerKind = (dishes: Dish[], by: By) => firstOfEach([...dishes].sort(best(by)), kindOf)
 
+/** Another size of a dish at its restaurant, the cheapest there is. */
+export const otherSize = (dishes: Dish[], one: Dish) =>
+  dishes
+    .filter(
+      (dish) =>
+        dish.name !== one.name &&
+        dish.restaurant_id === one.restaurant_id &&
+        kindOf(dish) === kindOf(one),
+    )
+    .sort(best('price'))[0]
+
 export const places = (dishes: Dish[]) => new Set(dishes.map((dish) => dish.restaurant_id)).size
 
 const GOOD = 4.5

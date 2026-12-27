@@ -3,14 +3,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, problemOf } from '../api.ts'
 import { KNOWN_AREA, PROVIDERS } from '../options.ts'
-import { Button, Dialog, IconButton, Notice } from '../parts.tsx'
+import { Button, Dialog, Icon, IconButton, Notice } from '../parts.tsx'
 import type { NewProfile, Order, Problem, Profile } from '../types.ts'
 import { inWords } from '../words.ts'
 import AssistantToken from './AssistantToken.tsx'
-import { missing, stillWrong, toSend, type ProfileErrors } from './food.ts'
+import { asForm, missing, stillWrong, toSend, type ProfileErrors } from './food.ts'
 import Memories from './Memories.tsx'
 import PastOrders from './PastOrders.tsx'
-import { DeliveryFields, FoodFields, NameField } from './ProfileFields.tsx'
+import { BudgetField, DeliveryFields, FoodFields, NameField } from './ProfileFields.tsx'
 
 export type ProfileField = 'diet' | 'address' | 'budget'
 
@@ -18,6 +18,9 @@ type Props = {
   profile: Profile
   /** Where to start. null: closed. */
   field: ProfileField | null
+  /** What was only said in the chat: "No dairy". */
+  inChat: { name: string; stop: () => void }[]
+  busy: boolean // Genie is still answering
   onClose: () => void
   onSaved: (profile: Profile) => void
   onAgain: (order: Order) => void
@@ -37,8 +40,16 @@ export default function ProfilePanel({ field, onClose, ...rest }: Props) {
   )
 }
 
-function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'field'>) {
-  const saved: NewProfile = { ...profile, default_budget: profile.default_budget ?? '' }
+function Panel({
+  profile,
+  inChat,
+  busy: answering,
+  onClose,
+  onSaved,
+  onAgain,
+  onLogOut,
+}: Omit<Props, 'field'>) {
+  const saved = asForm(profile)
   const [form, setForm] = useState(saved)
   const [errors, setErrors] = useState<ProfileErrors>({})
   const [problem, setProblem] = useState<Problem | null>(null)
@@ -50,7 +61,10 @@ function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'fi
   }
   const fields = { value: form, errors, onChange: change }
   const moving = form.city !== profile.city
-  const sameAddress = form.address !== '' && form.address === profile.address
+  const sameAddress =
+    form.address !== '' &&
+    form.address === profile.address &&
+    form.address_line2 === profile.address_line2
   const settled = sameAddress && !moving
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -70,7 +84,7 @@ function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'fi
       onSaved(now)
       if (!now.from_centre || settled) return onClose()
       // Say so while they are here to add it.
-      setForm({ ...now, default_budget: now.default_budget ?? '' })
+      setForm(asForm(now))
       setStayed(true)
       setBusy(false)
       requestAnimationFrame(() => document.getElementById('address')?.focus())
@@ -91,6 +105,27 @@ function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'fi
         </div>
         <IconButton label="Close" icon="cross" onClick={onClose} />
       </header>
+      {inChat.length > 0 && (
+        <section className="in-chat" aria-label="Only in this chat">
+          <h3>Only in this chat</h3>
+          <div>
+            {inChat.map(({ name, stop }) => (
+              <button
+                key={name}
+                type="button"
+                disabled={answering}
+                aria-label={`Remove “${name}” from this chat`}
+                onClick={stop}
+              >
+                <span className="chip on">
+                  {name}
+                  <Icon name="cross" size={12} />
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <form noValidate onSubmit={save}>
         <NameField {...fields} />
         <FoodFields {...fields} />
@@ -98,11 +133,13 @@ function Panel({ profile, onClose, onSaved, onAgain, onLogOut }: Omit<Props, 'fi
           {...fields}
           cityNote={
             moving
-              ? `Restaurants deliver only in their own city, so a cart from ${profile.city} can't come along.${sameAddress ? ' Check your address, too.' : ''}`
+              ? `Restaurants deliver only in their own city, so a cart from ${profile.city} can't come along.${sameAddress ? ' Check your address and pin code, too.' : ''}`
               : ''
           }
           addressNote={settled ? (stayed ? 'Saved. ' : '') + countedFrom(profile) : undefined}
-        />
+        >
+          <BudgetField {...fields} />
+        </DeliveryFields>
         {/* Stays in view while you scroll through the fields. */}
         <div className="save">
           {problem && (

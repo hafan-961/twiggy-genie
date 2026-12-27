@@ -7,7 +7,8 @@ import type { DishesControl } from '../useDishes.ts'
 import { link } from '../useRoute.ts'
 import { count } from '../words.ts'
 import type { Shop } from './Buy.tsx'
-import { kindOf, onePerKind } from './choose.ts'
+import { kindOf, onePerKind, otherSize } from './choose.ts'
+import More from './More.tsx'
 import DishCard from './DishCard.tsx'
 import Page, { NotYet } from './Page.tsx'
 import PlaceList, { type Place } from './PlaceList.tsx'
@@ -98,22 +99,19 @@ export function RestaurantPage({ id, food, shop }: { id: string; food: DishesCon
       </p>
       <ul className="dishes" ref={list}>
         {shown.map((dish, index) => (
-          <DishCard key={kindOf(dish)} dish={dish} shop={shop} here style={spans[index]} heading="h2" />
+          <DishCard
+            key={kindOf(dish)}
+            dish={dish}
+            also={otherSize(dishes, dish)}
+            shop={shop}
+            here
+            style={spans[index]}
+            heading="h2"
+          />
         ))}
       </ul>
-      {shown.length < kinds.length && (
-        <div className="more">
-          <Button
-            onClick={() => {
-              setAll(true)
-              requestAnimationFrame(() =>
-                list.current?.children[FEW]?.querySelector('a')?.focus({ preventScroll: true }),
-              )
-            }}
-          >
-            Show {kinds.length - FEW} more
-          </Button>
-        </div>
+      {kinds.length > FEW && (
+        <More list={list} few={FEW} many={kinds.length} open={all} onOpen={setAll} />
       )}
     </Page>
   )

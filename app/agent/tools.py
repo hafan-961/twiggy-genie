@@ -11,6 +11,8 @@ import httpx
 from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
 
+from app.core.schemas import LONGEST_QUERY
+
 # Any localhost address passes the server's Host check; no socket is opened.
 MCP_URL = "http://localhost:8010/mcp"
 
@@ -120,6 +122,8 @@ class McpTools:
 
     async def call(self, tool: str, **arguments) -> ToolResult:
         arguments = {k: v for k, v in arguments.items() if v not in (None, [])}
+        if tool == "search_restaurants" and isinstance(arguments.get("query"), str):
+            arguments["query"] = arguments["query"][:LONGEST_QUERY]  # a model may ramble
         self._calls += 1
         event = {"type": "tool", "id": self._calls, "name": tool, "args": arguments}
         self._emit({**event, "status": "running"})

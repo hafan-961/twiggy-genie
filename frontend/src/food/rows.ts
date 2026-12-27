@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, RefObject } from 'react'
 
 /** As few rows as it takes, each of them full: 5 dishes in rows of 3 become 3 and 2, not a row with
  * a hole. */
@@ -16,3 +16,9 @@ export function fullRows(count: number, [wide, narrow, phone]: [number, number, 
   )
   return w.map((_, i) => ({ '--wide': w[i], '--narrow': n[i], '--phone': p[i] }) as CSSProperties)
 }
+
+/** Go on from the first new dish. The keyboard would otherwise be behind all of them. */
+export const toFirstNew = (list: RefObject<HTMLUListElement | null>, few: number) =>
+  requestAnimationFrame(() =>
+    list.current?.children[few]?.querySelector('a')?.focus({ preventScroll: true }),
+  )

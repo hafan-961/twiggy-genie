@@ -46,3 +46,15 @@ def test_the_names_themselves_stay_as_they_are():
 )
 def test_knows_what_kind_of_food_a_dish_is(dish, cuisine):
     assert kind_of(dish) == cuisine
+
+
+@pytest.mark.parametrize(
+    "typed, meant",
+    [
+        ("panner tikka salad", "paneer tikka salad"),
+        ("idly", "idli"),
+        ("daal makhani", "dal makhani"),
+    ],
+)
+def test_knows_the_usual_other_spellings(typed, meant):
+    assert spelled_right(typed, NAMES) == meant

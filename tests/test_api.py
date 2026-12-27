@@ -227,3 +227,12 @@ def test_exactly_2000_does_not_need_a_second_yes():
     assert rules.required_confirmations(2001, None) == ["confirm_high_value"]
     assert rules.required_confirmations(500, 500) == []
     assert rules.required_confirmations(501, 500) == ["confirm_over_budget"]
+
+
+async def test_guessing_one_password_from_many_addresses_is_stopped(api):
+    guess = {"email": "someone@example.com", "password": "not this one"}
+    codes = []
+    for number in range(12):
+        headers = {"X-Forwarded-For": f"10.0.0.{number}"}
+        codes.append((await api.post("/api/auth/login", json=guess, headers=headers)).status_code)
+    assert codes[:10] == [401] * 10 and codes[10:] == [429] * 2
