@@ -148,6 +148,11 @@ async def signup(session: AsyncSession, email: str, password: str, **profile) ->
     return user
 
 
+async def is_test_account(session: AsyncSession, user: User) -> bool:
+    """One from POST /api/eval/token: nobody can log in to it."""
+    return not (user.email or await providers_of(session, user.id))
+
+
 def _password_matches(password_hash: str, password: str) -> bool:
     try:
         return _hasher.verify(password_hash, password)

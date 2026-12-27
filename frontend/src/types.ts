@@ -67,6 +67,13 @@ export type Dish = {
   restaurant_name: string
 }
 
+/** Dishes for the time of day or the weather. `title`: "It's raining in Mumbai". */
+export type ForNow = {
+  title: string | null // null: nothing special
+  dish_ids: string[] // the best one first, each another kind of dish
+  until: string | null // then the title may no longer be true
+}
+
 /** Dishes Genie offers. The last three go along when one is added, so that what was said in the
  * chat counts there too. `sort`: what comes first, if it isn't what suits them best. */
 export type DishList = {

@@ -169,7 +169,10 @@ _PAIRS = (
     "सुबह subah|सुरक्षित safe|सूची list|से se|सेकंड second|सोच soch|स्ट्रीट street|"
     "स्थिति status|स्वीकार accept|हटा hata|हटाइए hataiye|हटाना hatana|हम hum|"
     "हमेशा hamesha|हाँ haan|हिसाब hisaab|ही hi|हेल्दी healthy|है hai|हैं hain|हो ho|"
-    "हों ho|होगी hogi|होता hota|होने hone|रुपये rupaye"
+    "हों ho|होगी hogi|होता hota|होने hone|रुपये rupaye|"
+    "नाश्ते naashte|लंच lunch|डिनर dinner|स्नैक्स snacks|समय samay|उसकी uski|हल्की halki|"
+    "ठंडी thandi|ठंड thand|गर्मी garmi|गरम garam|गरमाहट garmahat|बारिश baarish|चाट chaat|"
+    "रही rahi|लगती lagti|लगते lagte|अच्छे acche|मौसम mausam|न na|देर der"
 )
 _LATIN = dict(pair.split(" ") for pair in _PAIRS.split("|"))
 

@@ -78,6 +78,15 @@ export function picks(dishes: Dish[]) {
   return { heading: enough ? `Rated ${GOOD} and up near you` : 'Near you now', chosen }
 }
 
+/** Three dishes for this moment, in the order of the server. Other ones than in the row below, if
+ * there are enough. */
+export function forNow(dishes: Dish[], ids: string[], below: { dish: Dish }[]) {
+  const suitable = ids.flatMap((id) => dishes.find((dish) => dish.id === id) ?? [])
+  const kinds = below.map(({ dish }) => kindOf(dish))
+  const others = suitable.filter((dish) => !kinds.includes(kindOf(dish)))
+  return (others.length >= 3 ? others : suitable).slice(0, 3)
+}
+
 // --- "I feel like something spicy, up to ₹200, within 30 minutes" ---
 
 type Choice = { label: string; fits: (dish: Dish) => boolean }

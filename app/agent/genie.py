@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg.rows import dict_row
@@ -14,6 +14,7 @@ from app.agent.hindi import Translator, language_to_use
 from app.agent.llm import Model
 from app.agent.tools import connect
 from app.core.memory import Memories
+from app.core.moment import Moment
 
 logger = logging.getLogger(__name__)
 
@@ -67,12 +68,20 @@ class Genie:
         await self._pool.close()
 
     async def run(
-        self, token: str, conversation_id: str, message: str, memories: Memories, name: str
+        self,
+        token: str,
+        conversation_id: str,
+        message: str,
+        memories: Memories,
+        name: str,
+        moment: Moment | None = None,
     ) -> AsyncIterator[dict]:
         """Events for one turn. The turn finishes even if the listener goes away, so the
         cart and the saved conversation stay in step."""
         events: asyncio.Queue[dict | None] = asyncio.Queue()
-        turn = self._turn(token, conversation_id, message, memories, name, events.put_nowait)
+        turn = self._turn(
+            token, conversation_id, message, memories, name, moment, events.put_nowait
+        )
         task = asyncio.create_task(turn)
         self._running.add(task)
         task.add_done_callback(self._running.discard)
@@ -91,7 +100,14 @@ class Genie:
                     yield each
 
     async def _turn(
-        self, token: str, conversation_id: str, message: str, memories: Memories, name: str, emit
+        self,
+        token: str,
+        conversation_id: str,
+        message: str,
+        memories: Memories,
+        name: str,
+        moment: Moment | None,
+        emit: Callable[[dict], None],
     ) -> None:
         try:
             graph = await self._ready()
@@ -100,10 +116,11 @@ class Genie:
                 async with asyncio.timeout(TURN_TIMEOUT):
                     async with connect(self._mcp_app, token, emit) as tools:
                         self._specs = self._specs or await tools.specs()
+                        turn = Turn(self._model, tools, self._specs, emit, memories, name, moment)
                         state = await graph.ainvoke(
                             {"message": message},
                             {"configurable": {"thread_id": conversation_id}},
-                            context=Turn(self._model, tools, self._specs, emit, memories, name),
+                            context=turn,
                             durability="exit",
                         )
             emit(

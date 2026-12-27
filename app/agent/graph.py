@@ -31,7 +31,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
-from app.agent import claims, labels, places, plainly, prompts, remembering, shown
+from app.agent import claims, labels, occasions, places, plainly, prompts, remembering, shown
 from app.agent.asking import (
     asks_for_ideas,
     asks_for_it,
@@ -93,9 +93,10 @@ from app.agent.wording import (
     wants_restaurant_list,
     without_what,
 )
-from app.core import allowing, memory, rules
+from app.core import allowing, memory, moment, rules
 from app.core.allergens import allergen_names
 from app.core.memory import Fact, Memories, Told
+from app.core.moment import Moment, Occasion
 from app.core.schemas import MAX_RUPEES
 
 logger = logging.getLogger(__name__)
@@ -107,6 +108,7 @@ HISTORY_KEPT = 16
 MOST_SUGGESTED = 3  # when nothing fits
 MOST_LISTED = 8  # when they ask for a menu
 MOST_PLACES = 30  # when they ask for restaurants: all of them, a city has 20
+MOST_LOOKED_FOR = 3  # searches for dishes that suit the moment, if the first has too few
 MOST_REMEMBERED = 200  # dishes shown in this chat
 SPICE_FILTERS = {"spicy": {"min_spice": rules.SPICY}, "mild": {"max_spice": rules.MILD}}
 # What a list begins with, by what it's sorted by
@@ -168,6 +170,7 @@ class Turn:
     emit: Callable[[dict], None]
     memories: Memories  # what the user told us in this chat and earlier ones
     name: str = ""  # what to call the user, if we know
+    moment: Moment | None = None  # the time of day and the weather. None: they don't count
 
 
 Run = Runtime[Turn]
@@ -438,6 +441,7 @@ async def route(state: State, runtime: Run) -> dict:
     lifts, about_shown = only_lifts_limits(message), False
     whole_menu = not listing and wants_menu(message)
     wish = ""  # what kind of list they want, if the model says so
+    occasion = last.get("occasion") if offer and is_more(message) else None
     if listing or whole_menu:
         request = Request(intent="menu", has_food_signal=False)
     elif place:
@@ -465,6 +469,10 @@ async def route(state: State, runtime: Run) -> dict:
             request.cuisine = request.spice = request.restaurant = None
     elif settles or tells and not told.avoid:  # an allergy is worth a second look, by the model
         request = Request(intent="menu", has_food_signal=True)
+    elif runtime.context.moment and (asked := occasions.read(message)):  # "breakfast ideas"
+        occasion = asked.occasion
+        request = Request(intent="menu", has_food_signal=True, diet=asked.diet)
+        request.max_eta_minutes = asked.max_eta_minutes
     else:
         names = {"user": "User", "assistant": "Genie"}
         earlier = [f"{names[m['role']]}: {m['text']}" for m in state.get("history", [])]
@@ -563,10 +571,10 @@ async def route(state: State, runtime: Run) -> dict:
     # Only a diet they ask for now. If they put a chicken dish in by hand since, they meant it.
     diet = limits.get("diet") if request.diet and not for_now else None
     cart, removed = await _drop_unsafe(tools, runtime, cart, allergens, diet, told.avoid)
-    may_add = _may_add(request, message, cart)
+    may_add = not occasion and _may_add(request, message, cart)
     if about_shown and not may_add:
         request.intent = "other"
-    if not may_add and not tells and not asks_to_look(message):
+    if not (may_add or occasion or tells or asks_to_look(message)):
         # "Did you mean Spice Point 50?" "Yes": then what they asked for before that still counts.
         ours = off_diet or (last if offered["asked"] or lifts else None)
         # A yes to a dish the model suggested in words, or a dish as an answer to "something else?"
@@ -578,7 +586,10 @@ async def route(state: State, runtime: Run) -> dict:
         "allergens": allergens,
         "limits": limits,
         "cart": cart,
-        "request": {**request.model_dump(), "add": may_add, "wish": wish, "whole": whole_menu},
+        "request": {
+            **request.model_dump(),
+            **{"add": may_add, "wish": wish, "whole": whole_menu, "occasion": occasion},
+        },
         "learned": [[fact.kind, fact.value] for fact in told.facts],
         "changed": bool(removed),
     }
@@ -1293,6 +1304,9 @@ def _view(request: dict, message: str, last: dict, lifted: bool = False) -> dict
         others = others and request["dishes"] == last.get("dishes")
     whole = specific or limited or lifted or tells or goes_on(message) or whole_again
     view["new"] = bool(others or not whole)
+    if occasion := request.get("occasion"):  # "breakfast ideas": a few, and others the next time
+        view |= {"suggest": True, "show": view.get("show") or MOST_SUGGESTED}
+        view["new"] = occasion == last.get("occasion")
     return view
 
 
@@ -2273,10 +2287,14 @@ def _is_called(dish: dict, name: str) -> bool:
 
 
 def _best_first(
-    dishes: list[dict], request: dict, tastes: list[Fact], habits: tuple[str, ...] = ()
+    dishes: list[dict],
+    request: dict,
+    tastes: list[Fact],
+    habits: tuple[str, ...] = (),
+    suits: tuple[Occasion, ...] = (),
 ) -> list[dict]:
-    """What they like first, then what they often order and then the best rated. Or the cheapest or
-    fastest, if they said so.
+    """What they like first, then what they often order, what suits the moment and then the best
+    rated. Or the cheapest or fastest, if they said so.
 
     One of each kind is enough, so that "(Large)" and "(Regular)" don't fill the list. But a dish
     they named is listed for every restaurant that has it: first the different kinds of biryani,
@@ -2284,10 +2302,12 @@ def _best_first(
     sort = request.get("sort")
 
     def rank(dish: dict) -> tuple:
-        sweet = dish["restaurant_cuisine"] == "Desserts"  # nobody means that by "dinner"
+        fits = moment.how_well(dish["name"], suits) if suits else 0
+        # Nobody means that by "dinner"
+        sweet = dish["restaurant_cuisine"] == "Desserts" and not fits
         first = -dish["rating"] if sort == "rating" else dish[sort] if sort else sweet
         habit = rules.dish_kind(dish["name"]) in habits
-        return (first, -remembering.liking(tastes, dish), not habit, -dish["rating"])
+        return (first, -remembering.liking(tastes, dish), not habit, -fits, -dish["rating"])
 
     def key(dish: dict) -> tuple:
         kind, place = _kind_and_place(dish)
@@ -2330,6 +2350,67 @@ async def _all_there_is(
         name = search["query"]
         found[name] = [dish for dish in dishes if _is_called(dish, name)] or dishes
     return found, nothing
+
+
+def _occasions(request: dict, runtime: Run) -> tuple[tuple[Occasion, ...], str]:
+    """What the dishes should suit, if they left the choice open or asked for that, and what to say
+    first if they asked about the weather and there is nothing to go by."""
+    now, asked = runtime.context.moment, request.get("occasion")
+    if not now or not request.get("suggest") or request.get("sort"):
+        return (), ""
+    if asked == occasions.WEATHER and now.weather is None:
+        return now.occasions, "I can't tell the weather right now."
+    if asked == occasions.WEATHER and now.weather == "mild":
+        return now.occasions, f"It's neither rainy, hot nor cold in {now.city} right now."
+    if asked in (None, occasions.NOW, occasions.WEATHER):
+        return now.occasions, ""
+    return (asked,), ""
+
+
+def _suitable(dishes: list[dict], occasion: Occasion, tastes: list[Fact]) -> list[dict]:
+    """The dishes that go with it, without what they don't like."""
+    return [
+        dish
+        for dish in dishes
+        if moment.suits(dish["name"], occasion) and remembering.liking(tastes, dish) >= 0
+    ]
+
+
+async def _with_suitable(
+    state: State, runtime: Run, dishes: list[dict], wanted: tuple[Occasion, ...]
+) -> tuple[list[dict], tuple[Occasion, ...]]:
+    """A search shows three dishes of each restaurant, so look for a few more that suit the moment.
+    Also returns what to go by: the first of `wanted` that there is something for."""
+    known = {kind for kind, _ in state.get("shown") or []} if state["request"].get("new") else set()
+    cuisines = {dish["restaurant_cuisine"] for dish in dishes}
+    tastes = _tastes(state, runtime)
+
+    def kinds(occasion: Occasion) -> set[str]:
+        return {rules.dish_kind(d["name"]) for d in _suitable(dishes, occasion, tastes)} - known
+
+    for number, occasion in enumerate(wanted):
+        there = kinds(occasion)
+        others = [k for k in moment.to_look_for(occasion, cuisines) if k not in there | known]
+        for kind in others[:MOST_LOOKED_FOR] if len(there) < MOST_SUGGESTED else []:
+            found = await _search(runtime.context.tools, state, {"query": kind, "limit": 30})
+            if found.code != "NOTHING_FITS":
+                hits = found.data["restaurants"]
+                more = [dish for hit in hits for dish in _sold_by(hit, hit["matching_dishes"])]
+                dishes = [*dishes, *_suitable(more, occasion, tastes)]
+        if kinds(occasion):
+            return dishes, wanted[number:]
+    return dishes, ()
+
+
+def _why_now(request: dict, runtime: Run, listed: list[dict], suits: tuple[Occasion, ...]) -> str:
+    """ "It's raining in Mumbai, so ...", if the list does start with those dishes."""
+    if not suits:
+        return ""
+    fits = [moment.suits(dish["name"], suits[0]) for dish in listed]
+    if not fits[0] or fits != sorted(fits, reverse=True):
+        return ""
+    named = request.get("occasion") not in (None, occasions.NOW, occasions.WEATHER)
+    return moment.why(suits[0], runtime.context.moment.city, asked=named)
 
 
 def _not_shown(dishes: list[dict], known: list[list[str]], whatever: bool) -> list[dict]:
@@ -2377,6 +2458,7 @@ async def menu(state: State, runtime: Run) -> dict:
     nonveg = "non-veg " if _only_nonveg(request) else ""
     kind = f"{request['spice']} {nonveg}" if request["spice"] else nonveg
     endings, more = [], f"more {kind}dishes that suit you"
+    suits, about_weather = (), ""  # what the dishes go by, besides taste: the time or the weather
     notes = [note] if (note := request.get("not_there")) else []
     if restaurant_id := request.get("restaurant_id"):
         found = await _model_call(state, runtime, "get_menu", {"restaurant_id": restaurant_id})
@@ -2401,6 +2483,17 @@ async def menu(state: State, runtime: Run) -> dict:
         if not sold:
             return _instead(state, runtime, nothing)
         lists = list(sold.values())
+        wanted, about_weather = _occasions(request, runtime)
+        if wanted:
+            asked = state | {"request": request}
+            fitting, suits = await _with_suitable(asked, runtime, lists[0], wanted)
+            if suits and request.get("occasion"):  # they asked for those, so only those
+                fitting = _suitable(fitting, suits[0], _tastes(state, runtime))
+            elif request.get("occasion"):  # there are none, or no others: go on with the rest
+                if any(moment.suits(kind, wanted[0]) for kind, _ in state.get("shown") or []):
+                    notes.append("That's all there is of that.")
+                request = {**request, "occasion": None}
+            lists = [fitting]
         if named and most > 1 and _is_one_dish(chain(*lists)):
             # The web app puts them next to each other, the lowest price first. So we do too, or
             # "the first one" would be another dish here than there.
@@ -2425,7 +2518,7 @@ async def menu(state: State, runtime: Run) -> dict:
 
     tastes = _tastes(state, runtime)
     habits = runtime.context.memories.habits
-    lists = [_best_first(dishes, request, tastes, habits) for dishes in lists]
+    lists = [_best_first(dishes, request, tastes, habits, suits) for dishes in lists]
     if request.get("new"):  # not what they have seen already
         whatever = not (named or restaurant_id)
         others = [_not_shown(dishes, known, whatever) for dishes in lists]
@@ -2455,6 +2548,7 @@ async def menu(state: State, runtime: Run) -> dict:
         endings = ['To see more, say "no limit".']
     listed = sorted(dishes[:most], key=lambda d: [d in some for some in lists].index(True))
     if request.get("suggest") and not state["reply"]:  # not after "I'll remember that you like..."
+        why_now = _why_now(request, runtime, listed, suits)
         why = remembering.why_these(tastes, listed)
         often = [kind for kind in habits if kind == rules.dish_kind(listed[0]["name"])]
         if often and not why:
@@ -2462,7 +2556,12 @@ async def menu(state: State, runtime: Run) -> dict:
         if most > 1:
             notes.append(_hello(state, runtime))
             why = f"{why}, so that comes first" if why and not known else ""
+        if why_now and (request.get("occasion") or not (why or known)):
+            why = why_now
+        notes += [about_weather] if about_weather else []
         notes += [f"{why}."] if why else []
+    if suits and moment.suits(listed[0]["name"], suits[0]):  # so it isn't the rating that decided
+        what = what.replace("the best rated dishes", "dishes")
     heading = f"{what}:" if restaurant_id and most > 1 else _within(state, f"{what}:")
     said = " ".join(note for note in notes if note)
     now = state | {"request": request}
